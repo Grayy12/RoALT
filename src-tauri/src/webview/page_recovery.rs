@@ -1,11 +1,12 @@
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use gtk::glib;
+use gtk::{gio, glib, prelude::ObjectExt};
 use webkit2gtk::{WebProcessTerminationReason, WebView, WebViewExt};
 
-const STUCK: Duration = Duration::from_secs(10);
+const ASK_EVERY: Duration = Duration::from_secs(5);
+const STUCK_AFTER_MISSES: u32 = 2;
 const MAX_RELOADS: usize = 3;
 const RELOAD_WINDOW: Duration = Duration::from_secs(10 * 60);
 
@@ -23,36 +24,69 @@ impl Reloads {
     }
 }
 
+#[derive(Default)]
+struct Question {
+    open: bool,
+    misses: u32,
+}
+
+#[derive(Debug, PartialEq)]
+enum Next {
+    Ask,
+    Wait,
+    Stuck,
+}
+
+impl Question {
+    fn next(&mut self) -> Next {
+        if !self.open {
+            self.open = true;
+            return Next::Ask;
+        }
+        self.misses += 1;
+        if self.misses == STUCK_AFTER_MISSES { Next::Stuck } else { Next::Wait }
+    }
+
+    fn answered(&mut self) -> bool {
+        std::mem::take(self).misses >= STUCK_AFTER_MISSES
+    }
+}
+
 pub fn watch(label: String, page: &WebView) {
     let reloads = Rc::new(RefCell::new(Reloads::default()));
-    let stuck_since = Rc::new(Cell::new(None::<Instant>));
+    let question = Rc::new(RefCell::new(Question::default()));
 
-    let (window, allowed) = (label.clone(), reloads.clone());
-    page.connect_is_web_process_responsive_notify(move |page| {
-        if page.is_web_process_responsive() {
-            if stuck_since.take().is_some() {
-                log::info!("the page in window \"{window}\" answers again");
+    let (window, allowed, asked, weak) = (label.clone(), reloads.clone(), question.clone(), page.downgrade());
+    glib::timeout_add_local(ASK_EVERY, move || {
+        let Some(page) = weak.upgrade() else {
+            return glib::ControlFlow::Break;
+        };
+        let next = asked.borrow_mut().next();
+        match next {
+            Next::Ask => {
+                let (window, asked) = (window.clone(), asked.clone());
+                page.evaluate_javascript("0", None, None, None::<&gio::Cancellable>, move |_| {
+                    if asked.borrow_mut().answered() {
+                        log::info!("the page in window \"{window}\" answers again");
+                    }
+                });
             }
-            return;
+            Next::Wait => {}
+            Next::Stuck => {
+                let seconds = (ASK_EVERY * STUCK_AFTER_MISSES).as_secs();
+                if allowed.borrow_mut().allow(Instant::now()) {
+                    log::error!("the page in window \"{window}\" hasn't answered for {seconds} s; reloading it");
+                    page.terminate_web_process();
+                } else {
+                    log::error!("the page in window \"{window}\" is stuck again after {MAX_RELOADS} reloads; leaving it");
+                }
+            }
         }
-        log::warn!("the page in window \"{window}\" stopped answering");
-        stuck_since.set(Some(Instant::now()));
-        let (page, window, allowed, stuck_since) = (page.clone(), window.clone(), allowed.clone(), stuck_since.clone());
-        glib::timeout_add_local_once(STUCK, move || {
-            if stuck_since.get().is_none_or(|since| since.elapsed() < STUCK) {
-                return;
-            }
-            if allowed.borrow_mut().allow(Instant::now()) {
-                log::error!("the page in window \"{window}\" hasn't answered for {} s; reloading it", STUCK.as_secs());
-                stuck_since.set(None);
-                page.terminate_web_process();
-            } else {
-                log::error!("the page in window \"{window}\" is stuck again after {MAX_RELOADS} reloads; leaving it");
-            }
-        });
+        glib::ControlFlow::Continue
     });
 
     page.connect_web_process_terminated(move |page, reason| {
+        *question.borrow_mut() = Question::default();
         if reason != WebProcessTerminationReason::TerminatedByApi {
             log::error!("the page's process in window \"{label}\" ended ({reason:?})");
             if !reloads.borrow_mut().allow(Instant::now()) {
@@ -77,5 +111,15 @@ mod tests {
         assert!(!reloads.allow(at(599)));
         assert!(reloads.allow(at(600)), "the first one is ten minutes old");
         assert!(!reloads.allow(at(601)));
+    }
+
+    #[test]
+    fn a_page_is_stuck_after_two_missed_turns_and_is_reported_once() {
+        let mut question = Question::default();
+        assert_eq!([(); 5].map(|()| question.next()), [Next::Ask, Next::Wait, Next::Stuck, Next::Wait, Next::Wait]);
+        assert!(question.answered(), "a late answer is worth a line in the log");
+        assert_eq!(question.next(), Next::Ask);
+        assert!(!question.answered());
+        assert_eq!(question.next(), Next::Ask);
     }
 }
