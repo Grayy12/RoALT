@@ -51,6 +51,7 @@ jobs:
         with:
           workspaces: src-tauri
           key: bundle-${{ matrix.os }}
+          cache-on-failure: true
       - name: Use the release's version
         if: inputs.version != ''
         env:
@@ -90,7 +91,7 @@ jobs:
           sha256sum dist-linux/*
           cat dist-linux/app-linux-*.sums
           echo "newest glibc any bundled file needs:"
-          find unpacked/squashfs-root -type f \( -perm -u+x -o -name '*.so*' \) -exec objdump -T {} + 2>/dev/null |
+          { find unpacked/squashfs-root -type f \( -perm -u+x -o -name '*.so*' \) -exec objdump -T {} + 2>/dev/null || true; } |
             grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -n 1
       - name: Start the AppImage
         env:
