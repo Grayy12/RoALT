@@ -3,7 +3,7 @@
 What changed in each RoALT release. Every release, patches included, is on
 [roalt.dev/changelog.html](https://roalt.dev/changelog.html).
 
-## 1.9.0 (unreleased)
+## 1.9.0 (2026-12-27)
 
 ### New
 
