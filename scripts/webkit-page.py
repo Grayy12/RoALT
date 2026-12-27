@@ -16,11 +16,19 @@ ICONS = """JSON.stringify([...document.querySelectorAll('.island [data-tip], .is
   .filter((e) => e.offsetWidth).map((e) => { const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }))"""
 OPEN = "document.querySelectorAll(':popover-open').length"
 
+BEFORE_LOAD = """const start = document.startViewTransition?.bind(document);
+if (start) document.startViewTransition = (...change) => { console.log("view transition starts"); return start(...change); };"""
+if os.environ.get("ROALT_WITHOUT_GPU"):
+    BEFORE_LOAD += "window.__ROALT_WITHOUT_GPU = true; window.__ROALT_VIEW_TRANSITIONS = false;"
+
 window = Gtk.Window(default_width=1100, default_height=760)
 page = WebKit2.WebView()
 page.get_settings().set_enable_write_console_messages_to_stdout(True)
 page.connect("web-process-terminated", lambda _, why: result(f"page process ended: {why.value_nick}"))
 window.connect("destroy", lambda _: result("window closed"))
+page.get_user_content_manager().add_script(
+    WebKit2.UserScript(BEFORE_LOAD, WebKit2.UserContentInjectedFrames.TOP_FRAME, WebKit2.UserScriptInjectionTime.START, None, None)
+)
 window.add(page)
 window.show_all()
 

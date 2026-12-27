@@ -100,7 +100,11 @@ jobs:
       - name: Reload a page that stops answering
         env:
           APPIMAGE_EXTRACT_AND_RUN: "1"
-        run: xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- bash scripts/stuck-page.sh smoke/stuck dist-linux/*.AppImage
+        run: |
+          for wayland_settings in 0 1; do
+            ROALT_DESKTOP_GRAPHICS=$wayland_settings xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- \
+              bash scripts/stuck-page.sh smoke/stuck-$wayland_settings dist-linux/*.AppImage
+          done
       - name: Start the installed deb
         if: contains(matrix.bundles, 'deb')
         run: |

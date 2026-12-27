@@ -7,11 +7,12 @@ What changed in each RoALT release. Every release, patches included, is on
 
 ### Fixed (Linux)
 
-- **Accounts get into the game.** RoALT cut the first Roblox window off from the normal network,
-  and Sober then stopped before it reached the game. The first window now uses the normal network,
-  and only further windows get their own.
+- **The first Roblox window uses the normal network.** RoALT put every window on a separate network,
+  which could keep Sober from reaching the game. Now only further windows get their own.
 - **The window no longer freezes** when you point at an icon or open a menu. If the page still
   stops answering for 10 seconds, RoALT reloads it by itself.
+- **RoALT no longer closes by itself on some NVIDIA systems** when you change the page or theme. The
+  short fade between pages is off on Linux, because it can crash the system's web view.
 - When Linux can't give a second window its own network, RoALT now says what is missing and how to
   fix it. The first window always starts.
 - A window that closed is shown as closed within seconds instead of after two minutes.

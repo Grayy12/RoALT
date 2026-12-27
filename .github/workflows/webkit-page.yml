@@ -56,6 +56,8 @@ jobs:
           }
           for try in 1 2; do check "$CODE, accelerated, try $try"; done
           export WEBKIT_DISABLE_DMABUF_RENDERER=1 WEBKIT_DISABLE_COMPOSITING_MODE=1 LIBGL_ALWAYS_SOFTWARE=1
+          for try in 1 2; do check "$CODE, graphics off as on NVIDIA, try $try"; done
+          export ROALT_WITHOUT_GPU=1
           for try in 1 2; do check "$CODE, with RoALT's Wayland settings, try $try"; done
           exit $failed
         env:

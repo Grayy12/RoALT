@@ -282,7 +282,7 @@ fn main_window(app: &AppHandle, data_dir: &Path, skip_splash: bool, seasonal: bo
         if std::env::var("WEBKIT_DISABLE_COMPOSITING_MODE").as_deref() == Ok("1")
             || std::env::var("WEBKIT_DISABLE_DMABUF_RENDERER").as_deref() == Ok("1")
         {
-            builder = builder.initialization_script("window.__ROALT_VIEW_TRANSITIONS = false;");
+            builder = builder.initialization_script("window.__ROALT_WITHOUT_GPU = true;");
         }
     }
     if skip_splash || hidden {
