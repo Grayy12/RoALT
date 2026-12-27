@@ -19,17 +19,22 @@ wait_for() {
   done
   echo "::error::RoALT's log never said \"$1\""
   tail -n 60 "$log"
+  ps -eo pid,ppid,stat,args | grep -i webkit | cut -c1-160
+  import -window root "$out/never.png" || true
   return 1
 }
 
 wait_for "main window shown" 30
 sleep 5
-stuck=$(pgrep -n WebKitWebProces)
-kill -STOP "$stuck"
+stuck=$(pgrep WebKitWebProces)
+kill -STOP $stuck
 wait_for "hasn't answered for" 40
 sleep 8
 page=$(pgrep -n WebKitWebProces)
 import -window root "$out/after-reload.png" || true
 cp "$log" "$out/roalt.log"
-test "$page" != "$stuck"
-echo "page process $stuck was replaced by $page"
+if grep -qx "$page" <<<"$stuck"; then
+  echo "::error::the stuck page is still there"
+  exit 1
+fi
+echo "page process" $stuck "was replaced by $page"
