@@ -604,6 +604,38 @@ mod tests {
         assert!(permissions_seen_in(&line, Isolation::Around).contains("shared=network;"));
     }
 
+    #[test]
+    #[ignore = "needs Flatpak, Sober, pasta, the internet and a screen; keeps pictures"]
+    fn sober_itself_opens() {
+        let isolation = match std::env::var("SOBER_NETWORK").as_deref() {
+            Ok("around") => Isolation::Around,
+            Ok("inside") => Isolation::Inside,
+            _ => Isolation::None,
+        };
+        let pictures = PathBuf::from(std::env::var("SOBER_PICTURES").unwrap());
+        let home = temp();
+        let real_home = home_dir().unwrap();
+        let line = command_line(isolation, flatpak_scope(APP_ID).unwrap(), true);
+        let said = pictures.join(format!("{isolation:?}.txt"));
+        let mut sober = host_command(&line[0]);
+        sober.args(&line[1..]).env("FLATPAK_USER_DIR", flatpak_user_dir(&real_home)).env("HOME", &home);
+        let out = File::create(&said).unwrap();
+        let mut sober = sober.stdout(out.try_clone().unwrap()).stderr(out).spawn().unwrap();
+        let network = connect(sober.id(), isolation).unwrap();
+        for (seconds, press) in [(12, true), (15, false), (30, false)] {
+            std::thread::sleep(Duration::from_secs(seconds));
+            let picture = pictures.join(format!("{isolation:?}-{seconds}.png"));
+            assert!(succeeds(Command::new("import").args(["-window", "root"]).arg(picture)));
+            if press {
+                assert!(succeeds(Command::new("xdotool").args(["mousemove", "235", "500", "click", "1"])));
+            }
+        }
+        let running = homes_in_use().contains(&real_path(&home));
+        println!("{isolation:?}: running {running}\n{}", std::fs::read_to_string(&said).unwrap());
+        sober.kill().and_then(|()| sober.wait()).unwrap();
+        drop(network);
+    }
+
     fn permissions_seen_in(line: &[String], isolation: Isolation) -> String {
         let home = temp();
         let real_home = home_dir().unwrap();

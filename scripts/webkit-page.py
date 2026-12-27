@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 import time
@@ -18,6 +19,8 @@ OPEN = "document.querySelectorAll(':popover-open').length"
 window = Gtk.Window(default_width=1100, default_height=760)
 page = WebKit2.WebView()
 page.get_settings().set_enable_write_console_messages_to_stdout(True)
+page.connect("web-process-terminated", lambda _, why: result(f"page process ended: {why.value_nick}"))
+window.connect("destroy", lambda _: result("window closed"))
 window.add(page)
 window.show_all()
 
@@ -50,7 +53,7 @@ def ask(script):
 def result(verdict, **details):
     version = f"{WebKit2.get_major_version()}.{WebKit2.get_minor_version()}.{WebKit2.get_micro_version()}"
     print(f"::notice::{LABEL}, WebKitGTK {version}: {verdict} {json.dumps(details)}", flush=True)
-    sys.exit(0 if verdict == "answers" else 1)
+    os._exit(0 if verdict == "answers" else 1)
 
 
 page.load_uri(URL)

@@ -5,7 +5,6 @@ on:
     branches: ["release/**"]
     paths:
       - src-tauri/src/launcher/sober.rs
-      - scripts/sober-ways.sh
       - .github/workflows/sober.yml
   workflow_dispatch:
 
@@ -53,14 +52,21 @@ jobs:
           dbus-daemon --session --fork --address="$DBUS_SESSION_BUS_ADDRESS"
           cd src-tauri
           cargo test --locked a_sandbox_inside_its_own_network -- --ignored --nocapture
-      - name: See what Sober says about each kind of network
+      - name: Open Sober in every kind of network at once
         if: ${{ !cancelled() }}
-        continue-on-error: true
         run: |
-          sudo apt-get install -y xvfb imagemagick
+          sudo apt-get install -y xvfb imagemagick xdotool
           export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
           export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/roalt-test-bus"
-          xvfb-run -a -s "-screen 0 1280x800x24" bash scripts/sober-ways.sh sober-ways
+          export SOBER_PICTURES="$PWD/sober-ways"
+          mkdir -p "$SOBER_PICTURES"
+          cd src-tauri
+          tests=$(cargo test --locked --no-run --message-format=json | jq -r 'select(.profile.test and .executable).executable')
+          for network in none around inside; do
+            SOBER_NETWORK=$network xvfb-run -a -s "-screen 0 1280x800x24" "$tests" sober_itself_opens --ignored --nocapture &
+            sleep 4
+          done
+          wait
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
