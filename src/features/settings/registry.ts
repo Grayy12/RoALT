@@ -1,6 +1,4 @@
-import { LANGUAGES, t, type Key } from "../../i18n";
-import { motionPreference } from "../../ui/motion";
-import { RANGES } from "../../ui/ranges";
+import { t, type Key } from "../../i18n";
 import type { View } from "../../app/navigation";
 import type { AntiAfk, DiscordEvents, DiscordRpc, PlatformCaps, Settings, VaultStatus } from "../../api";
 import type { MemThrottle } from "../../bindings/MemThrottle";
@@ -9,7 +7,14 @@ import type { TunerSettings } from "../../bindings/TunerSettings";
 import type { RiskKey } from "./risk";
 import { AREAS, ROW_IDS, type SettingsArea } from "./areas";
 import { GOALS, UNPLACED } from "./goals";
-import { SHORTCUTS } from "./shortcuts";
+import { ABOUT_ENTRIES } from "./entries/about";
+import { APPEARANCE_ENTRIES } from "./entries/appearance";
+import { DATA_ENTRIES } from "./entries/data";
+import { DEVELOPER_ENTRIES } from "./entries/developer";
+import { LAUNCHING_ENTRIES } from "./entries/launching";
+import { LINK_ENTRIES } from "./entries/links";
+import { SECURITY_ENTRIES } from "./entries/security";
+import { KEY_ENTRIES } from "./entries/shortcuts";
 import { PERFORMANCE_ENTRIES } from "../performance/entries";
 import { DISCORD_ENTRIES } from "../discord/entries";
 
@@ -18,12 +23,22 @@ export type Place =
   | { view: "discord"; group?: Key }
   | { view: Extract<View, "accounts" | "launch" | "dashboard" | "mods">; link: true };
 
-export type Ctx = { s: Settings; vault: VaultStatus; background: boolean; gpus: boolean; caps: PlatformCaps; qa: boolean };
+export type Ctx = {
+  s: Settings;
+  vault: VaultStatus;
+  background: boolean;
+  gpus: boolean;
+  caps: PlatformCaps;
+  qa: boolean;
+};
 export type Dyn = Key | ((c: Ctx) => Key);
 export type Label = Key | { key: Key; params: Record<string, string | number> } | { text: string };
 
 export type Field =
-  | Exclude<keyof Settings, "antiAfk" | "discord" | "discordRpc" | "adaptive" | "memThrottle" | "renderFlags" | "remote" | "tuner">
+  | Exclude<
+      keyof Settings,
+      "antiAfk" | "discord" | "discordRpc" | "adaptive" | "memThrottle" | "renderFlags" | "remote" | "tuner"
+    >
   | `tuner.${keyof TunerSettings}`
   | `antiAfk.${keyof AntiAfk}`
   | `discord.${keyof DiscordEvents}`
@@ -40,7 +55,12 @@ export type Field =
 type Units = { unit: Label; short: Label };
 export type Control =
   | { kind: "switch" }
-  | { kind: "segmented"; label?: Key; options: readonly { value: string | number; label: Label; title?: Label }[]; mono?: boolean }
+  | {
+      kind: "segmented";
+      label?: Key;
+      options: readonly { value: string | number; label: Label; title?: Label }[];
+      mono?: boolean;
+    }
   | { kind: "select"; options: readonly { value: string; label: Label; lang?: string }[] }
   | ({ kind: "number"; min: number; max: number; step?: number; scale?: number } & Units)
   | ({ kind: "offOrValue"; min: number; max: number; step?: number; on: number } & Units)
@@ -57,6 +77,7 @@ export type Entry = {
   label: Key;
   hint?: Dyn;
   more?: Dyn | readonly Dyn[];
+  moreWhen?: (c: Ctx) => boolean;
   field?: Field | readonly Field[];
   control: Control;
   parent?: string;
@@ -67,215 +88,18 @@ export type Entry = {
   risk?: RiskKey;
 };
 
-const SWITCH = { kind: "switch" } as const;
-const CUSTOM = { kind: "custom" } as const;
-const ACTION = { kind: "action" } as const;
-const LINK = { kind: "link" } as const;
-const launching = { view: "settings", area: "launching" } as const;
-const appearance = { view: "settings", area: "appearance" } as const;
-const shortcuts = { view: "settings", area: "shortcuts" } as const;
-const security = { view: "settings", area: "security" } as const;
-const data = { view: "settings", area: "data" } as const;
-const developer = { view: "settings", area: "developer" } as const;
-const about = { view: "settings", area: "about" } as const;
-const keyHint = (c: Ctx) => (c.caps.globalHotkeys ? "settings.globalKeyHint" : "settings.globalKeyHintWayland");
-const master = (c: Ctx) => c.vault.mode === "master";
-
-const SETTINGS_ENTRIES: readonly Entry[] = [
-  { id: "multi", place: launching, label: "settings.multi", hint: "settings.multiShort", more: "settings.multiHint", field: "multiInstance", control: CUSTOM, aliases: ["mutex", "instances", "several"], risk: "multi" },
-  {
-    id: "protectLogin", place: launching, label: "settings.protectLogin", hint: "settings.protectLoginShort", more: "settings.protectLoginHint", field: "protectSharedLogin",
-    control: SWITCH, invalidates: ["multi"], aliases: ["773", "session"],
-  },
-  {
-    id: "launchDelay", place: launching, label: "settings.launchDelay", more: "settings.launchDelayHint", field: "launchDelayMs",
-    control: { kind: "number", min: 2, max: 60, step: 0.5, scale: 1000, unit: "settings.unit.secondsBetween", short: "settings.unit.s" }, aliases: ["stagger", "wait"],
-  },
-  {
-    id: "launchArgs", place: launching, label: "settings.launchArgs", hint: "settings.launchArgsShort", more: "settings.launchArgsHint", field: "launchArgs",
-    control: { kind: "text", placeholder: "settings.placeholderNone", size: "lg" }, aliases: ["args", "bootstrapper", "command"],
-  },
-  { id: "protectMain", place: launching, label: "settings.protectMain", more: "settings.protectMainHint", field: "protectMain", control: SWITCH, aliases: ["select all"] },
-  {
-    id: "windowTitles", place: launching, when: (c) => c.caps.os !== "macos" && c.caps.windowControl, label: "settings.windowTitles", hint: "settings.windowTitlesHint", more: "settings.windowTitlesMore", field: "windowTitles",
-    control: { kind: "segmented", options: [{ value: "off", label: "common.off" }, { value: "alias", label: "settings.windowTitlesAlias" }, { value: "username", label: "settings.windowTitlesUsername" }] },
-    aliases: ["title", "taskbar", "alt tab", "obs", "rename", "window name"],
-  },
-  { id: "autoRejoin", place: launching, label: "settings.autoRejoin", hint: "settings.autoRejoinHint", field: "autoRejoin", control: SWITCH, aliases: ["reconnect", "disconnect", "kick"] },
-  { id: "autoRestart", place: launching, label: "settings.autoRestart", hint: "settings.autoRestartShort", more: "settings.autoRestartHint", field: "autoRestartOnCrash", control: SWITCH, aliases: ["crash", "hang", "relaunch"] },
-  { id: "breaker", place: launching, label: "settings.breaker", more: "settings.breakerHint", field: ["breakerMax", "breakerWindowMin"], control: CUSTOM, aliases: ["breaker", "retries", "tries"] },
-  {
-    id: "restartEvery", place: launching, label: "settings.restartEvery", hint: "settings.restartEveryShort", more: "settings.restartEveryHint", field: "restartEveryH",
-    control: { kind: "offOrValue", ...RANGES.timerHours, unit: "settings.unit.hours", short: "settings.unit.h" }, aliases: ["restart", "timer", "hours", "schedule", "memory leak"],
-  },
-  { id: "stuckDetect", place: launching, label: "settings.stuckDetect", hint: "settings.stuckDetectShort", more: "settings.stuckDetectHint", field: "stuckDetect", control: SWITCH, aliases: ["stuck", "529", "reconnecting", "frozen"] },
-  {
-    id: "closeAfter", place: launching, label: "settings.closeAfter", hint: "settings.closeAfterShort", field: "closeAfterH",
-    control: { kind: "offOrValue", ...RANGES.timerHours, unit: "settings.unit.hours", short: "settings.unit.h" }, aliases: ["close", "stop", "timer", "hours", "schedule"],
-  },
-  { id: "antiAfk", place: launching, when: (c) => c.caps.antiAfk, label: "settings.antiAfk", hint: "settings.antiAfkShort", more: ["settings.antiAfkHint", "settings.antiAfkHowHint"], field: "antiAfk.enabled", control: SWITCH, aliases: ["afk", "idle", "kick"], risk: "antiAfk" },
-  {
-    id: "antiAfkEvery", place: launching, parent: "antiAfk", when: (c) => c.caps.antiAfk && c.s.antiAfk.enabled, label: "settings.antiAfkEvery", hint: "settings.antiAfkEveryHint", field: "antiAfk.intervalMin",
-    control: { kind: "number", min: 1, max: 19, unit: "settings.unit.minutes", short: "settings.unit.min" }, aliases: ["afk", "interval"],
-  },
-  { id: "stayAwake", place: launching, label: "settings.stayAwake", more: "settings.stayAwakeHint", field: "stayAwake", control: SWITCH, aliases: ["sleep", "awake", "power", "overnight"] },
-  {
-    id: "panic", place: launching, label: "settings.panic", hint: "settings.panicShort", more: "settings.panicHint", field: "panicHotkey",
-    control: { kind: "hotkey" }, aliases: ["kill", "hotkey", "emergency"],
-  },
-  { id: "keyToggle", place: shortcuts, label: "settings.keyToggle", hint: keyHint, field: "toggleHotkey", control: { kind: "hotkey" }, aliases: ["hotkey", "global", "tray", "show", "hide"] },
-  { id: "keyTile", place: shortcuts, when: (c) => c.caps.windowControl, label: "dashboard.tile", hint: keyHint, field: "tileHotkey", control: { kind: "hotkey" }, aliases: ["hotkey", "global", "tile", "windows"] },
-  { id: "keyMinimize", place: shortcuts, when: (c) => c.caps.windowControl, label: "dashboard.minimizeAll", hint: keyHint, field: "minimizeHotkey", control: { kind: "hotkey" }, aliases: ["hotkey", "global", "minimize"] },
-  { id: "keyNextClient", place: shortcuts, when: (c) => c.caps.windowControl, label: "settings.keyNextClient", hint: keyHint, field: "nextClientHotkey", control: { kind: "hotkey" }, aliases: ["hotkey", "global", "cycle", "switch", "next", "alt tab"] },
-  { id: "keyPrevClient", place: shortcuts, when: (c) => c.caps.windowControl, label: "settings.keyPrevClient", hint: keyHint, field: "prevClientHotkey", control: { kind: "hotkey" }, aliases: ["hotkey", "global", "cycle", "switch", "previous", "alt tab"] },
-  { id: "closeGrace", place: launching, label: "settings.closeGrace", hint: "settings.closeGraceHint", field: "closeGraceS", control: { kind: "number", min: 1, max: 60, unit: "settings.unit.seconds", short: "settings.unit.s" } },
-  { id: "shutdown", place: launching, label: "settings.shutdown", hint: (c) => (c.caps.os === "windows" ? "settings.shutdownShort" : "settings.shutdownShortOwn"), more: (c) => (c.caps.os === "windows" ? "settings.shutdownHintClose" : "settings.shutdownHintOwn"), control: ACTION, aliases: ["timer", "power", "turn off"] },
-  { id: "closeAt", place: launching, label: "settings.closeAt", hint: "settings.closeAtShort", more: "settings.closeAtHint", control: ACTION, aliases: ["timer", "close", "stop", "schedule", "bedtime"] },
-  {
-    id: "launcher", place: launching, when: (c) => c.caps.launchCard, label: "settings.launcher", hint: "settings.launcherHint", more: "settings.launcherMore", field: "launcher",
-    control: { kind: "segmented", options: [{ value: "aerozine", label: "settings.launcherAerozine" }, { value: "roblox", label: "settings.launcherRoblox" }] },
-    aliases: ["aerozine", "launch card", "splash", "loading", "roblox-player", "bootstrapper", "engine"],
-  },
-  {
-    id: "aerozineTurbo", place: launching, parent: "launcher", when: (c) => c.caps.launchCard && c.s.launcher === "aerozine",
-    label: "settings.aerozineTurbo", hint: "settings.aerozineTurboHint", more: "settings.aerozineTurboMore",
-    field: "aerozineTurbo", control: SWITCH,
-    aliases: ["aerozine", "turbo", "safe mode", "fallback", "fast", "speed", "updater", "direct"],
-  },
-  { id: "client", place: launching, label: "settings.client", more: "settings.clientInstallHint", control: ACTION, aliases: ["roblox", "install", "update", "version", "bloxstrap"] },
-  { id: "autoUpdate", place: launching, label: "settings.autoUpdate", more: "settings.autoUpdateHint", field: "autoUpdate", control: SWITCH, aliases: ["roblox", "version"] },
-  { id: "restartFleet", place: launching, label: "settings.restartFleet", more: "settings.restartFleetHint", field: "restartFleetForUpdates", control: SWITCH, aliases: ["roblox", "update", "version", "overnight", "restart"] },
-
-  { id: "theme", place: appearance, label: "settings.theme", hint: "settings.themeHint", field: "theme", control: CUSTOM, aliases: ["dark", "light", "mode", "custom"] },
-  { id: "themes", place: appearance, label: "look.themes", hint: "look.themesHint", field: ["theme", "look", "accent", "corners"], control: CUSTOM, aliases: ["theme", "preset", "midnight", "sakura", "terminal", "ocean", "frost", "paper"] },
-  {
-    id: "look", place: appearance, when: (c) => c.s.theme === "custom", fallback: "theme", label: "look.title", hint: "look.hint", field: "look", control: CUSTOM,
-    aliases: ["colour", "color", "colours", "colors", "window", "title bar", "island", "navigation", "panels", "tabs", "buttons", "text", "borders", "customize", "customise"],
-  },
-  { id: "lookShare", place: appearance, when: (c) => c.s.theme === "custom", fallback: "themes", label: "look.share", hint: "look.shareHint", control: ACTION, aliases: ["share", "code", "export", "import", "theme"] },
-  { id: "accent", place: appearance, label: "settings.accentColour", hint: "settings.accentHint", field: "accent", control: CUSTOM, aliases: ["color", "colour", "highlight"] },
-  {
-    id: "corners", place: appearance, label: "look.corners", hint: "look.cornersHint", field: "corners", aliases: ["radius", "round", "rounded", "square", "sharp"],
-    control: { kind: "segmented", options: ([[0, "look.corners0"], [50, "look.corners50"], [100, "look.corners100"], [150, "look.corners150"], [200, "look.corners200"]] as const).map(([value, label]) => ({ value, label })) },
-  },
-  { id: "background", place: appearance, label: "settings.background", more: "settings.backgroundHint", control: CUSTOM, aliases: ["wallpaper", "picture", "image", "gif", "animated"] },
-  {
-    id: "backgroundDim", place: appearance, parent: "background", when: (c) => c.background, label: "settings.backgroundDim", field: "backgroundDim",
-    control: { kind: "segmented", mono: true, options: [40, 60, 80].map((n) => ({ value: n, label: { key: "settings.percent", params: { n } }, title: { key: "settings.backgroundCovers", params: { n } } })) },
-  },
-  {
-    id: "backgroundMotion", place: appearance, parent: "background", when: (c) => c.background, label: "look.motion", more: "look.motionHint", field: "backgroundMotion", aliases: ["gif", "animated", "pause"],
-    control: { kind: "segmented", options: [{ value: "focused", label: "look.motionFocused" }, { value: "always", label: "look.motionAlways" }, { value: "never", label: "look.motionNever" }] },
-  },
-  {
-    id: "density", place: appearance, label: "settings.density", hint: "settings.densityHint", field: "density", aliases: ["compact", "rows"],
-    control: { kind: "segmented", options: [{ value: "detailed", label: "settings.densityDetailed" }, { value: "compact", label: "settings.densityCompact" }] },
-  },
-  { id: "advancedMode", place: appearance, label: "simple.advanced", hint: "simple.advancedHint", field: "advancedMode", control: SWITCH, aliases: ["simple", "basic", "easy"] },
-  {
-    id: "tabLayout", place: appearance, label: "settings.tabLayout", hint: "settings.tabLayoutHint", field: "tabLayout", aliases: ["sidebar", "rail", "tabs"],
-    control: { kind: "segmented", options: [{ value: "top", label: "settings.tabLayoutTop" }, { value: "side", label: "settings.tabLayoutSide" }] },
-  },
-  {
-    id: "language", place: appearance, label: "settings.language", hint: "settings.languageHint", field: "language", aliases: ["lang", "translation", "locale"],
-    control: { kind: "select", options: [{ value: "", label: "settings.languageWindows" }, ...LANGUAGES.map(([value, text]) => ({ value, label: { text }, lang: value }))] },
-  },
-  { id: "sounds", place: appearance, label: "settings.soundEffects", hint: "settings.soundHint", field: "local:sounds", control: CUSTOM, aliases: ["audio", "volume", "sfx"] },
-  {
-    id: "motion", place: appearance, label: "settings.motion", field: "local:motion", control: CUSTOM, aliases: ["animation", "animations", "movement", "reduced"],
-    hint: () => ({ on: "settings.motionHintOn", reduced: "settings.motionHintReduced", off: "settings.motionHintOff" } as const)[motionPreference()],
-  },
-  { id: "closeToTray", place: appearance, label: "settings.closeToTray", hint: "settings.closeToTrayHint", field: "closeToTray", control: SWITCH, aliases: ["minimize", "hide"] },
-  { id: "skipSplash", place: appearance, label: "settings.skipSplash", hint: "settings.skipSplashHint", field: "skipSplash", control: SWITCH, aliases: ["intro", "startup", "animation"] },
-  { id: "seasonal", place: appearance, label: "settings.seasonal", hint: "settings.seasonalHint", field: "seasonal", control: SWITCH, aliases: ["christmas", "winter", "snow", "holiday", "festive", "december"] },
-
-  {
-    id: "encryption", place: security, label: "settings.encryption", field: "vault.mode", control: CUSTOM, aliases: ["dpapi", "keychain", "keyring", "secret service", "aes", "password", "hello", "touch id", "vault", "disable", "remove", "turn off"],
-    hint: (c) => (master(c) ? "settings.encryptionHintMaster" : c.caps.os === "macos" ? "settings.encryptionHintKeychain" : c.caps.os === "linux" ? "settings.encryptionHintLinux" : "settings.encryptionHintDpapi"),
-    more: (c) => (master(c) ? "settings.encryptionMoreMaster" : c.caps.os === "macos" ? "settings.encryptionMoreKeychain" : c.caps.os === "linux" ? "settings.encryptionMoreLinux" : "settings.encryptionMoreDpapi"),
-  },
-  { id: "masterPassword", place: security, when: master, fallback: "encryption", label: "settings.masterPassword", hint: "settings.masterPasswordHint", control: ACTION, aliases: ["password", "change", "vault", "disable", "remove", "turn off"] },
-  {
-    id: "recoveryCode", place: security, when: master, fallback: "encryption", label: "vault.recovery.code", control: ACTION, aliases: ["forgot", "recover"],
-    hint: (c) => (c.vault.hasRecovery ? "vault.recovery.rowHintOn" : "vault.recovery.rowHintOff"),
-  },
-  {
-    id: "autoLock", place: security, when: master, fallback: "encryption", label: "settings.autoLock", hint: "settings.autoLockHint", field: "autoLockMinutes", aliases: ["lock", "idle", "timeout"],
-    control: { kind: "segmented", label: "settings.autoLockLabel", mono: true, options: [0, 5, 15, 30, 60].map((n) => ({ value: n, label: n ? { key: "settings.minutes", params: { n } } : "common.off" })) },
-  },
-  { id: "lockOnSessionLock", place: security, when: master, fallback: "encryption", label: "settings.lockOnSessionLock", hint: "settings.lockOnSessionLockHint", field: "lockOnSessionLock", control: SWITCH, aliases: ["lock", "win+l", "sleep", "lock screen"] },
-  { id: "clipboard", place: security, label: "settings.clipboard", field: "clipboardClearSeconds", control: { kind: "number", min: 5, max: 300, unit: "settings.unit.seconds", short: "settings.unit.s" }, aliases: ["copy", "cookie"] },
-  { id: "signInWatch", place: security, label: "settings.signInWatch", hint: "settings.signInWatchShort", more: "settings.signInWatchHint", field: "signInWatch", control: SWITCH, aliases: ["cookie", "sign in", "expired", "check", "validate"] },
-  { id: "refreshSessions", place: security, when: (c) => c.s.signInWatch, fallback: "signInWatch", label: "settings.refreshSessions", hint: "settings.refreshSessionsShort", more: "settings.refreshSessionsHint", field: "refreshSessions", control: SWITCH, aliases: ["cookie", "session", "refresh", "rotate", "expire"] },
-  {
-    id: "lockPurchases", place: security, label: "settings.lockPurchases", hint: "settings.lockPurchasesShort",
-    more: (c) => (c.caps.spendLockStrict ? "settings.lockPurchasesHint" : "settings.lockPurchasesHintMac"),
-    field: "lockPurchases", control: SWITCH, aliases: ["robux", "buy", "spend", "purchase", "premium", "money"],
-  },
-  { id: "publicNetworks", place: security, when: (c) => c.caps.os === "windows", label: "settings.public", hint: "settings.publicShort", more: "settings.publicHint", field: "allowPublicNetworks", control: CUSTOM, aliases: ["wifi", "network", "cafe", "hotel"] },
-  { id: "macPermissions", place: security, when: (c) => c.caps.os === "macos", label: "settings.macPermissions", hint: "settings.macPermissionsHint", control: CUSTOM, aliases: ["screen recording", "accessibility", "permissions", "privacy", "macos", "tcc"] },
-  { id: "streamer", place: security, label: "settings.streamer", hint: "settings.streamerHint", more: "settings.streamerMore", field: "streamerMode", control: SWITCH, aliases: ["stream", "obs", "twitch", "youtube", "hide names", "privacy", "incognito"] },
-  { id: "vaultActivity", place: security, label: "settings.vaultActivity", hint: "settings.vaultActivityHint", more: "settings.vaultActivityMore", control: ACTION, aliases: ["audit", "log", "history", "reveal", "failed", "unlock"] },
-
-  {
-    id: "mcp", place: developer, label: "settings.mcp", hint: "settings.mcpShort", more: "settings.mcpHint", field: "mcpAccess",
-    control: CUSTOM, risk: "remoteInput", aliases: ["mcp", "ai", "agent", "claude", "cursor", "llm", "bot"],
-  },
-  {
-    id: "relay", place: developer, label: "settings.relay", hint: "settings.relayShort", more: "settings.relayHint", control: CUSTOM, invalidates: ["remote"],
-    aliases: ["relay", "self-host", "server", "wss", "websocket", "custom"],
-  },
-  { id: "remoteDashboard", place: { view: "settings", area: "remote" }, label: "settings.section.remote", control: ACTION, aliases: ["remote", "phone", "mobile", "web", "dashboard", "roalt.dev", "qr", "pair"] },
-
-  { id: "dataFolder", place: data, label: "settings.dataFolder", control: ACTION, aliases: ["folder", "path", "appdata", "logs", "move"] },
-  { id: "backup", place: data, label: "settings.backup", hint: "settings.backupHint", control: ACTION, aliases: ["export", "import", "restore"] },
-  { id: "config", place: data, label: "settings.config", hint: "settings.configHint", control: ACTION, aliases: ["export", "import", "share", "json", "second pc", "copy settings"] },
-  { id: "autoBackup", place: data, label: "settings.autoBackup", hint: "settings.autoBackupHint", more: "settings.autoBackupMore", control: ACTION, aliases: ["schedule", "automatic", "onedrive", "rotation", "restore"] },
-  { id: "cache", place: data, label: "settings.cache", more: "settings.cacheHint", field: "cacheMinutes", control: { kind: "number", min: 1, max: 1440, unit: "settings.unit.minutes", short: "settings.unit.min" }, aliases: ["info", "refresh"] },
-  { id: "cleanLogs", place: data, label: "settings.cleanLogs", more: "settings.cleanLogsHint", field: "cleanLogs", control: CUSTOM, aliases: ["logs", "disk", "space"] },
-  { id: "browserData", place: data, label: "settings.browserData", hint: "settings.browserDataShort", more: "settings.browserDataHint", control: ACTION, aliases: ["captcha", "webview", "reset"] },
-
-  { id: "selfUpdate", place: about, label: "settings.selfUpdate", more: "settings.selfUpdateHint", field: "selfUpdate", control: CUSTOM, aliases: ["update", "github", "version"] },
-  { id: "releaseChannel", place: about, when: (c) => c.qa, label: "settings.releaseChannel", more: "settings.releaseChannelHint", control: ACTION, aliases: ["qa", "beta", "test", "channel", "preview"] },
-  { id: "onlineCount", place: about, label: "settings.onlineCount", more: "settings.onlineCountHint", field: "onlineCount", control: SWITCH, aliases: ["online", "users", "counter", "telemetry", "privacy"] },
-  { id: "news", place: about, label: "settings.news", more: "settings.newsHint", field: "news", control: SWITCH, aliases: ["news", "devforum", "github", "newsroom", "privacy"] },
-  { id: "showSponsor", place: about, label: "settings.showSponsor", more: "settings.showSponsorHint", field: "showSponsor", control: SWITCH, aliases: ["sponsor", "sponsored", "ads", "privacy"] },
-  {
-    id: "rolimons", place: about, label: "settings.rolimons", hint: "settings.rolimonsShort", more: "settings.rolimonsHint", field: "rolimonsValues",
-    control: SWITCH, invalidates: ["values", "market"], aliases: ["rolimons", "value", "rap", "limiteds", "privacy"],
-  },
-  { id: "verifyCopy", place: about, label: "settings.verifyCopy", hint: "settings.verifyCopyHint", more: "settings.verifyCopyMore", control: ACTION, aliases: ["hash", "sha256", "rat", "virus", "official", "checksum", "privacy"] },
-  { id: "requests", place: about, label: "settings.requests", hint: "settings.requestsHint", more: "settings.requestsMore", control: ACTION, aliases: ["network", "hosts", "privacy", "telemetry", "connections"] },
-  { id: "version", place: about, label: "settings.openReleases", hint: "settings.aboutShort", more: "settings.aboutHint", control: ACTION, aliases: ["version", "about", "changelog", "privacy", "downgrade", "older", "previous"] },
-  { id: "replayTour", place: about, label: "onboarding.replay", hint: "onboarding.replayHint", control: ACTION, aliases: ["tutorial", "onboarding", "setup", "tour", "welcome", "help"] },
-  { id: "support", place: about, label: "app.joinDiscord", control: ACTION, aliases: ["donate", "robux", "community", "help", "supporters", "coffee"] },
+export const ENTRIES: readonly Entry[] = [
+  ...LAUNCHING_ENTRIES,
+  ...APPEARANCE_ENTRIES,
+  ...SECURITY_ENTRIES,
+  ...DEVELOPER_ENTRIES,
+  ...DATA_ENTRIES,
+  ...ABOUT_ENTRIES,
+  ...PERFORMANCE_ENTRIES,
+  ...DISCORD_ENTRIES,
+  ...LINK_ENTRIES,
+  ...KEY_ENTRIES,
 ];
-
-const accounts = { view: "accounts", link: true } as const;
-const LINK_ENTRIES: readonly Entry[] = [
-  { id: "acct.main", place: accounts, label: "accounts.detail.main", hint: "accounts.detail.mainHint", control: LINK },
-  { id: "acct.fullQuality", place: accounts, label: "accounts.detail.fullQuality", hint: "accounts.detail.fullQualityHint", control: LINK, aliases: ["graphics", "quality"] },
-  { id: "acct.bringBack", place: accounts, label: "accounts.detail.bringBack", hint: "accounts.detail.bringBackHint", control: LINK, aliases: ["rejoin", "disconnect", "restart"] },
-  { id: "acct.sameServer", place: accounts, label: "accounts.detail.sameServer", hint: "accounts.detail.sameServerHint", control: LINK, aliases: ["rejoin", "server", "job"] },
-  { id: "acct.discordMuted", place: accounts, label: "accounts.detail.muteDiscord", hint: "accounts.detail.muteDiscordHint", control: LINK, aliases: ["alerts", "webhook"] },
-  { id: "acct.launchArgs", place: accounts, label: "accounts.detail.launchArgs", control: LINK, aliases: ["args"] },
-  { id: "acct.fpsCap", place: accounts, label: "accounts.detail.fpsCap", hint: "accounts.detail.fpsCapHint", control: LINK, aliases: ["fps"] },
-  { id: "acct.customFlags", place: accounts, label: "flags.title", hint: "flags.accountHint", control: LINK, aliases: ["fflags", "fastflags", "flags"] },
-  { id: "launch.windowLayout", place: { view: "launch", link: true }, label: "launch.layout", hint: "launch.layoutHint", field: "windowLayout", control: LINK, aliases: ["tile", "fit", "tiny", "monitor", "spot", "remember"] },
-  { id: "launch.fpsCap", place: { view: "launch", link: true }, label: "launch.fpsCap", hint: "launch.fpsHint", control: LINK, aliases: ["fps"] },
-  { id: "client.antiAfk", place: { view: "dashboard", link: true }, label: "launch.limits.antiAfkClient", control: LINK, aliases: ["afk"] },
-  { id: "mods.on", place: { view: "mods", link: true }, when: (c) => c.caps.mods, label: "mods.useMods", hint: "mods.lead", control: LINK, aliases: ["mods", "modpack", "textures", "sounds", "sky", "cursor", "font", "bloxstrap"] },
-];
-
-const KEY_ENTRIES: readonly Entry[] = SHORTCUTS.map((s) => ({
-  id: `key.${s.id}`,
-  place: { view: "settings", area: "shortcuts" },
-  label: s.label,
-  control: { kind: "shortcut", combo: s.combo },
-  aliases: ["shortcut", "hotkey", s.combo.toLowerCase()],
-}));
-
-export const ENTRIES: readonly Entry[] = [...SETTINGS_ENTRIES, ...PERFORMANCE_ENTRIES, ...DISCORD_ENTRIES, ...LINK_ENTRIES, ...KEY_ENTRIES];
 
 const BY_ID = new Map(ENTRIES.map((e) => [e.id, e]));
 const KIDS = new Map<string, Entry[]>();
@@ -293,20 +117,28 @@ export const shown = (e: Entry, c: Ctx): boolean => (!e.when || e.when(c)) && (!
 
 export const say = (l: Label) => (typeof l === "string" ? t(l) : "key" in l ? t(l.key, l.params) : l.text);
 export const dyn = (d: Dyn, c: Ctx) => t(typeof d === "function" ? d(c) : d);
-export const paragraphs = (e: Entry, c: Ctx) => (e.more === undefined ? [] : typeof e.more === "object" ? e.more : [e.more]).map((d) => dyn(d, c));
+export const paragraphs = (e: Entry, c: Ctx) =>
+  (e.more === undefined || e.moreWhen?.(c) === false ? [] : typeof e.more === "object" ? e.more : [e.more]).map((d) =>
+    dyn(d, c),
+  );
 
 if (import.meta.env.DEV) {
   if (BY_ID.size !== ENTRIES.length) console.warn("settings registry: two entries share an id");
   for (const e of ENTRIES)
-    for (const ref of [e.parent, e.fallback]) if (ref && !BY_ID.has(ref)) console.warn(`settings registry: "${e.id}" points at "${ref}", which isn't an entry`);
+    for (const ref of [e.parent, e.fallback])
+      if (ref && !BY_ID.has(ref)) console.warn(`settings registry: "${e.id}" points at "${ref}", which isn't an entry`);
   for (const a of AREAS)
     for (const id of a.groups.flatMap((g) => g.ids)) {
       const e = BY_ID.get(id);
-      if (e?.place.view !== "settings" || e.place.area !== a.id) console.warn(`settings: AREAS lists "${id}" in ${a.id}, but the registry ${e ? "places it elsewhere" : "has no such entry"}`);
+      if (e?.place.view !== "settings" || e.place.area !== a.id)
+        console.warn(
+          `settings: AREAS lists "${id}" in ${a.id}, but the registry ${e ? "places it elsewhere" : "has no such entry"}`,
+        );
     }
   const listed = new Set(AREAS.flatMap((a) => a.groups.flatMap((g) => g.ids)));
   for (const e of ENTRIES)
-    if (e.place.view === "settings" && !e.parent && !listed.has(e.id)) console.warn(`settings: "${e.id}" is placed in ${e.place.area}, but AREAS doesn't list it`);
+    if (e.place.view === "settings" && !e.parent && !listed.has(e.id))
+      console.warn(`settings: "${e.id}" is placed in ${e.place.area}, but AREAS doesn't list it`);
   if (UNPLACED.length) console.warn(`settings goals: no goal lists ${UNPLACED.join(", ")} (shown under the last goal)`);
   const seen = new Set<string>();
   const rows = new Set(ROW_IDS);
@@ -316,6 +148,7 @@ if (import.meta.env.DEV) {
       if (seen.has(id)) console.warn(`settings goals: "${id}" is in two goals (its row would be drawn twice)`);
       seen.add(id);
     }
-    for (const id of g.links) if (!BY_ID.has(id)) console.warn(`settings goals: "${g.id}" links to "${id}", which isn't an entry`);
+    for (const id of g.links)
+      if (!BY_ID.has(id)) console.warn(`settings goals: "${g.id}" links to "${id}", which isn't an entry`);
   }
 }

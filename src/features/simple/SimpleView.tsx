@@ -9,7 +9,16 @@ import "./simple.css";
 export type SimpleTab = "play" | "running" | "settings";
 export type SimpleAsk = { n: number; link?: LaunchTarget };
 
-export function SimpleView({ tab, setTab, ask, accounts, picked, setPicked, onAdd, onAdvanced }: {
+export function SimpleView({
+  tab,
+  setTab,
+  ask,
+  accounts,
+  picked,
+  setPicked,
+  onAdd,
+  onAdvanced,
+}: {
   tab: SimpleTab;
   setTab: (tab: SimpleTab) => void;
   ask: SimpleAsk | null;

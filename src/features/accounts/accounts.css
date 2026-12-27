@@ -85,10 +85,10 @@
     background: var(--surface-3);
   }
   .acc-drop-top > td {
-    box-shadow: inset 0 2px 0 var(--accent-text); /* taste-skill-ignore: where a drag lands, not depth */
+    box-shadow: inset 0 2px 0 var(--accent-text);
   }
   .acc-drop-bottom > td {
-    box-shadow: inset 0 -2px 0 var(--accent-text); /* taste-skill-ignore: where a drag lands, not depth */
+    box-shadow: inset 0 -2px 0 var(--accent-text);
   }
   .acc-star {
     color: var(--fg-3);
@@ -142,7 +142,7 @@
     scale: var(--press-scale);
   }
   .acc-need[aria-pressed="true"] {
-    box-shadow: inset 0 0 0 1px currentColor; /* taste-skill-ignore: the pressed filter's ring, not depth */
+    box-shadow: inset 0 0 0 1px currentColor;
   }
   .acc-danger {
     color: var(--err);
@@ -206,7 +206,7 @@
     overflow: hidden;
     border-radius: var(--r-xl);
     background: var(--float);
-    box-shadow: var(--shadow-dialog); /* taste-skill-ignore: it floats over the list */
+    box-shadow: var(--shadow-dialog);
   }
   .acc-detail-name {
     font-size: 16px;
@@ -234,7 +234,6 @@
     border-top: 1px solid var(--line);
   }
 
-  /* Windows contrast themes drop shadows and author colours. */
   @media (forced-colors: active) {
     .acc-sheet {
       border: 1px solid CanvasText;

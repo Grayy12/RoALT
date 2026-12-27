@@ -1,4 +1,14 @@
-import type { ParsedInput, RemoteEvent } from "./types";
+import { ACTIVITY_KIND } from "./format";
+import type {
+  ParsedInput,
+  RemoteAccountSettings,
+  RemoteCrashDetail,
+  RemoteEvent,
+  RemoteHistory,
+  RemotePlayDay,
+  RemoteSchedules,
+  ScreenshotInfo,
+} from "./types";
 
 type Check = (v: unknown) => boolean;
 
@@ -7,13 +17,27 @@ const MAX_ITEMS = 10_000;
 const str: Check = (v) => typeof v === "string";
 const num: Check = (v) => typeof v === "number" && Number.isFinite(v);
 const bool: Check = (v) => typeof v === "boolean";
-const opt = (c: Check): Check => (v) => v == null || c(v);
-const arr = (c: Check): Check => (v) => Array.isArray(v) && v.length <= MAX_ITEMS && v.every(c);
-const oneOf = (...xs: string[]): Check => (v) => typeof v === "string" && xs.includes(v);
+const opt =
+  (c: Check): Check =>
+  (v) =>
+    v == null || c(v);
+const arr =
+  (c: Check): Check =>
+  (v) =>
+    Array.isArray(v) && v.length <= MAX_ITEMS && v.every(c);
+const oneOf =
+  (...xs: string[]): Check =>
+  (v) =>
+    typeof v === "string" && xs.includes(v);
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const obj = (shape: Record<string, Check>): Check => (v) => isObj(v) && Object.entries(shape).every(([k, c]) => c(v[k]));
-const byKind = (field: string, shapes: Record<string, Check>): Check => (v) =>
-  isObj(v) && typeof v[field] === "string" && Object.hasOwn(shapes, v[field]) && shapes[v[field]](v);
+const obj =
+  (shape: Record<string, Check>): Check =>
+  (v) =>
+    isObj(v) && Object.entries(shape).every(([k, c]) => c(v[k]));
+const byKind =
+  (field: string, shapes: Record<string, Check>): Check =>
+  (v) =>
+    isObj(v) && typeof v[field] === "string" && Object.hasOwn(shapes, v[field]) && shapes[v[field]](v);
 
 const account = obj({
   id: num,
@@ -31,6 +55,7 @@ const instance = obj({
   id: str,
   accountId: num,
   state: oneOf("starting", "joining", "inGame", "disconnected", "exited"),
+  atHome: opt(bool),
   target: obj({ kind: str, placeId: opt(num) }),
   placeId: opt(num),
   startedAt: num,
@@ -40,6 +65,7 @@ const instance = obj({
   antiAfk: bool,
   fpsCap: opt(num),
   relaunching: bool,
+  fallen: opt(bool),
   next: opt(arr(obj({ kind: oneOf("antiAfk", "restart", "close", "relaunch"), at: num }))),
 });
 const metrics = obj({
@@ -68,7 +94,9 @@ const bulkStage = byKind("kind", {
 });
 const bulkItem = obj({ accountId: num, userId: num, stage: bulkStage, instanceId: opt(str) });
 const bulk = obj({ batchId: str, done: bool, items: arr(bulkItem) });
-const crash = obj({ id: num, accountId: num, kind: oneOf("crash", "disconnect", "hang", "mem", "timed"), at: num, reason: opt(str) });
+const crashKind = oneOf("crash", "disconnect", "hang", "mem", "timed");
+const crash = obj({ id: num, accountId: num, kind: crashKind, at: num, reason: opt(str) });
+const plan = obj({ tier: str, until: opt(num) });
 const snapshot = obj({
   pcName: str,
   appVersion: str,
@@ -85,6 +113,9 @@ const snapshot = obj({
   shutdownAt: opt(num),
   crashes: arr(crash),
   tuner: opt(tuner),
+  plus: opt(plan),
+  limited: opt(bool),
+  features: opt(arr(str)),
 });
 const page = byKind("list", {
   groups: obj({ items: arr(group) }),
@@ -101,7 +132,16 @@ const event = byKind("t", {
   accountsPage: obj({ batch: num, offset: num, accounts: arr(account) }),
   page: obj({ batch: num, offset: num, page }),
   instancesUpdated: obj({ batch: num, instances: arr(instance) }),
-  metricsUpdated: obj({ batch: num, metrics: arr(metrics), systemUsage: opt(systemUsage), windowsLocked: bool, vaultLocked: bool, shutdownAt: opt(num), tuner: opt(tuner) }),
+  metricsUpdated: obj({
+    batch: num,
+    metrics: arr(metrics),
+    systemUsage: opt(systemUsage),
+    windowsLocked: bool,
+    vaultLocked: bool,
+    shutdownAt: opt(num),
+    tuner: opt(tuner),
+    plus: opt(plan),
+  }),
   bulkProgress: obj({ batch: num, progress: bulk }),
   rpcResult: obj({ reqId: num, ok: bool, error: opt(str), code: opt(str) }),
   notice: obj({ error: bool, message: str }),
@@ -117,6 +157,7 @@ const launchTarget = byKind("kind", {
   shareLinkV2: obj({ code: str }),
   universe: obj({ universeId: num }),
   followUser: obj({ userId: num }),
+  home: empty,
 });
 
 const parsedInput = byKind("kind", {
@@ -127,25 +168,145 @@ const parsedInput = byKind("kind", {
   unsupported: obj({ reason: str }),
 });
 
+const historyEvent = obj({ id: num, at: num, accountId: opt(num), kind: str, detail: opt(str) });
+const history = obj({ events: arr(historyEvent), next: opt(num) });
+const playDay = obj({ day: num, ms: num });
+const schedule = obj({
+  id: num,
+  at: num,
+  state: oneOf("waiting", "running", "done", "missed"),
+  note: opt(str),
+  favourite: opt(str),
+  accounts: arr(num),
+  placeId: opt(num),
+  device: str,
+});
+const schedules = obj({ launches: arr(schedule), closeAt: opt(num) });
+const crashDetail = obj({
+  id: num,
+  accountId: num,
+  kind: crashKind,
+  at: num,
+  uptimeMs: num,
+  reason: opt(str),
+  verdict: opt(str),
+  advice: opt(obj({ what: str, todo: str })),
+  placeId: opt(num),
+  game: opt(str),
+  log: byKind("kind", { lines: obj({ lines: arr(str) }), gone: empty, needsControl: empty }),
+});
+const profileSwitch = obj({ own: oneOf("sameAsPc", "on", "off"), pc: bool });
+const accountSettings = obj({
+  accountId: num,
+  fpsCap: opt(num),
+  inheritedFpsCap: opt(num),
+  fullQuality: bool,
+  groupFullQuality: bool,
+  main: bool,
+  rejoinSameServer: bool,
+  groupRejoinSameServer: bool,
+  antiAfk: bool,
+  lowGraphics: profileSwitch,
+  lighterRendering: profileSwitch,
+  muteOnLaunch: profileSwitch,
+  minimizeOnLaunch: profileSwitch,
+});
+
+function answer<T>(data: unknown, name: string, check: Check): T {
+  if (!isObj(data) || !check(data[name]))
+    throw new Error("This PC sent an answer this dashboard can't read. Reload this page.");
+  return data[name] as T;
+}
+
+export function parseHistory(data: unknown): RemoteHistory {
+  const page = answer<RemoteHistory>(data, "history", history);
+  return { ...page, events: page.events.filter((e) => Object.hasOwn(ACTIVITY_KIND, e.kind)) };
+}
+export const parsePlaytime = (data: unknown) => answer<RemotePlayDay[]>(data, "days", arr(playDay));
+export const parseCrash = (data: unknown) => answer<RemoteCrashDetail>(data, "crash", crashDetail);
+export const parseScreenshot = (data: unknown) =>
+  answer<ScreenshotInfo>(data, "screenshot", obj({ width: num, height: num, bytes: num, parts: num }));
+export const parseSchedules = (data: unknown) => answer<RemoteSchedules>(data, "schedules", schedules);
+export const parseAccountSettings = (data: unknown) => answer<RemoteAccountSettings>(data, "settings", accountSettings);
+
 const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u034F\u115F\u1160\u17B4\u17B5\u180B-\u180F\u2800\u3164\uFE00-\uFE0F\uFFA0]/gu;
 
 export function cleanName(name: string): string {
-  return name.replace(HIDDEN, "").replace(/(\p{M})\p{M}+/gu, "$1").replace(/\s+/gu, " ").trim();
+  return name
+    .replace(HIDDEN, "")
+    .replace(/(\p{M})\p{M}+/gu, "$1")
+    .replace(/\s+/gu, " ")
+    .trim();
 }
 
 const LOOKALIKE: Record<string, string> = {
-  а: "a", в: "b", е: "e", ё: "e", к: "k", м: "m", н: "h", о: "o", р: "p", с: "c", т: "t", у: "y", х: "x",
-  і: "i", ї: "i", ј: "j", ѕ: "s", ԁ: "d", ӏ: "l", ɡ: "g",
-  α: "a", β: "b", ε: "e", η: "n", ι: "i", κ: "k", ν: "v", ο: "o", ρ: "p", τ: "t", υ: "u", χ: "x",
-  օ: "o", ս: "u", հ: "h", ո: "n", ց: "g", ք: "p", զ: "q",
+  а: "a",
+  в: "b",
+  е: "e",
+  ё: "e",
+  к: "k",
+  м: "m",
+  н: "h",
+  о: "o",
+  р: "p",
+  с: "c",
+  т: "t",
+  у: "y",
+  х: "x",
+  і: "i",
+  ї: "i",
+  ј: "j",
+  ѕ: "s",
+  ԁ: "d",
+  ӏ: "l",
+  ɡ: "g",
+  α: "a",
+  β: "b",
+  ε: "e",
+  η: "n",
+  ι: "i",
+  κ: "k",
+  ν: "v",
+  ο: "o",
+  ρ: "p",
+  τ: "t",
+  υ: "u",
+  χ: "x",
+  օ: "o",
+  ս: "u",
+  հ: "h",
+  ո: "n",
+  ց: "g",
+  ք: "p",
+  զ: "q",
 };
 const CHEROKEE: Record<string, string> = {
-  Ꭺ: "a", Ᏼ: "b", Ꮯ: "c", Ꭰ: "d", Ꭼ: "e", Ꮐ: "g", Ꮋ: "h", Ꭻ: "j", Ꮶ: "k", Ꮮ: "l", Ꮇ: "m", Ꮲ: "p", Ꭱ: "r", Ꮪ: "s", Ꭲ: "t", Ꮩ: "v", Ꮃ: "w", Ꮓ: "z",
+  Ꭺ: "a",
+  Ᏼ: "b",
+  Ꮯ: "c",
+  Ꭰ: "d",
+  Ꭼ: "e",
+  Ꮐ: "g",
+  Ꮋ: "h",
+  Ꭻ: "j",
+  Ꮶ: "k",
+  Ꮮ: "l",
+  Ꮇ: "m",
+  Ꮲ: "p",
+  Ꭱ: "r",
+  Ꮪ: "s",
+  Ꭲ: "t",
+  Ꮩ: "v",
+  Ꮃ: "w",
+  Ꮓ: "z",
 };
 for (const [c, latin] of Object.entries(CHEROKEE)) LOOKALIKE[c.toLowerCase()] = latin;
 
 export function nameKey(name: string): string {
-  return [...cleanName(name).normalize("NFKC").toLowerCase()].map((c) => LOOKALIKE[c] ?? c).join("").replace(/\s+/gu, "");
+  return [...cleanName(name).normalize("NFKC").toLowerCase()]
+    .map((c) => LOOKALIKE[c] ?? c)
+    .join("")
+    .replace(/\s+/gu, "");
 }
 
 export function parseEvent(v: unknown): RemoteEvent | null {

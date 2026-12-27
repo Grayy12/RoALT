@@ -1,5 +1,3 @@
-// DWM draws a thumbnail over everything in RoALT's window: the page leaves out any a dialog, menu or the view's edge would cut.
-
 #[cfg(windows)]
 use std::collections::HashMap;
 #[cfg(windows)]
@@ -11,8 +9,8 @@ use ts_rs::TS;
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 #[cfg(windows)]
 use windows::Win32::Graphics::Dwm::{
-    DWM_THUMBNAIL_PROPERTIES, DWM_TNP_OPACITY, DWM_TNP_RECTDESTINATION, DWM_TNP_SOURCECLIENTAREAONLY, DWM_TNP_VISIBLE, DwmRegisterThumbnail,
-    DwmUnregisterThumbnail, DwmUpdateThumbnailProperties,
+    DWM_THUMBNAIL_PROPERTIES, DWM_TNP_OPACITY, DWM_TNP_RECTDESTINATION, DWM_TNP_SOURCECLIENTAREAONLY, DWM_TNP_VISIBLE,
+    DwmRegisterThumbnail, DwmUnregisterThumbnail, DwmUpdateThumbnailProperties,
 };
 #[cfg(windows)]
 use windows::Win32::Graphics::Gdi::ClientToScreen;
@@ -41,7 +39,6 @@ static SHOWN: LazyLock<Mutex<HashMap<String, (isize, isize)>>> = LazyLock::new(M
 #[cfg(windows)]
 pub fn place(dest: HWND, scale: f64, places: &[ThumbPlace], window_of: impl Fn(&str) -> Option<HWND>) {
     let mut shown = SHOWN.lock().unwrap_or_else(|e| e.into_inner());
-    // DWM places thumbnails from the window's own corner.
     let offset = client_offset(dest);
     let mut kept = Vec::new();
     for p in places.iter().filter(|p| sane(p)) {
@@ -51,10 +48,8 @@ pub fn place(dest: HWND, scale: f64, places: &[ThumbPlace], window_of: impl Fn(&
             Some(&(h, t)) if h == source.0 as isize => t,
             old => {
                 if let Some(&(_, t)) = old {
-                    // SAFETY: a handle DWM gave out and this map still holds.
                     let _ = unsafe { DwmUnregisterThumbnail(t) };
                 }
-                // SAFETY: two window handles; DWM refuses ones that are gone.
                 match unsafe { DwmRegisterThumbnail(dest, source) } {
                     Ok(t) => t,
                     Err(e) => {
@@ -68,7 +63,6 @@ pub fn place(dest: HWND, scale: f64, places: &[ThumbPlace], window_of: impl Fn(&
         shown.insert(p.id.clone(), (source.0 as isize, thumb));
         kept.push(p.id.as_str());
         let mut source_rect = RECT::default();
-        // SAFETY: reads the client size of a window that exists (checked above).
         if unsafe { GetClientRect(source, &mut source_rect) }.is_err() {
             continue;
         }
@@ -81,7 +75,6 @@ pub fn place(dest: HWND, scale: f64, places: &[ThumbPlace], window_of: impl Fn(&
             fSourceClientAreaOnly: true.into(),
             ..Default::default()
         };
-        // SAFETY: a live thumbnail handle and properties that outlive the call.
         if let Err(e) = unsafe { DwmUpdateThumbnailProperties(thumb, &props) } {
             log::debug!("thumbnail of instance {}: not placed: {e}", p.id);
         }
@@ -89,7 +82,6 @@ pub fn place(dest: HWND, scale: f64, places: &[ThumbPlace], window_of: impl Fn(&
     shown.retain(|id, &mut (_, t)| {
         let keep = kept.contains(&id.as_str());
         if !keep {
-            // SAFETY: a handle DWM gave out, dropped from the map right after.
             let _ = unsafe { DwmUnregisterThumbnail(t) };
         }
         keep
@@ -98,19 +90,19 @@ pub fn place(dest: HWND, scale: f64, places: &[ThumbPlace], window_of: impl Fn(&
 
 #[cfg(windows)]
 fn sane(p: &ThumbPlace) -> bool {
-    [p.x, p.y, p.width, p.height].iter().all(|v| v.is_finite() && v.abs() < 100_000.0) && p.width >= 1.0 && p.height >= 1.0
+    [p.x, p.y, p.width, p.height].iter().all(|v| v.is_finite() && v.abs() < 100_000.0)
+        && p.width >= 1.0
+        && p.height >= 1.0
 }
 
 #[cfg(windows)]
 fn usable(h: HWND) -> bool {
-    // SAFETY: only reads a window's state; a stale handle answers false.
     unsafe { IsWindow(Some(h)).as_bool() && IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool() }
 }
 
 #[cfg(windows)]
 fn client_offset(dest: HWND) -> (i32, i32) {
     let (mut window, mut client) = (RECT::default(), POINT::default());
-    // SAFETY: reads RoALT's own window's position.
     let ok = unsafe { GetWindowRect(dest, &mut window).is_ok() && ClientToScreen(dest, &mut client).as_bool() };
     if ok { (client.x - window.left, client.y - window.top) } else { (0, 0) }
 }
@@ -122,7 +114,12 @@ fn fit(p: &ThumbPlace, scale: f64, (ox, oy): (i32, i32), size: (i32, i32)) -> RE
     let k = (bw / sw).min(bh / sh);
     let (w, h) = (sw * k, sh * k);
     let (left, top) = (bx + (bw - w) / 2.0, by + (bh - h) / 2.0);
-    RECT { left: left.round() as i32 + ox, top: top.round() as i32 + oy, right: (left + w).round() as i32 + ox, bottom: (top + h).round() as i32 + oy }
+    RECT {
+        left: left.round() as i32 + ox,
+        top: top.round() as i32 + oy,
+        right: (left + w).round() as i32 + ox,
+        bottom: (top + h).round() as i32 + oy,
+    }
 }
 
 #[cfg(all(test, windows))]
@@ -145,6 +142,10 @@ mod tests {
     #[test]
     fn only_sane_boxes() {
         assert!(sane(&at(0.0, 0.0, 10.0, 10.0)));
-        assert!(!sane(&at(f64::NAN, 0.0, 10.0, 10.0)) && !sane(&at(0.0, 0.0, 0.5, 10.0)) && !sane(&at(1e9, 0.0, 10.0, 10.0)));
+        assert!(
+            !sane(&at(f64::NAN, 0.0, 10.0, 10.0))
+                && !sane(&at(0.0, 0.0, 0.5, 10.0))
+                && !sane(&at(1e9, 0.0, 10.0, 10.0))
+        );
     }
 }

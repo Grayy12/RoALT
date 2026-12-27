@@ -87,7 +87,9 @@ export async function buildHandshake(
   deviceId: string,
 ): Promise<Uint8Array> {
   const transcript = handshakeTranscript(role, pcId, deviceId, ephemPub);
-  const sig = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, staticSignKey, asBuf(transcript)));
+  const sig = new Uint8Array(
+    await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, staticSignKey, asBuf(transcript)),
+  );
   return concat(new Uint8Array([FRAME_HANDSHAKE]), ephemPub, sig);
 }
 
@@ -101,16 +103,31 @@ export async function verifyHandshake(
   if (frame.length !== 130 || frame[0] !== FRAME_HANDSHAKE) throw new Error("Bad handshake length");
   const ephemPub = frame.slice(1, 66);
   const sig = frame.slice(66, 130);
-  const verifyKey = await crypto.subtle.importKey("raw", asBuf(peerStaticPubRaw), { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+  const verifyKey = await crypto.subtle.importKey(
+    "raw",
+    asBuf(peerStaticPubRaw),
+    { name: "ECDSA", namedCurve: "P-256" },
+    false,
+    ["verify"],
+  );
   const transcript = handshakeTranscript(expectedRole, pcId, deviceId, ephemPub);
   const ok = await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, verifyKey, asBuf(sig), asBuf(transcript));
   if (!ok) throw new Error("Handshake signature invalid");
   return ephemPub;
 }
 
-async function hkdfExpandBytes(ikm: Uint8Array, salt: Uint8Array, info: Uint8Array, lengthBytes: number): Promise<Uint8Array> {
+async function hkdfExpandBytes(
+  ikm: Uint8Array,
+  salt: Uint8Array,
+  info: Uint8Array,
+  lengthBytes: number,
+): Promise<Uint8Array> {
   const baseKey = await crypto.subtle.importKey("raw", asBuf(ikm), "HKDF", false, ["deriveBits"]);
-  const bits = await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt: asBuf(salt), info: asBuf(info) }, baseKey, lengthBytes * 8);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "HKDF", hash: "SHA-256", salt: asBuf(salt), info: asBuf(info) },
+    baseKey,
+    lengthBytes * 8,
+  );
   return new Uint8Array(bits);
 }
 
@@ -150,7 +167,13 @@ export class SessionCipher {
     viewerEphemPubRaw: Uint8Array,
     isPc = false,
   ): Promise<SessionCipher> {
-    const peerKey = await crypto.subtle.importKey("raw", asBuf(peerEphemPubRaw), { name: "ECDH", namedCurve: "P-256" }, false, []);
+    const peerKey = await crypto.subtle.importKey(
+      "raw",
+      asBuf(peerEphemPubRaw),
+      { name: "ECDH", namedCurve: "P-256" },
+      false,
+      [],
+    );
     const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: "ECDH", public: peerKey }, myEphemPriv, 256));
     const salt = concat(pcEphemPubRaw, viewerEphemPubRaw);
     const okm = await hkdfExpandBytes(shared, salt, SESSION_INFO, 64);
@@ -166,7 +189,11 @@ export class SessionCipher {
     this.txSeq += 1n;
     const { nonce, aad } = nonceAndAad(this.txDir, seq);
     const ct = new Uint8Array(
-      await crypto.subtle.encrypt({ name: "AES-GCM", iv: asBuf(nonce), additionalData: asBuf(aad) }, this.txKey, asBuf(plaintext)),
+      await crypto.subtle.encrypt(
+        { name: "AES-GCM", iv: asBuf(nonce), additionalData: asBuf(aad) },
+        this.txKey,
+        asBuf(plaintext),
+      ),
     );
     const header = new Uint8Array(9);
     header[0] = FRAME_DATA;
@@ -209,7 +236,9 @@ export async function pairTranscript(
 ): Promise<Uint8Array> {
   const id = enc.encode(pairId);
   if (id.length > 255 || nonce.length !== 32) throw new Error("Bad pairing transcript input");
-  return sha256(concat(PAIR_TRANSCRIPT_DOMAIN, new Uint8Array([mode, id.length]), id, pcEphemPub, browserEphemPub, nonce));
+  return sha256(
+    concat(PAIR_TRANSCRIPT_DOMAIN, new Uint8Array([mode, id.length]), id, pcEphemPub, browserEphemPub, nonce),
+  );
 }
 
 export async function pairCommit(browserEphemPub: Uint8Array, nonce: Uint8Array): Promise<Uint8Array> {
@@ -221,7 +250,13 @@ export async function deriveManualPairKeys(
   peerEphemPubRaw: Uint8Array,
   transcript: Uint8Array,
 ): Promise<{ pairKey: CryptoKey; sas: string }> {
-  const peerKey = await crypto.subtle.importKey("raw", asBuf(peerEphemPubRaw), { name: "ECDH", namedCurve: "P-256" }, false, []);
+  const peerKey = await crypto.subtle.importKey(
+    "raw",
+    asBuf(peerEphemPubRaw),
+    { name: "ECDH", namedCurve: "P-256" },
+    false,
+    [],
+  );
   const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: "ECDH", public: peerKey }, myEphemPriv, 256));
   const rawKey = await hkdfExpandBytes(shared, transcript, MANUAL_PAIR_INFO, 32);
   const sasBytes = await hkdfExpandBytes(shared, transcript, MANUAL_SAS_INFO, 4);
@@ -234,10 +269,19 @@ function pairBlobAad(dir: number, pairId: string): Uint8Array {
   return concat(PAIR_BLOB_DOMAIN, new Uint8Array([dir]), enc.encode(pairId));
 }
 
-export async function sealPairBlob(key: CryptoKey, dir: number, pairId: string, plaintext: Uint8Array): Promise<string> {
+export async function sealPairBlob(
+  key: CryptoKey,
+  dir: number,
+  pairId: string,
+  plaintext: Uint8Array,
+): Promise<string> {
   const nonce = crypto.getRandomValues(new Uint8Array(12));
   const ct = new Uint8Array(
-    await crypto.subtle.encrypt({ name: "AES-GCM", iv: asBuf(nonce), additionalData: asBuf(pairBlobAad(dir, pairId)) }, key, asBuf(plaintext)),
+    await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv: asBuf(nonce), additionalData: asBuf(pairBlobAad(dir, pairId)) },
+      key,
+      asBuf(plaintext),
+    ),
   );
   return toB64Url(concat(nonce, ct));
 }
@@ -248,7 +292,11 @@ export async function openPairBlob(key: CryptoKey, dir: number, pairId: string, 
   const nonce = blob.slice(0, 12);
   const ct = blob.slice(12);
   return new Uint8Array(
-    await crypto.subtle.decrypt({ name: "AES-GCM", iv: asBuf(nonce), additionalData: asBuf(pairBlobAad(dir, pairId)) }, key, asBuf(ct)),
+    await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: asBuf(nonce), additionalData: asBuf(pairBlobAad(dir, pairId)) },
+      key,
+      asBuf(ct),
+    ),
   );
 }
 
@@ -270,7 +318,9 @@ export async function verifyPcBinding(
   sig: Uint8Array,
 ): Promise<boolean> {
   if (pcPub.length !== 65 || pcPub[0] !== 0x04 || sig.length !== 64) return false;
-  const key = await crypto.subtle.importKey("raw", asBuf(pcPub), { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+  const key = await crypto.subtle.importKey("raw", asBuf(pcPub), { name: "ECDSA", namedCurve: "P-256" }, false, [
+    "verify",
+  ]);
   const msg = concat(PC_BIND_DOMAIN, transcript, uuidToBytes(pcId), pcPub, uuidToBytes(deviceId));
   return crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, asBuf(sig), asBuf(msg));
 }

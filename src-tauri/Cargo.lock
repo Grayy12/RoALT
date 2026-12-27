@@ -20,8 +20,8 @@ dependencies = [
 
 [[package]]
 name = "aerozine"
-version = "0.2.0"
-source = "git+https://github.com/inspectsoftware/Aerozine?tag=v0.2.0#3bf93f8c801c28114bf12c58635f68ee6328e3e6"
+version = "0.2.1"
+source = "git+https://github.com/inspectsoftware/Aerozine?tag=v0.2.1#4d43097d9e086b612ff942ea663697ae325e838e"
 dependencies = [
  "image",
  "log",
@@ -4057,7 +4057,7 @@ dependencies = [
 
 [[package]]
 name = "roalt"
-version = "1.8.6"
+version = "1.9.0"
 dependencies = [
  "aerozine",
  "aes-gcm",
@@ -4089,7 +4089,6 @@ dependencies = [
  "rusqlite",
  "rusqlite_migration",
  "security-framework",
- "security-framework-sys",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -4109,6 +4108,7 @@ dependencies = [
  "ts-rs",
  "url",
  "uuid",
+ "webkit2gtk",
  "webview2-com",
  "windows",
  "windows-future",

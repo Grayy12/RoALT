@@ -25,7 +25,10 @@ function Tile({ p, account: a, onGear }: { p: Play; account: AccountSummary; onG
   const on = state === "ok" && p.picked.includes(a.id);
   const check = () => {
     setChecking(true);
-    api.accountsValidate([a.id]).then((list) => setAccounts(qc, () => list), toastError).finally(() => setChecking(false));
+    api
+      .accountsValidate([a.id])
+      .then((list) => setAccounts(qc, () => list), toastError)
+      .finally(() => setChecking(false));
   };
   const press = () => {
     if (state === "signIn") signInAgain([a.id]);
@@ -34,13 +37,30 @@ function Tile({ p, account: a, onGear }: { p: Play; account: AccountSummary; onG
   };
   return (
     <li className="simple-tile" data-on={on || undefined} data-off={state !== "ok" || undefined}>
-      <button type="button" className="simple-tile-main" aria-pressed={state === "ok" ? on : undefined} disabled={state === "playing" || state === "banned" || checking} onClick={press}>
+      <button
+        type="button"
+        className="simple-tile-main"
+        aria-pressed={state === "ok" ? on : undefined}
+        disabled={state === "playing" || state === "banned" || checking}
+        onClick={press}
+      >
         <Avatar account={a} size={56} />
         <span className="simple-tile-name">{accountName(a)}</span>
-        <span className="simple-dim truncate max-w-full">{checking ? t("accounts.status.checking") : state === "ok" ? `@${a.username}` : WHY[state]()}</span>
+        <span className="simple-dim truncate max-w-full">
+          {checking ? t("accounts.status.checking") : state === "ok" ? `@${a.username}` : WHY[state]()}
+        </span>
       </button>
-      {on && <span className="simple-check" aria-hidden="true"><Icon name="check" size={14} /></span>}
-      <IconButton icon="settings" label={t("simple.settingsFor", { name: accountName(a) })} className="simple-gear" onClick={onGear} />
+      {on && (
+        <span className="simple-check" aria-hidden="true">
+          <Icon name="check" size={14} />
+        </span>
+      )}
+      <IconButton
+        icon="settings"
+        label={t("simple.settingsFor", { name: accountName(a) })}
+        className="simple-gear"
+        onClick={onGear}
+      />
     </li>
   );
 }
@@ -50,11 +70,17 @@ export function AccountStep({ p, onGear, onAdd }: { p: Play; onGear: (id: number
   return (
     <>
       <div className="simple-head">
-        <h1 className="simple-title" tabIndex={-1}>{t("simple.who")}</h1>
-        {p.usable.length > 1 && <Button onClick={p.toggleAll}>{t(p.allOn ? "launch.clear" : "launch.selectAll")}</Button>}
+        <h1 className="simple-title" tabIndex={-1}>
+          {t("simple.who")}
+        </h1>
+        {p.usable.length > 1 && (
+          <Button onClick={p.toggleAll}>{t(p.allOn ? "launch.clear" : "launch.selectAll")}</Button>
+        )}
       </div>
       <ul className="simple-tiles" aria-busy={!loaded || undefined}>
-        {p.accounts.map((a) => <Tile key={a.id} p={p} account={a} onGear={() => onGear(a.id)} />)}
+        {p.accounts.map((a) => (
+          <Tile key={a.id} p={p} account={a} onGear={() => onGear(a.id)} />
+        ))}
         <li className="flex">
           <button type="button" className="simple-add" onClick={onAdd}>
             <Icon name="plus" size={22} />

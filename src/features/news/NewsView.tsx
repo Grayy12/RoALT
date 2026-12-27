@@ -101,7 +101,12 @@ function SponsorCard({ sponsor }: { sponsor: Sponsor }) {
 function Row({ item, now }: { item: FeedItem; now: number }) {
   const body = (
     <>
-      <span className="news-dot" data-on={item.unread || undefined} role={item.unread ? "img" : undefined} aria-label={item.unread ? t("news.unread") : undefined} />
+      <span
+        className="news-dot"
+        data-on={item.unread || undefined}
+        role={item.unread ? "img" : undefined}
+        aria-label={item.unread ? t("news.unread") : undefined}
+      />
       <span className="min-w-0 flex flex-col gap-1">
         <span className="news-meta">
           <b>{t(SOURCE_KEY[item.source])}</b>
@@ -112,9 +117,20 @@ function Row({ item, now }: { item: FeedItem; now: number }) {
       </span>
     </>
   );
-  if (!item.url) return <div className="news-row" data-unread={item.unread || undefined}>{body}</div>;
+  if (!item.url)
+    return (
+      <div className="news-row" data-unread={item.unread || undefined}>
+        {body}
+      </div>
+    );
   return (
-    <button type="button" className="news-row" data-unread={item.unread || undefined} data-tip={t("news.open")} onClick={() => openItem(item)}>
+    <button
+      type="button"
+      className="news-row"
+      data-unread={item.unread || undefined}
+      data-tip={t("news.open")}
+      onClick={() => openItem(item)}
+    >
       {body}
     </button>
   );
@@ -129,7 +145,6 @@ export function NewsView() {
   const now = Date.now();
   const shownIds = useRef<string[]>([]);
   shownIds.current = items.map((i) => i.id);
-  // A tick late: React's dev double mount isn't leaving.
   useEffect(() => {
     clearTimeout(leaving);
     return () => {
@@ -141,11 +156,15 @@ export function NewsView() {
   if (off) {
     return (
       <section aria-labelledby="news-title" className="flex flex-col gap-5 min-w-0">
-        <h1 id="news-title" className="page-title">{t("news.tab")}</h1>
+        <h1 id="news-title" className="page-title">
+          {t("news.tab")}
+        </h1>
         <div className="panel empty">
           <Icon name="info" size={22} className="text-fg-3" />
           <p>{t("news.off")}</p>
-          <Button size="md" onClick={() => jumpTo("news")}>{t("news.turnOn")}</Button>
+          <Button size="md" onClick={() => jumpTo("news")}>
+            {t("news.turnOn")}
+          </Button>
         </div>
       </section>
     );
@@ -153,7 +172,8 @@ export function NewsView() {
 
   const lead = items.find((i) => i.source === "roalt");
   const feed = items.filter((i) => i !== lead && (filter === "all" || i.source === filter));
-  const count = (s: Source | "all") => items.filter((i) => i.unread && (s === "all" || i.source === s)).length || undefined;
+  const count = (s: Source | "all") =>
+    items.filter((i) => i.unread && (s === "all" || i.source === s)).length || undefined;
   const sources = SOURCES.filter((s) => items.some((i) => i.source === s));
   const down = failed.map((s) => t(SOURCE_KEY[s]));
 
@@ -161,19 +181,28 @@ export function NewsView() {
     <section aria-labelledby="news-title" className="flex flex-col gap-5 min-w-0">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
-          <h1 id="news-title" className="page-title">{t("news.tab")}</h1>
+          <h1 id="news-title" className="page-title">
+            {t("news.tab")}
+          </h1>
           <p className="page-sub">{unread ? t("news.lead") : t("news.caughtUp")}</p>
         </div>
         <div className="flex items-center gap-2">
           <Button size="md" icon="check" disabled={!unread} onClick={() => markRead(items.map((i) => i.id))}>
             {t("news.markRead")}
           </Button>
-          <IconButton icon="refresh" label={t("news.refresh")} disabled={query.isFetching} onClick={() => void query.refetch()} />
+          <IconButton
+            icon="refresh"
+            label={t("news.refresh")}
+            disabled={query.isFetching}
+            onClick={() => void query.refetch()}
+          />
         </div>
       </header>
       {(down.length > 0 || query.isError) && (
         <div className="notice" data-tone="attention" role="status">
-          <p className="alert flex-[1_1_240px] min-w-0">{t("news.failed", { sources: fmtList(down.length ? down : [t("news.tab")]) })}</p>
+          <p className="alert flex-[1_1_240px] min-w-0">
+            {t("news.failed", { sources: fmtList(down.length ? down : [t("news.tab")]) })}
+          </p>
           <Button size="sm" busy={query.isFetching} onClick={() => void query.refetch()}>
             {t("common.tryAgain")}
           </Button>
@@ -182,16 +211,30 @@ export function NewsView() {
       <div className="news-grid">
         {(lead || query.isPending || sponsor) && (
           <div className="flex flex-col gap-5 min-w-0">
-            {lead ? <Lead item={lead} now={now} /> : query.isPending && <div className="panel news-lead"><Skeleton width="40%" height={32} /><Skeleton width="90%" /><Skeleton width="75%" /></div>}
+            {lead ? (
+              <Lead item={lead} now={now} />
+            ) : (
+              query.isPending && (
+                <div className="panel news-lead">
+                  <Skeleton width="40%" height={32} />
+                  <Skeleton width="90%" />
+                  <Skeleton width="75%" />
+                </div>
+              )
+            )}
             {sponsor && <SponsorCard sponsor={sponsor} />}
           </div>
         )}
         <div className="panel news-feed">
           {sources.length > 1 && (
             <div className="news-filters" role="group" aria-label={t("news.sources")}>
-              <Chip small pressed={filter === "all"} count={count("all")} onClick={() => setFilter("all")}>{t("news.all")}</Chip>
+              <Chip small pressed={filter === "all"} count={count("all")} onClick={() => setFilter("all")}>
+                {t("news.all")}
+              </Chip>
               {sources.map((s) => (
-                <Chip key={s} small pressed={filter === s} count={count(s)} onClick={() => setFilter(s)}>{t(SOURCE_KEY[s])}</Chip>
+                <Chip key={s} small pressed={filter === s} count={count(s)} onClick={() => setFilter(s)}>
+                  {t(SOURCE_KEY[s])}
+                </Chip>
               ))}
             </div>
           )}

@@ -5,7 +5,13 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 const ids = (kind) => [...hiddenOf(kind)].sort();
 function held(kind, list, commit = () => Promise.resolve()) {
   const h = { commits: 0, errors: [] };
-  hold(kind, list, () => (h.commits++, commit()), (undo, gone) => Object.assign(h, { undo, gone }), (e) => h.errors.push(e));
+  hold(
+    kind,
+    list,
+    () => (h.commits++, commit()),
+    (undo, gone) => Object.assign(h, { undo, gone }),
+    (e) => h.errors.push(e),
+  );
   return h;
 }
 

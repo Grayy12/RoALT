@@ -3,7 +3,7 @@ import type { AccountPatch, AccountSummary } from "../../api";
 import { requestNavigation } from "../../app/navigation";
 import type { ClientPrefs } from "../../bindings/ClientPrefs";
 import type { Gpu } from "../../bindings/Gpu";
-import { useGpuAdapters, useGroups, useSettings, useUpdateAccount } from "../../data";
+import { useGpuAdapters, useGroups, usePlatformCaps, useSettings, useUpdateAccount } from "../../data";
 import { fmtList, t } from "../../i18n";
 import { Disclosure } from "../../ui/Bits";
 import { Button } from "../../ui/Button";
@@ -12,7 +12,7 @@ import { Select } from "../../ui/Field";
 import { RANGES } from "../../ui/ranges";
 import { FlagsDialog } from "../performance/FlagsDialog";
 import { GPU_LABEL, presetOf } from "../performance/presets";
-import { Row, Section } from "./DetailOverview";
+import { Row, Section } from "./DetailSection";
 import { fromGroups } from "./GroupDefaultsDialog";
 
 function keptWords({ limits: l, antiAfk }: ClientPrefs) {
@@ -36,8 +36,14 @@ export function DetailOverrides({ account: a }: { account: AccountSummary }) {
   const [editing, setEditing] = useState(false);
   const count = Object.keys(a.customFlags).length;
   const g = fromGroups(a, useGroups().data ?? []);
+  const { perClientMute } = usePlatformCaps();
+  const neverMuted = a.fullQuality || g.fullQuality;
+  const ownMute = a.profile?.muteOnLaunch;
   const twoGpus = !!useGpuAdapters().data?.length;
-  const gpus: { value: Gpu | "default"; label: string }[] = [{ value: "default", label: t("common.default") }, ...(["auto", "powerSaving", "highPerformance"] as const).map((v) => ({ value: v, label: t(GPU_LABEL[v]) }))];
+  const gpus: { value: Gpu | "default"; label: string }[] = [
+    { value: "default", label: t("common.default") },
+    ...(["auto", "powerSaving", "highPerformance"] as const).map((v) => ({ value: v, label: t(GPU_LABEL[v]) })),
+  ];
   const given = [
     g.fullQuality && t("accounts.detail.fullQuality"),
     g.allowDisconnect && `${t("accounts.detail.bringBack")}: ${t("common.off")}`,
@@ -46,6 +52,10 @@ export function DetailOverrides({ account: a }: { account: AccountSummary }) {
     g.launchArgs !== null && `${t("accounts.detail.launchArgs")} ${g.launchArgs}`,
     g.discordMuted && t("accounts.detail.muteDiscord"),
     g.client !== null && keptWords(g.client),
+    perClientMute &&
+      !neverMuted &&
+      g.muteOnLaunch !== null &&
+      `${t("performance.muteOnLaunch")}: ${t(g.muteOnLaunch ? "common.on" : "common.off")}`,
   ].filter((p): p is string => !!p);
 
   return (
@@ -57,23 +67,42 @@ export function DetailOverrides({ account: a }: { account: AccountSummary }) {
       )}
       <Section>
         <Row label={t("accounts.detail.fullQuality")}>
-          <Switch label={t("accounts.detail.fullQuality")} checked={a.fullQuality} onChange={(fullQuality) => save({ fullQuality })} />
+          <Switch
+            label={t("accounts.detail.fullQuality")}
+            checked={a.fullQuality}
+            onChange={(fullQuality) => save({ fullQuality })}
+          />
         </Row>
-        <Disclosure summary={t("settings.moreAbout", { label: t("accounts.detail.fullQuality") })}>{t("accounts.detail.fullQualityHint")}</Disclosure>
+        <Disclosure summary={t("settings.moreAbout", { label: t("accounts.detail.fullQuality") })}>
+          {t("accounts.detail.fullQualityHint")}
+        </Disclosure>
       </Section>
       <Section>
         <Row label={t("accounts.detail.bringBack")} hint={!nothingBrings && t("accounts.detail.bringBackHint")}>
-          <Switch label={t("accounts.detail.bringBack")} checked={!a.allowDisconnect} onChange={(back) => save({ allowDisconnect: !back })} />
+          <Switch
+            label={t("accounts.detail.bringBack")}
+            checked={!a.allowDisconnect}
+            onChange={(back) => save({ allowDisconnect: !back })}
+          />
         </Row>
         {!a.allowDisconnect && (
           <Row label={t("accounts.detail.sameServer")} hint={t("accounts.detail.sameServerHint")}>
-            <Switch label={t("accounts.detail.sameServer")} checked={a.rejoinSameServer} onChange={(rejoinSameServer) => save({ rejoinSameServer })} />
+            <Switch
+              label={t("accounts.detail.sameServer")}
+              checked={a.rejoinSameServer}
+              onChange={(rejoinSameServer) => save({ rejoinSameServer })}
+            />
           </Row>
         )}
         {nothingBrings && (
           <div className="flex flex-col items-start gap-2">
             <p className="alert text-[13px]">{t("accounts.detail.bringBackOff")}</p>
-            <Button size="sm" variant="ghost" icon="settings" onClick={() => requestNavigation("settings", "launching")}>
+            <Button
+              size="sm"
+              variant="ghost"
+              icon="settings"
+              onClick={() => requestNavigation("settings", "launching")}
+            >
               {t("app.nav.settings")}
             </Button>
           </div>
@@ -90,10 +119,14 @@ export function DetailOverrides({ account: a }: { account: AccountSummary }) {
             onCommit={(fpsCap) => save({ fpsCap })}
           />
         </Row>
-        <Disclosure summary={t("settings.moreAbout", { label: t("accounts.detail.fpsCap") })}>{t("accounts.detail.fpsCapHint")}</Disclosure>
+        <Disclosure summary={t("settings.moreAbout", { label: t("accounts.detail.fpsCap") })}>
+          {t("accounts.detail.fpsCapHint")}
+        </Disclosure>
       </Section>
       <Section>
-        <span aria-hidden="true" className="font-medium -mb-1.5">{t("accounts.detail.launchArgs")}</span>
+        <span aria-hidden="true" className="font-medium -mb-1.5">
+          {t("accounts.detail.launchArgs")}
+        </span>
         <TextField
           label={t("accounts.detail.launchArgs")}
           placeholder={t("accounts.detail.launchArgsDefault")}
@@ -101,6 +134,28 @@ export function DetailOverrides({ account: a }: { account: AccountSummary }) {
           onCommit={(launchArgs) => update.mutateAsync({ id: a.id, patch: { launchArgs } })}
         />
       </Section>
+      {perClientMute && (
+        <Section>
+          <Row
+            label={t("performance.muteOnLaunch")}
+            hint={t(neverMuted ? "accounts.detail.muteFullQuality" : "accounts.detail.muteHint")}
+          >
+            <Select
+              aria-label={t("performance.muteOnLaunch")}
+              disabled={neverMuted}
+              value={ownMute === undefined ? "default" : ownMute ? "on" : "off"}
+              options={[
+                { value: "default", label: t("common.default") },
+                { value: "on", label: t("common.on") },
+                { value: "off", label: t("common.off") },
+              ]}
+              onChange={(v) =>
+                save({ profile: { ...a.profile, muteOnLaunch: v === "default" ? undefined : v === "on" } })
+              }
+            />
+          </Row>
+        </Section>
+      )}
       {twoGpus && (
         <Section>
           <Row label={t("settings.gpu")} hint={t("performance.gpuShort")}>
@@ -132,7 +187,9 @@ export function DetailOverrides({ account: a }: { account: AccountSummary }) {
       {a.profile && (
         <Section>
           <Row label={t("accounts.detail.profile")} hint={t("accounts.detail.profileHint")}>
-            <Button size="md" onClick={() => save({ profile: {} })}>{t("common.remove")}</Button>
+            <Button size="md" onClick={() => save({ profile: {} })}>
+              {t("common.remove")}
+            </Button>
           </Row>
           <p className="text-[13px] text-fg-2">{t(presetOf(a.profile)?.label ?? "performance.custom")}</p>
         </Section>
@@ -140,16 +197,24 @@ export function DetailOverrides({ account: a }: { account: AccountSummary }) {
       {a.clientLimits && (
         <Section>
           <Row label={t("accounts.detail.clientLimits")} hint={t("accounts.detail.clientLimitsHint")}>
-            <Button size="md" onClick={() => save({ clearClientLimits: true })}>{t("accounts.detail.clientLimitsClear")}</Button>
+            <Button size="md" onClick={() => save({ clearClientLimits: true })}>
+              {t("accounts.detail.clientLimitsClear")}
+            </Button>
           </Row>
           <p className="text-[13px] text-fg-2">{keptWords(a.clientLimits) || t("common.default")}</p>
         </Section>
       )}
       <Section>
         <Row label={t("accounts.detail.muteDiscord")} hint={t("accounts.detail.muteDiscordShort")}>
-          <Switch label={t("accounts.detail.muteDiscord")} checked={a.discordMuted} onChange={(discordMuted) => save({ discordMuted })} />
+          <Switch
+            label={t("accounts.detail.muteDiscord")}
+            checked={a.discordMuted}
+            onChange={(discordMuted) => save({ discordMuted })}
+          />
         </Row>
-        <Disclosure summary={t("settings.moreAbout", { label: t("accounts.detail.muteDiscord") })}>{t("accounts.detail.muteDiscordHint")}</Disclosure>
+        <Disclosure summary={t("settings.moreAbout", { label: t("accounts.detail.muteDiscord") })}>
+          {t("accounts.detail.muteDiscordHint")}
+        </Disclosure>
       </Section>
     </>
   );

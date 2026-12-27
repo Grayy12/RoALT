@@ -4,7 +4,7 @@ import { t } from "../../i18n";
 import { Button } from "../../ui/Button";
 import { launchBlocked, launchOne, useLaunchStep } from "../launch/launchQueue";
 import { isLive, isRunning } from "../launch/Running";
-import { jumpTo } from "../settings/jump";
+import { jumpTo } from "../settings/jumpTo";
 
 export function FixButton({ fix, accountId, placeId }: { fix: Fix; accountId: number; placeId: number | null }) {
   const account = useAccounts().data?.find((a) => a.id === accountId);
@@ -19,10 +19,17 @@ export function FixButton({ fix, accountId, placeId }: { fix: Fix; accountId: nu
       </Button>
     );
   }
-  if (!account || placeId === null || list.some((i) => i.accountId === accountId && isRunning(i) && isLive(i))) return null;
+  if (!account || placeId === null || list.some((i) => i.accountId === accountId && isRunning(i) && isLive(i)))
+    return null;
   const why = step ?? launchBlocked(list.some(isRunning), multi, batch);
   return (
-    <Button size="sm" icon="play" className="self-start" disabled={why !== null} onClick={() => void launchOne(account, { kind: "place", placeId, launchData: null })}>
+    <Button
+      size="sm"
+      icon="play"
+      className="self-start"
+      disabled={why !== null}
+      onClick={() => void launchOne(account, { kind: "place", placeId, launchData: null })}
+    >
       {step ?? t("reasons.fix.startPlace")}
     </Button>
   );

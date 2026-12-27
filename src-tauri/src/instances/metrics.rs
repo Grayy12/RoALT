@@ -5,13 +5,23 @@ use std::time::{Duration, Instant};
 #[cfg(windows)]
 use windows::Win32::Foundation::{FILETIME, HANDLE};
 #[cfg(windows)]
-use windows::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX, PROCESS_MEMORY_COUNTERS_EX2};
+use windows::Win32::System::Performance::{
+    PDH_FMT_COUNTERVALUE, PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY, PdhAddEnglishCounterW, PdhCloseQuery,
+    PdhCollectQueryData, PdhGetFormattedCounterValue, PdhOpenQueryW,
+};
+#[cfg(windows)]
+use windows::Win32::System::ProcessStatus::{
+    K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX, PROCESS_MEMORY_COUNTERS_EX2,
+};
 #[cfg(windows)]
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 #[cfg(windows)]
 use windows::Win32::System::Threading::{
-    GetProcessIoCounters, GetProcessTimes, GetSystemTimes, IO_COUNTERS, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+    GetProcessIoCounters, GetProcessTimes, GetSystemTimes, IO_COUNTERS, PROCESS_QUERY_LIMITED_INFORMATION,
+    PROCESS_SYNCHRONIZE,
 };
+#[cfg(windows)]
+use windows::core::{PCWSTR, w};
 
 use super::gpu::{Gpu, Usage};
 use super::process::{descendants, start_time};
@@ -20,24 +30,22 @@ use super::process::{open, started};
 use crate::model::{CheckLevel, ClientMetrics, Limits, OwnUsage, SystemUsage};
 
 #[cfg(target_os = "macos")]
-#[path = "metrics_mac.rs"]
 mod mac;
 #[cfg(target_os = "macos")]
 use mac::cpu_times;
 #[cfg(target_os = "macos")]
-pub(crate) use mac::{memory, pressure};
-#[cfg(target_os = "macos")]
 pub use mac::read;
+#[cfg(target_os = "macos")]
+pub(crate) use mac::{memory, pressure};
 
 #[cfg(target_os = "linux")]
-#[path = "metrics_linux.rs"]
 mod linux;
 #[cfg(target_os = "linux")]
 use linux::cpu_times;
 #[cfg(target_os = "linux")]
-pub(crate) use linux::{memory, pressure};
-#[cfg(target_os = "linux")]
 pub use linux::read;
+#[cfg(target_os = "linux")]
+pub(crate) use linux::{memory, pressure};
 
 const CACHE: Duration = Duration::from_millis(1900);
 const MB: f64 = 1024.0 * 1024.0;
@@ -77,7 +85,14 @@ pub struct Sampler {
 
 impl Sampler {
     pub fn new() -> Sampler {
-        Sampler { last: Mutex::new(HashMap::new()), cache: Mutex::new(None), gpu: Mutex::new(None), gpu_read: Mutex::new(None), system: Mutex::new(None), own: Mutex::new(None) }
+        Sampler {
+            last: Mutex::new(HashMap::new()),
+            cache: Mutex::new(None),
+            gpu: Mutex::new(None),
+            gpu_read: Mutex::new(None),
+            system: Mutex::new(None),
+            own: Mutex::new(None),
+        }
     }
 
     pub fn system(&self) -> Option<SystemUsage> {
@@ -89,7 +104,11 @@ impl Sampler {
         }
         let times = cpu_times()?;
         let (used, total) = memory()?;
-        let usage = SystemUsage { cpu_pct: last.as_ref().and_then(|(_, _, before)| busy_pct(*before, times)), mem_used_mb: used as f64 / MB, mem_total_mb: total as f64 / MB };
+        let usage = SystemUsage {
+            cpu_pct: system_busy(last.as_ref().map(|(_, _, before)| *before), times),
+            mem_used_mb: used as f64 / MB,
+            mem_total_mb: total as f64 / MB,
+        };
         *last = Some((Instant::now(), usage, times));
         Some(usage)
     }
@@ -102,8 +121,12 @@ impl Sampler {
             return *usage;
         }
         let root = std::process::id();
-        let procs = start_time(root).map(|t0| (root, t0)).into_iter().chain(descendants(root).into_iter().map(|p| (p.pid, p.start_time)));
-        let readings: HashMap<(u32, u64), Reading> = procs.filter_map(|(pid, t0)| Some(((pid, t0), read(pid, t0)?))).collect();
+        let procs = start_time(root)
+            .map(|t0| (root, t0))
+            .into_iter()
+            .chain(descendants(root).into_iter().map(|p| (p.pid, p.start_time)));
+        let readings: HashMap<(u32, u64), Reading> =
+            procs.filter_map(|(pid, t0)| Some(((pid, t0), read(pid, t0)?))).collect();
         let now = Instant::now();
         let cpu_pct = own.as_ref().and_then(|(at, before, _)| {
             let secs = now.duration_since(*at).as_secs_f64();
@@ -139,7 +162,6 @@ impl Sampler {
         let known = |u: &Usage| u.pct.as_ref().is_some_and(|m| clients.iter().all(|c| m.contains_key(&c.1)));
         let usage = self.gpu_usage(|u| if known(u) { GPU_CACHE } else { CACHE });
         let now = Instant::now();
-        // A process using nothing has no counter instance.
         let of = |m: &Option<HashMap<u32, f64>>, pid: u32| m.as_ref().map(|m| m.get(&pid).copied().unwrap_or(0.0));
         let mut out = Vec::new();
         for (id, pid, t0, _) in clients {
@@ -151,7 +173,6 @@ impl Sampler {
             out.push(ClientMetrics {
                 instance_id: id.clone(),
                 pid: *pid,
-                // 100 ns ticks per second of one core: 1e7.
                 cpu_pct: rate(|r| r.cpu).map(|t| (t / 1e7 / cores * 100.0).min(100.0)),
                 memory_mb: r.memory as f64 / MB,
                 private_mb: r.private as f64 / MB,
@@ -171,7 +192,6 @@ impl Sampler {
         out
     }
 
-    /// GPU use from the one shared query, collected again when the last collection is `max_age` old or older.
     pub fn gpu_fresh(&self, max_age: Duration) -> Arc<Usage> {
         self.gpu_usage(|_| max_age)
     }
@@ -198,15 +218,12 @@ impl Default for Sampler {
 }
 
 fn cores() -> f64 {
-    std::thread::available_parallelism()
-        .inspect_err(|e| log::debug!("metrics: core count unknown, using 1: {e}"))
-        .map_or(1, |n| n.get()) as f64
+    f64::from(crate::commands::performance::cores())
 }
 
 #[cfg(windows)]
 fn cpu_times() -> Option<(u64, u64)> {
     let (mut idle, mut kernel, mut user) = (FILETIME::default(), FILETIME::default(), FILETIME::default());
-    // SAFETY: three local FILETIMEs to write to.
     unsafe { GetSystemTimes(Some(&mut idle), Some(&mut kernel), Some(&mut user)) }
         .inspect_err(|e| log::debug!("metrics: system times unreadable: {e}"))
         .ok()?;
@@ -214,9 +231,72 @@ fn cpu_times() -> Option<(u64, u64)> {
 }
 
 #[cfg(windows)]
+struct EveryGroup {
+    query: PDH_HQUERY,
+    busy: PDH_HCOUNTER,
+}
+
+#[cfg(windows)]
+unsafe impl Send for EveryGroup {}
+
+#[cfg(windows)]
+impl Drop for EveryGroup {
+    fn drop(&mut self) {
+        unsafe { PdhCloseQuery(self.query) };
+    }
+}
+
+#[cfg(windows)]
+impl EveryGroup {
+    fn open() -> Option<Self> {
+        let mut query = PDH_HQUERY::default();
+        let opened = unsafe { PdhOpenQueryW(PCWSTR::null(), 0, &mut query) };
+        if opened != 0 {
+            log::info!("metrics: CPU use over every processor group isn't available (PDH {opened:#x})");
+            return None;
+        }
+        let mut all = Self { query, busy: PDH_HCOUNTER::default() };
+        let added = unsafe {
+            PdhAddEnglishCounterW(all.query, w!(r"\Processor Information(_Total)\% Processor Time"), 0, &mut all.busy)
+        };
+        if added != 0 {
+            log::info!("metrics: CPU use over every processor group isn't available (PDH {added:#x})");
+            return None;
+        }
+        Some(all)
+    }
+
+    fn busy_pct(&self) -> Option<f64> {
+        let mut value = PDH_FMT_COUNTERVALUE::default();
+        let busy = unsafe {
+            if PdhCollectQueryData(self.query) != 0
+                || PdhGetFormattedCounterValue(self.busy, PDH_FMT_DOUBLE, None, &mut value) != 0
+            {
+                return None;
+            }
+            value.Anonymous.doubleValue
+        };
+        Some(busy.clamp(0.0, 100.0))
+    }
+}
+
+#[cfg(windows)]
+fn busy_in_every_group() -> Option<f64> {
+    static OPEN: Mutex<Option<Option<EveryGroup>>> = Mutex::new(None);
+    OPEN.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(EveryGroup::open).as_ref()?.busy_pct()
+}
+
+fn system_busy(before: Option<(u64, u64)>, now: (u64, u64)) -> Option<f64> {
+    #[cfg(windows)]
+    if super::limits::threads_in_every_group().is_some() {
+        return busy_in_every_group();
+    }
+    busy_pct(before?, now)
+}
+
+#[cfg(windows)]
 fn memory_status() -> Option<MEMORYSTATUSEX> {
     let mut m = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
-    // SAFETY: a local MEMORYSTATUSEX whose dwLength says its size.
     unsafe { GlobalMemoryStatusEx(&mut m) }
         .inspect_err(|e| log::debug!("metrics: memory status unreadable: {e}"))
         .ok()?;
@@ -270,20 +350,19 @@ pub fn read(pid: u32, t0: u64) -> Option<Reading> {
     let mut mem = PROCESS_MEMORY_COUNTERS_EX2 { cb: ex2, ..Default::default() };
     let counters = (&raw mut mem).cast::<PROCESS_MEMORY_COUNTERS>();
     let mut io = IO_COUNTERS::default();
-    // SAFETY: `h` is live with PROCESS_QUERY_LIMITED_INFORMATION; `mem` is a local EX2 as long as the sizes given, starting with the shorter forms; `io` is a local.
     unsafe {
-        // Older Windows only knows the shorter form.
         if !K32GetProcessMemoryInfo(*h, counters, ex2).as_bool() {
             K32GetProcessMemoryInfo(*h, counters, ex)
                 .ok()
                 .inspect_err(|e| log::debug!("metrics: memory of process {pid} unreadable: {e}"))
                 .ok()?;
         }
-        GetProcessIoCounters(*h, &mut io).inspect_err(|e| log::debug!("metrics: I/O of process {pid} unreadable: {e}")).ok()?;
+        GetProcessIoCounters(*h, &mut io)
+            .inspect_err(|e| log::debug!("metrics: I/O of process {pid} unreadable: {e}"))
+            .ok()?;
     }
     Some(Reading {
         cpu,
-        // Zero on older Windows, which only says the whole working set.
         memory: if mem.PrivateWorkingSetSize > 0 { mem.PrivateWorkingSetSize } else { mem.WorkingSetSize } as u64,
         working_set: mem.WorkingSetSize as u64,
         private: mem.PrivateUsage as u64,
@@ -296,7 +375,6 @@ pub fn read(pid: u32, t0: u64) -> Option<Reading> {
 fn cpu_ticks(h: HANDLE) -> Option<u64> {
     let (mut created, mut exited, mut kernel, mut user) =
         (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
-    // SAFETY: `h` is live with PROCESS_QUERY_LIMITED_INFORMATION; the out pointers are locals.
     unsafe { GetProcessTimes(h, &mut created, &mut exited, &mut kernel, &mut user) }
         .inspect_err(|e| log::debug!("metrics: CPU time unreadable: {e}"))
         .ok()?;
@@ -408,7 +486,13 @@ mod tests {
         assert_eq!(first.cpu_pct, None, "nothing to compare with yet");
         assert_eq!(s.system(), Some(first), "cached");
         let p = pressure().expect("Windows says how much is committed");
-        assert!(p.limit_mb >= p.commit_mb && p.commit_mb > 0 && p.avail_mb > 0, "{} {} {}", p.commit_mb, p.limit_mb, p.avail_mb);
+        assert!(
+            p.limit_mb >= p.commit_mb && p.commit_mb > 0 && p.avail_mb > 0,
+            "{} {} {}",
+            p.commit_mb,
+            p.limit_mb,
+            p.avail_mb
+        );
     }
 
     #[test]
@@ -428,5 +512,19 @@ mod tests {
         assert!(!mem_throttled(false, 3_700, 4_096), "between: stays off");
         assert!(!mem_throttled(true, 3_686, 4_096), "under 90 %: lifted");
         assert!(!mem_throttled(true, 99_999, 0), "off");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn cpu_use_over_every_group_agrees_with_one_group() {
+        let all = EveryGroup::open().unwrap();
+        let before = cpu_times().unwrap();
+        all.busy_pct();
+        std::thread::sleep(Duration::from_millis(1500));
+        let (pct, own) = (all.busy_pct().unwrap(), busy_pct(before, cpu_times().unwrap()).unwrap());
+        assert!((0.0..=100.0).contains(&pct));
+        if super::super::limits::threads_in_every_group().is_none() {
+            assert!((pct - own).abs() < 25.0, "{pct} against {own}");
+        }
     }
 }

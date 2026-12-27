@@ -35,11 +35,22 @@ mod tests {
 
     #[test]
     fn answer() {
-        assert_eq!(parse(r#"{"online":128,"playing":540,"every":300}"#), Some(Online { online: 128, playing: Some(540), every: Some(300) }));
-        assert_eq!(parse(r#"{"online":128}"#), Some(Online { online: 128, playing: None, every: None }), "an older counter");
+        assert_eq!(
+            parse(r#"{"online":128,"playing":540,"every":300}"#),
+            Some(Online { online: 128, playing: Some(540), every: Some(300) })
+        );
+        assert_eq!(
+            parse(r#"{"online":128}"#),
+            Some(Online { online: 128, playing: None, every: None }),
+            "an older counter"
+        );
         assert_eq!(parse(r#"{"online":-1}"#), None);
         assert_eq!(parse("Not found"), None);
-        assert_eq!(serde_json::json!({ "id": *LAUNCH_ID })["id"].as_str().map(str::len), Some(36), "a plain hyphenated uuid");
+        assert_eq!(
+            serde_json::json!({ "id": *LAUNCH_ID })["id"].as_str().map(str::len),
+            Some(36),
+            "a plain hyphenated uuid"
+        );
     }
 
     #[tokio::test]

@@ -75,7 +75,13 @@ impl AppError {
 
     pub fn log(&self) {
         let level = match self {
-            Self::Cancelled | Self::Invalid(_) | Self::Wait(_) | Self::Busy(_) | Self::Locked | Self::WrongPassword | Self::NotFound => log::Level::Debug,
+            Self::Cancelled
+            | Self::Invalid(_)
+            | Self::Wait(_)
+            | Self::Busy(_)
+            | Self::Locked
+            | Self::WrongPassword
+            | Self::NotFound => log::Level::Debug,
             Self::Internal(_) | Self::Storage(_) | Self::Crypto => log::Level::Error,
             _ => log::Level::Warn,
         };

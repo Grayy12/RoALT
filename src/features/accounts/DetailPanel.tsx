@@ -15,7 +15,22 @@ import { accountName, Avatar } from "./shared";
 
 export type DetailTab = "overview" | "overrides" | "history" | "cookie";
 
-export function DetailPanel({ account: a, groups, vaultMode, clipboardSeconds, checking, instance, tab, onTab, onValidate, onRemove, onLaunch, onMenu, menuOpen = false, onClose }: {
+export function DetailPanel({
+  account: a,
+  groups,
+  vaultMode,
+  clipboardSeconds,
+  checking,
+  instance,
+  tab,
+  onTab,
+  onValidate,
+  onRemove,
+  onLaunch,
+  onMenu,
+  menuOpen = false,
+  onClose,
+}: {
   account: AccountSummary;
   groups: Group[];
   vaultMode: VaultMode;
@@ -51,15 +66,35 @@ export function DetailPanel({ account: a, groups, vaultMode, clipboardSeconds, c
           <h2 className="acc-detail-name truncate">{accountName(a)}</h2>
           <span className="flex items-center gap-0.5 min-w-0 text-fg-2">
             <span className="mono text-[13px] truncate selectable">@{username}</span>
-            <IconButton icon="copy" size="sm" iconSize={13} label={t("accounts.menu.copyUsername")} onClick={() => copyText(username, t("accounts.menu.usernameCopied"))} />
+            <IconButton
+              icon="copy"
+              size="sm"
+              iconSize={13}
+              label={t("accounts.menu.copyUsername")}
+              onClick={() => copyText(username, t("accounts.menu.usernameCopied"))}
+            />
           </span>
           <span className="flex items-center gap-0.5 min-w-0 text-fg-3 -mt-1">
-            <span className="mono text-[12px] truncate selectable">{t("accounts.detail.userId", { id: a.userId })}</span>
-            <IconButton icon="copy" size="sm" iconSize={13} label={t("accounts.menu.copyUserId")} onClick={() => copyText(String(a.userId), t("accounts.menu.userIdCopied"))} />
+            <span className="mono text-[12px] truncate selectable">
+              {t("accounts.detail.userId", { id: a.userId })}
+            </span>
+            <IconButton
+              icon="copy"
+              size="sm"
+              iconSize={13}
+              label={t("accounts.menu.copyUserId")}
+              onClick={() => copyText(String(a.userId), t("accounts.menu.userIdCopied"))}
+            />
           </span>
         </div>
         <span className="flex-none flex -mt-1">
-          <IconButton icon="dots" label={t("accounts.menu.actionsFor", { name: accountName(a) })} aria-haspopup="menu" aria-expanded={menuOpen} onClick={(e) => onMenu(e.currentTarget)} />
+          <IconButton
+            icon="dots"
+            label={t("accounts.menu.actionsFor", { name: accountName(a) })}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            onClick={(e) => onMenu(e.currentTarget)}
+          />
           {onClose && <IconButton icon="x" label={t("common.close")} shortcut="Esc" onClick={onClose} />}
         </span>
       </header>
@@ -76,10 +111,28 @@ export function DetailPanel({ account: a, groups, vaultMode, clipboardSeconds, c
           }}
         />
       </div>
-      <div ref={body} id={panelId} role="tabpanel" aria-label={tabs.find((x) => x.value === tab)?.label} className="scroll flex-1 min-h-0 border-t border-line">
-        <motion.div key={tab} initial={{ opacity: 0 }} animate={{ opacity: 1, transition: { duration: 0.12, ease: EASE.out } }}>
+      <div
+        ref={body}
+        id={panelId}
+        role="tabpanel"
+        aria-label={tabs.find((x) => x.value === tab)?.label}
+        className="scroll flex-1 min-h-0 border-t border-line"
+      >
+        <motion.div
+          key={tab}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1, transition: { duration: 0.12, ease: EASE.out } }}
+        >
           {tab === "overview" ? (
-            <DetailOverview account={a} groups={groups} checking={checking} instance={instance} onValidate={onValidate} onLaunch={onLaunch} onRemove={onRemove} />
+            <DetailOverview
+              account={a}
+              groups={groups}
+              checking={checking}
+              instance={instance}
+              onValidate={onValidate}
+              onLaunch={onLaunch}
+              onRemove={onRemove}
+            />
           ) : tab === "overrides" ? (
             <DetailOverrides account={a} />
           ) : tab === "history" ? (

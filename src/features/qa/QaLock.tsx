@@ -27,11 +27,19 @@ export function QaLock({ status }: { status: QaStatus }) {
       <div className="vault-card enter">
         <h1 className="text-lg font-semibold">{t("qa.lock.title")}</h1>
         <p className="text-fg-2">{status.user ? t("qa.lock.expired") : t("qa.lock.signedOut")}</p>
-        <button type="button" className="btn btn-primary" onClick={signIn} aria-disabled={waiting || undefined} data-autofocus>
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={signIn}
+          aria-disabled={waiting || undefined}
+          data-autofocus
+        >
           {waiting ? t("qa.lock.waiting") : t("qa.lock.signIn")}
         </button>
         <ProfileCode />
-        <button type="button" className="btn" onClick={() => setAsking(true)}>{t("qa.lock.back")}</button>
+        <button type="button" className="btn" onClick={() => setAsking(true)}>
+          {t("qa.lock.back")}
+        </button>
       </div>
       <BackToStable status={status} open={asking} onClose={() => setAsking(false)} />
     </main>

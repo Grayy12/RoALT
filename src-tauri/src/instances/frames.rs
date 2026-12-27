@@ -10,13 +10,18 @@ use std::time::{Duration, Instant};
 #[cfg(windows)]
 use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, ERROR_SUCCESS, WIN32_ERROR};
 #[cfg(windows)]
-use windows::Win32::Security::{CheckTokenMembership, CreateWellKnownSid, PSID, SECURITY_MAX_SID_SIZE, WELL_KNOWN_SID_TYPE, WinBuiltinAdministratorsSid, WinBuiltinPerfLoggingUsersSid};
+use windows::Win32::Security::{
+    CheckTokenMembership, CreateWellKnownSid, PSID, SECURITY_MAX_SID_SIZE, WELL_KNOWN_SID_TYPE,
+    WinBuiltinAdministratorsSid, WinBuiltinPerfLoggingUsersSid,
+};
 #[cfg(windows)]
 use windows::Win32::System::Diagnostics::Etw::{
-    CONTROLTRACE_HANDLE, CloseTrace, ControlTraceW, ENABLE_TRACE_PARAMETERS, ENABLE_TRACE_PARAMETERS_VERSION_2, EVENT_CONTROL_CODE_ENABLE_PROVIDER,
-    EVENT_ENABLE_PROPERTY_IGNORE_KEYWORD_0, EVENT_FILTER_DESCRIPTOR, EVENT_FILTER_EVENT_ID, EVENT_FILTER_TYPE_EVENT_ID, EVENT_HEADER_FLAG_32_BIT_HEADER, EVENT_RECORD,
-    EVENT_TRACE_CONTROL_STOP, EVENT_TRACE_LOGFILEW, EVENT_TRACE_LOGFILEW_0, EVENT_TRACE_LOGFILEW_1, EVENT_TRACE_PROPERTIES, EVENT_TRACE_REAL_TIME_MODE, EnableTraceEx2,
-    OpenTraceW, PROCESS_TRACE_MODE_EVENT_RECORD, PROCESS_TRACE_MODE_RAW_TIMESTAMP, PROCESS_TRACE_MODE_REAL_TIME, ProcessTrace, StartTraceW, TRACE_LEVEL_INFORMATION,
+    CONTROLTRACE_HANDLE, CloseTrace, ControlTraceW, ENABLE_TRACE_PARAMETERS, ENABLE_TRACE_PARAMETERS_VERSION_2,
+    EVENT_CONTROL_CODE_ENABLE_PROVIDER, EVENT_ENABLE_PROPERTY_IGNORE_KEYWORD_0, EVENT_FILTER_DESCRIPTOR,
+    EVENT_FILTER_EVENT_ID, EVENT_FILTER_TYPE_EVENT_ID, EVENT_HEADER_FLAG_32_BIT_HEADER, EVENT_RECORD,
+    EVENT_TRACE_CONTROL_STOP, EVENT_TRACE_LOGFILEW, EVENT_TRACE_LOGFILEW_0, EVENT_TRACE_LOGFILEW_1,
+    EVENT_TRACE_PROPERTIES, EVENT_TRACE_REAL_TIME_MODE, EnableTraceEx2, OpenTraceW, PROCESS_TRACE_MODE_EVENT_RECORD,
+    PROCESS_TRACE_MODE_RAW_TIMESTAMP, PROCESS_TRACE_MODE_REAL_TIME, ProcessTrace, StartTraceW, TRACE_LEVEL_INFORMATION,
     WNODE_FLAG_TRACED_GUID,
 };
 #[cfg(windows)]
@@ -58,8 +63,6 @@ pub struct Fps {
     pub low: f64,
 }
 
-/// Frame times over one span of presents. Each interval belongs to the span its later present falls in, so spans side by side never share one.
-/// With no interval in the span, the times are 0.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Block {
     pub frames: u32,
@@ -78,7 +81,6 @@ pub struct Presents {
 
 #[cfg(any(windows, test))]
 impl Presents {
-    /// The span of `len_s` seconds that ends `end_s_ago` seconds before this copy was taken.
     pub fn block(&self, end_s_ago: i64, len_s: i64) -> Block {
         let to = self.now - end_s_ago * self.freq;
         block_of(&self.stamps, to - len_s * self.freq, to, self.freq)
@@ -183,7 +185,8 @@ pub fn status() -> FrameTiming {
 #[cfg(windows)]
 pub fn stats(pid: u32) -> Option<Fps> {
     let (now, freq) = (qpc()?, freq()?);
-    let stamps: Vec<i64> = lock(&RINGS).by_pid.get(&pid)?.iter().copied().filter(|&t| now - t <= WINDOW_S * freq).collect();
+    let stamps: Vec<i64> =
+        lock(&RINGS).by_pid.get(&pid)?.iter().copied().filter(|&t| now - t <= WINDOW_S * freq).collect();
     summary(&stamps, freq)
 }
 
@@ -213,7 +216,9 @@ pub fn allow() -> Result<()> {
         Refusals {
             declined: tr!("Frame timing needs admin rights once; the prompt was declined."),
             late: tr!("Windows didn't answer in time. Try again."),
-            refused: |code| tr!("Windows didn't add you to Performance Log Users (PowerShell exit code {code}).", code = code),
+            refused: |code| {
+                tr!("Windows didn't add you to Performance Log Users (PowerShell exit code {code}).", code = code)
+            },
         },
     )?;
     lock(&STATE).allowed = true;
@@ -254,9 +259,15 @@ pub fn allow() -> Result<()> {
 
 #[cfg(any(windows, test))]
 fn member(domain: &str, user: &str) -> Result<String> {
-    let plain = |s: &str| s.chars().count() <= 256 && s.starts_with(char::is_alphanumeric) && s.chars().all(|c| c.is_alphanumeric() || matches!(c, ' ' | '.' | '_' | '-'));
+    let plain = |s: &str| {
+        s.chars().count() <= 256
+            && s.starts_with(char::is_alphanumeric)
+            && s.chars().all(|c| c.is_alphanumeric() || matches!(c, ' ' | '.' | '_' | '-'))
+    };
     if !plain(domain) || !plain(user) {
-        return Err(AppError::Invalid(tr!("Your Windows user name has characters RoALT can't pass on safely. Add yourself to Performance Log Users by hand.")));
+        return Err(AppError::Invalid(tr!(
+            "Your Windows user name has characters RoALT can't pass on safely. Add yourself to Performance Log Users by hand."
+        )));
     }
     Ok(format!(r"{domain}\{user}"))
 }
@@ -278,14 +289,15 @@ fn summary(stamps: &[i64], freq: i64) -> Option<Fps> {
     let avg = 1000.0 / (ms.iter().sum::<f64>() / ms.len() as f64);
     let at = (ms.len() * 99).div_ceil(100) - 1;
     let p99 = *ms.select_nth_unstable_by(at, f64::total_cmp).1;
-    (avg.is_finite() && p99 > 0.0).then(|| Fps { avg, low: 1000.0 / p99 })
+    (avg.is_finite() && p99 > 0.0).then_some(Fps { avg, low: 1000.0 / p99 })
 }
 
 #[cfg(any(windows, test))]
 fn block_of(stamps: &[i64], from: i64, to: i64, freq: i64) -> Block {
     let inside = |t: i64| t > from && t <= to;
     let frames = stamps.iter().filter(|&&t| inside(t)).count() as u32;
-    let mut ms: Vec<f64> = stamps.windows(2).filter(|w| inside(w[1])).map(|w| (w[1] - w[0]) as f64 * 1000.0 / freq as f64).collect();
+    let mut ms: Vec<f64> =
+        stamps.windows(2).filter(|w| inside(w[1])).map(|w| (w[1] - w[0]) as f64 * 1000.0 / freq as f64).collect();
     if ms.is_empty() {
         return Block { frames, ..Block::default() };
     }
@@ -305,7 +317,6 @@ fn block_of(stamps: &[i64], from: i64, to: i64, freq: i64) -> Block {
 #[cfg(windows)]
 fn qpc() -> Option<i64> {
     let mut n = 0;
-    // SAFETY: writes one i64 to a local.
     unsafe { QueryPerformanceCounter(&mut n) }.ok()?;
     Some(n)
 }
@@ -315,13 +326,11 @@ fn freq() -> Option<i64> {
     static FREQ: OnceLock<Option<i64>> = OnceLock::new();
     *FREQ.get_or_init(|| {
         let mut n = 0;
-        // SAFETY: writes one i64 to a local.
         unsafe { QueryPerformanceFrequency(&mut n) }.ok()?;
         (n > 0).then_some(n)
     })
 }
 
-// Token groups are fixed at sign-in, so the answer holds for the whole run.
 #[cfg(windows)]
 fn can_trace() -> bool {
     static CAN: OnceLock<bool> = OnceLock::new();
@@ -334,8 +343,11 @@ fn member_of(kind: WELL_KNOWN_SID_TYPE) -> bool {
     let mut size = SECURITY_MAX_SID_SIZE;
     let mut is = BOOL(0);
     let psid = PSID(sid.as_mut_ptr().cast());
-    // SAFETY: `sid` is SECURITY_MAX_SID_SIZE bytes, 4-aligned, and `size` says so; `is` is a local.
-    unsafe { CreateWellKnownSid(kind, None, Some(psid), &mut size).is_ok() && CheckTokenMembership(None, psid, &mut is).is_ok() && is.as_bool() }
+    unsafe {
+        CreateWellKnownSid(kind, None, Some(psid), &mut size).is_ok()
+            && CheckTokenMembership(None, psid, &mut is).is_ok()
+            && is.as_bool()
+    }
 }
 
 #[cfg(windows)]
@@ -363,7 +375,6 @@ fn props() -> Props {
 #[cfg(windows)]
 fn control_stop(h: CONTROLTRACE_HANDLE, name: PCWSTR) -> WIN32_ERROR {
     let mut p = props();
-    // SAFETY: `p` is a full properties buffer with room for the name ETW writes back.
     unsafe { ControlTraceW(h, name, (&raw mut p).cast(), EVENT_TRACE_CONTROL_STOP) }
 }
 
@@ -379,7 +390,6 @@ fn end(h: CONTROLTRACE_HANDLE) {
 fn start() -> Session {
     let begin = |h: &mut CONTROLTRACE_HANDLE| {
         let mut p = props();
-        // SAFETY: `p` is a full properties buffer with room for the name; `h` is a local.
         unsafe { StartTraceW(h, NAME, (&raw mut p).cast()) }
     };
     let mut h = CONTROLTRACE_HANDLE::default();
@@ -416,7 +426,11 @@ fn start() -> Session {
 #[cfg(windows)]
 fn enable(h: CONTROLTRACE_HANDLE) -> windows::core::Result<()> {
     let ids = EVENT_FILTER_EVENT_ID { FilterIn: true, Reserved: 0, Count: 1, Events: [PRESENT_START] };
-    let mut filter = EVENT_FILTER_DESCRIPTOR { Ptr: &raw const ids as u64, Size: size_of_val(&ids) as u32, Type: EVENT_FILTER_TYPE_EVENT_ID };
+    let mut filter = EVENT_FILTER_DESCRIPTOR {
+        Ptr: &raw const ids as u64,
+        Size: size_of_val(&ids) as u32,
+        Type: EVENT_FILTER_TYPE_EVENT_ID,
+    };
     let params = ENABLE_TRACE_PARAMETERS {
         Version: ENABLE_TRACE_PARAMETERS_VERSION_2,
         EnableProperty: EVENT_ENABLE_PROPERTY_IGNORE_KEYWORD_0,
@@ -424,8 +438,19 @@ fn enable(h: CONTROLTRACE_HANDLE) -> windows::core::Result<()> {
         FilterDescCount: 1,
         ..Default::default()
     };
-    // SAFETY: `params`, `filter` and `ids` are locals that outlive the call.
-    unsafe { EnableTraceEx2(h, &DXGI, EVENT_CONTROL_CODE_ENABLE_PROVIDER.0, TRACE_LEVEL_INFORMATION as u8, KEYWORDS, 0, 0, Some(&params)) }.ok()
+    unsafe {
+        EnableTraceEx2(
+            h,
+            &DXGI,
+            EVENT_CONTROL_CODE_ENABLE_PROVIDER.0,
+            TRACE_LEVEL_INFORMATION as u8,
+            KEYWORDS,
+            0,
+            0,
+            Some(&params),
+        )
+    }
+    .ok()
 }
 
 #[cfg(windows)]
@@ -433,11 +458,14 @@ fn consume() -> windows::core::Result<()> {
     let mut name: Vec<u16> = "RoALT-FrameTiming".encode_utf16().chain([0]).collect();
     let mut log = EVENT_TRACE_LOGFILEW {
         LoggerName: PWSTR(name.as_mut_ptr()),
-        Anonymous1: EVENT_TRACE_LOGFILEW_0 { ProcessTraceMode: PROCESS_TRACE_MODE_REAL_TIME | PROCESS_TRACE_MODE_EVENT_RECORD | PROCESS_TRACE_MODE_RAW_TIMESTAMP },
+        Anonymous1: EVENT_TRACE_LOGFILEW_0 {
+            ProcessTraceMode: PROCESS_TRACE_MODE_REAL_TIME
+                | PROCESS_TRACE_MODE_EVENT_RECORD
+                | PROCESS_TRACE_MODE_RAW_TIMESTAMP,
+        },
         Anonymous2: EVENT_TRACE_LOGFILEW_1 { EventRecordCallback: Some(on_event) },
         ..Default::default()
     };
-    // SAFETY: `log` and the name it points at are locals that outlive the call.
     let trace = unsafe { OpenTraceW(&mut log) };
     if trace.Value == u64::MAX {
         return Err(windows::core::Error::from_thread());
@@ -446,7 +474,6 @@ fn consume() -> windows::core::Result<()> {
     std::thread::Builder::new()
         .name("frame-timing".into())
         .spawn(move || {
-            // SAFETY: `trace` came from OpenTraceW; ProcessTrace returns once the session stops, then it is closed once.
             unsafe {
                 if let Err(e) = ProcessTrace(&[trace], None, None).ok() {
                     log::debug!("frame timing: the reader ended: {}", e.message());
@@ -457,7 +484,6 @@ fn consume() -> windows::core::Result<()> {
         })
         .map(|_| ())
         .map_err(|e| {
-            // SAFETY: the reader thread never started, so nothing else closes `trace`.
             let _ = unsafe { CloseTrace(trace) };
             READERS.fetch_sub(1, Ordering::AcqRel);
             windows::core::Error::new(windows::core::HRESULT(-1), e.to_string())
@@ -466,7 +492,6 @@ fn consume() -> windows::core::Result<()> {
 
 #[cfg(windows)]
 unsafe extern "system" fn on_event(e: *mut EVENT_RECORD) {
-    // SAFETY: ETW passes a valid record that lives for the whole callback.
     let e = unsafe { &*e };
     let h = &e.EventHeader;
     if h.ProviderId != DXGI || h.EventDescriptor.Id != PRESENT_START || tested(e) {
@@ -490,7 +515,6 @@ fn tested(e: &EVENT_RECORD) -> bool {
     if e.UserData.is_null() || usize::from(e.UserDataLength) < pointer + 4 {
         return false;
     }
-    // SAFETY: UserDataLength bytes at UserData stay readable during the callback, and the read is in range.
     let flags = unsafe { e.UserData.cast::<u8>().add(pointer).cast::<u32>().read_unaligned() };
     flags & PRESENT_TEST != 0
 }
@@ -503,10 +527,12 @@ mod tests {
 
     fn frames(ms: &[f64]) -> Vec<i64> {
         let mut t = 0i64;
-        std::iter::once(0).chain(ms.iter().map(|m| {
-            t += (m * F as f64 / 1000.0) as i64;
-            t
-        })).collect()
+        std::iter::once(0)
+            .chain(ms.iter().map(|m| {
+                t += (m * F as f64 / 1000.0) as i64;
+                t
+            }))
+            .collect()
     }
 
     #[test]
@@ -544,7 +570,10 @@ mod tests {
         let s = frames(&[1000.0 / 60.0; 600]);
         let b = block_of(&s, at(&s, 2.0), at(&s, 4.0), F);
         assert!((119..=121).contains(&b.frames), "{b:?}");
-        assert!((b.avg_ms - 16.67).abs() < 0.05 && (b.tail_ms - 16.67).abs() < 0.05 && (b.max_ms - 16.67).abs() < 0.05, "{b:?}");
+        assert!(
+            (b.avg_ms - 16.67).abs() < 0.05 && (b.tail_ms - 16.67).abs() < 0.05 && (b.max_ms - 16.67).abs() < 0.05,
+            "{b:?}"
+        );
         assert_eq!(b.hitches, 0);
     }
 
@@ -554,7 +583,8 @@ mod tests {
         ms.push(120.0);
         ms.extend([1000.0 / 60.0; 300]);
         let s = frames(&ms);
-        let blocks: Vec<Block> = (0..3).map(|i| block_of(&s, at(&s, 2.0 * i as f64), at(&s, 2.0 * (i + 1) as f64), F)).collect();
+        let blocks: Vec<Block> =
+            (0..3).map(|i| block_of(&s, at(&s, 2.0 * i as f64), at(&s, 2.0 * (i + 1) as f64), F)).collect();
         assert_eq!(blocks.iter().map(|b| b.hitches).collect::<Vec<_>>(), [0, 1, 0], "{blocks:?}");
         let hit = blocks[1];
         assert!((hit.max_ms - 120.0).abs() < 0.01, "{hit:?}");
@@ -619,7 +649,18 @@ mod tests {
     fn only_plain_user_names_reach_the_script() {
         assert_eq!(member("DESKTOP-1", "Jānis Bērziņš").unwrap(), r"DESKTOP-1\Jānis Bērziņš");
         assert_eq!(member("AzureAD", "first.last_2").unwrap(), r"AzureAD\first.last_2");
-        for (d, u) in [("PC", "o'brien"), ("PC", "a‘b"), ("PC", "a;b"), ("PC", "$x"), ("PC", "a`b"), ("PC", "a\"b"), ("PC", ""), ("", "me"), ("PC", " me"), ("P\\C", "me")] {
+        for (d, u) in [
+            ("PC", "o'brien"),
+            ("PC", "a‘b"),
+            ("PC", "a;b"),
+            ("PC", "$x"),
+            ("PC", "a`b"),
+            ("PC", "a\"b"),
+            ("PC", ""),
+            ("", "me"),
+            ("PC", " me"),
+            ("P\\C", "me"),
+        ] {
             assert!(matches!(member(d, u), Err(AppError::Invalid(_))), "{d}\\{u}");
         }
         let s = script(&member("PC", "me").unwrap());

@@ -1,24 +1,29 @@
-use std::collections::{HashSet, VecDeque};
+mod accounts;
+mod batch_run;
+mod progress;
+mod servers;
+
+#[cfg(test)]
+mod tests;
+
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use progress::new_progress;
+use servers::server_choice;
 use tauri::{AppHandle, Emitter, Manager};
 use uuid::Uuid;
 
-use super::Join;
-use super::target::is_uuid;
 use crate::App;
 use crate::error::{AppError, Result};
 use crate::instances::rejoin::backoff;
-use crate::instances::{auth_failed, challenged, wrong_account};
-use crate::network::with_vpn_hint;
-use crate::roblox_api::types::UserPresence;
-use crate::model::{
-    AccountStatus, AccountSummary, BulkItem, BulkProgress, BulkRequest, BulkStage, GameServer, Instance,
-    InstanceState, LaunchTarget, PrivateServer, SameServer, ServerOrder, Standing,
-};
-use crate::vault::Secret;
+use crate::model::{BulkProgress, BulkRequest};
+
+pub(crate) use accounts::{check_accounts, name_of, shown_name};
+pub use batch_run::jittered;
+pub use servers::emptiest;
+pub(crate) use servers::server_page;
 
 const EVENT: &str = "bulk://progress";
 const MIN_DELAY: u32 = 2_000;
@@ -35,13 +40,7 @@ fn launching() -> String {
 pub(crate) fn measuring() -> String {
     tr!("RoALT is measuring. Wait or press Stop.")
 }
-const TICK: Duration = Duration::from_millis(500);
-const BIND_WAIT: Duration = Duration::from_secs(30);
-const FOLLOW_WAIT: Duration = Duration::from_secs(90);
-const SETTLE_WAIT: Duration = Duration::from_secs(120);
-const CLOSE_WAIT: Duration = Duration::from_secs(10);
 const REFUSAL_LASTS: Duration = Duration::from_secs(10 * 60);
-const TUNER_PACE_MAX: Duration = Duration::from_secs(60);
 
 pub struct Bulk {
     inner: Mutex<Option<Batch>>,
@@ -163,27 +162,27 @@ impl Bulk {
         self.measuring.load(Ordering::SeqCst) > 0
     }
 
-    /// Refuses a launch the user started while RoALT measures.
     pub fn check_user_launch(&self) -> Result<()> {
         if self.measuring() { Err(AppError::Invalid(measuring())) } else { Ok(()) }
     }
 
-    /// Holds user launches and benchmarks off for a whole measuring run; refused while anything else launches.
     pub fn begin_measuring(&self) -> Result<Busy<'_>> {
         self.check_user_launch()?;
         if self.any_busy() {
             return Err(AppError::Invalid(tr!("Wait for the launches to finish first.")));
         }
-        self.measuring.compare_exchange(0, 1, Ordering::SeqCst, Ordering::SeqCst).map_err(|_| AppError::Invalid(measuring()))?;
+        self.measuring
+            .compare_exchange(0, 1, Ordering::SeqCst, Ordering::SeqCst)
+            .map_err(|_| AppError::Invalid(measuring()))?;
         Ok(Busy(&self.measuring))
     }
 
     pub fn check_single_launch(&self) -> Result<()> {
         self.check_user_launch()?;
         if self.running() {
-            Err(AppError::Invalid(tr!("A batch is still running.")))
+            Err(AppError::Busy(tr!("A batch is still running.")))
         } else if self.rejoining.load(Ordering::SeqCst) > 0 {
-            Err(AppError::Invalid(rejoining()))
+            Err(AppError::Busy(rejoining()))
         } else {
             Ok(())
         }
@@ -191,11 +190,12 @@ impl Bulk {
 
     pub fn begin_single_launch(&self) -> Result<Busy<'_>> {
         self.check_single_launch()?;
-        self.launches.compare_exchange(0, 1, Ordering::SeqCst, Ordering::SeqCst).map_err(|_| AppError::Invalid(launching()))?;
+        self.launches
+            .compare_exchange(0, 1, Ordering::SeqCst, Ordering::SeqCst)
+            .map_err(|_| AppError::Busy(launching()))?;
         Ok(Busy(&self.launches))
     }
 
-    /// A batch, rejoin or launch is under way; a measuring run alone does not count.
     pub fn any_launching(&self) -> bool {
         self.running() || [&self.rejoining, &self.launches].iter().any(|n| n.load(Ordering::SeqCst) > 0)
     }
@@ -226,7 +226,8 @@ impl Default for Bulk {
 }
 
 pub fn start(app: AppHandle, mut req: BulkRequest) -> Result<String> {
-    req.fps_cap = crate::commands::launch_fps(req.fps_cap)?;
+    req.fps_cap = crate::commands::launching::launch_fps(req.fps_cap)?;
+    req.same_server = server_choice(&req);
     crate::instances::rejoin::cooling_last(&mut req.account_ids);
     let s = app.state::<App>();
     let ids = &req.account_ids;
@@ -235,7 +236,15 @@ pub fn start(app: AppHandle, mut req: BulkRequest) -> Result<String> {
     s.bulk.check_user_launch()?;
     let played = crate::instances::limits::played(&s);
     let laid_out: Vec<i64> = ids.iter().copied().filter(|id| !played.contains(id)).collect();
-    let accounts: Vec<Account> = checked.iter().map(|a| Account { id: a.id, user_id: a.user_id, name: shown_name(a, streamer), allow_disconnect: a.allow_disconnect }).collect();
+    let accounts: Vec<Account> = checked
+        .iter()
+        .map(|a| Account {
+            id: a.id,
+            user_id: a.user_id,
+            name: shown_name(a, streamer),
+            allow_disconnect: a.allow_disconnect,
+        })
+        .collect();
     if ids.len() > 1 && !s.multi.is_active() {
         let v = s.db.settings()?;
         if !v.multi_instance {
@@ -252,12 +261,12 @@ pub fn start(app: AppHandle, mut req: BulkRequest) -> Result<String> {
             return Err(AppError::Invalid(tr!("A batch is already running.")));
         }
         if s.bulk.rejoining.load(Ordering::SeqCst) > 0 {
-            return Err(AppError::Invalid(rejoining()));
+            return Err(AppError::Busy(rejoining()));
         }
         let last = batch.replace(Batch { progress: progress.clone(), cancel: cancel.clone() });
         if s.update.installing() {
             *batch = last;
-            return Err(AppError::Invalid(crate::commands::installing()));
+            return Err(AppError::Invalid(crate::commands::launching::installing()));
         }
     }
     if s.db.settings().is_ok_and(|v| v.window_layout != crate::model::WindowLayout::Off) {
@@ -272,58 +281,6 @@ pub fn start(app: AppHandle, mut req: BulkRequest) -> Result<String> {
     Ok(progress.batch_id)
 }
 
-pub fn choose_server(servers: &[GameServer], n: usize) -> Option<String> {
-    let n = i64::try_from(n).ok()?;
-    let fullest = |spare: i64| {
-        servers
-            .iter()
-            .filter(|s| is_uuid(&s.id) && s.playing >= 0)
-            .filter(|s| i64::from(s.playing) + n + spare <= i64::from(s.max_players))
-            .min_by_key(|s| std::cmp::Reverse(s.playing))
-    };
-    fullest(1).or_else(|| fullest(0)).map(|s| s.id.clone())
-}
-
-pub fn jittered(delay_ms: u32) -> Duration {
-    let jitter = (Uuid::new_v4().as_u128() % 2_001) as i64 - 1_000;
-    let ms = i64::from(delay_ms.clamp(MIN_DELAY, MAX_DELAY)) + jitter;
-    Duration::from_millis(ms.max(1_000) as u64)
-}
-
-pub fn stage_of(instance: &Instance, allow_disconnect: bool) -> BulkStage {
-    let failed = |default: fn() -> String| BulkStage::Failed { message: instance.note.clone().unwrap_or_else(default) };
-    match instance.state {
-        InstanceState::Starting => BulkStage::Starting,
-        InstanceState::Joining => BulkStage::Joining,
-        InstanceState::InGame => BulkStage::InGame,
-        InstanceState::Disconnected if allow_disconnect => BulkStage::Done,
-        InstanceState::Disconnected => failed(|| tr!("Disconnected")),
-        InstanceState::Exited => failed(crate::instances::closed),
-    }
-}
-
-#[derive(Default)]
-struct Pace {
-    refusals: u32,
-    in_a_row: u32,
-}
-
-impl Pace {
-    fn delay(&self, delay_ms: u32) -> u32 {
-        backoff(delay_ms, self.refusals)
-    }
-
-    fn refused(&mut self) -> bool {
-        self.refusals += 1;
-        self.in_a_row += 1;
-        self.in_a_row >= 2
-    }
-
-    fn got_through(&mut self) {
-        self.in_a_row = 0;
-    }
-}
-
 struct Account {
     id: i64,
     user_id: i64,
@@ -336,1002 +293,4 @@ struct Run {
     batch_id: String,
     cancel: Arc<AtomicBool>,
     accounts: Vec<Account>,
-}
-
-impl Run {
-    async fn run(self, req: BulkRequest) {
-        let stop = match self.launch_all(&req).await {
-            Some(why) => Some(why),
-            None => self.wait(SETTLE_WAIT, || self.progress().is_none_or(|p| settled(&p))).await,
-        };
-        if let Some(why) = &stop {
-            log::warn!("bulk batch {} stopped early: {why}", self.batch_id);
-        }
-        crate::instances::layout_batch_done(&self.app);
-        self.update(|p| {
-            if let Some(why) = stop {
-                halt(p, why);
-            }
-            p.done = true;
-        });
-        if let Some(p) = self.progress().filter(|p| p.batch_id == self.batch_id) {
-            let count = |f: fn(&BulkStage) -> bool| p.items.iter().filter(|i| f(&i.stage)).count();
-            let ok = count(|s| *s == BulkStage::InGame) + count(|s| *s == BulkStage::Done);
-            let failed = count(|s| matches!(s, BulkStage::Failed { .. }));
-            let detail = format!("{ok}/{}{}", p.items.len(), tr!(", {failed} failed", failed = failed));
-            crate::activity::record(&self.app, None, None, crate::model::ActivityKind::BatchDone, Some(&detail));
-            crate::discord::batch_done(&self.app, &p);
-        }
-    }
-
-    async fn launch_all(&self, req: &BulkRequest) -> Option<String> {
-        let (mut server, mut follow, mut spread) = (None, None, None);
-        if req.same_server.spreads() {
-            self.set_stage(0, BulkStage::Ticket);
-            spread = self.spread(req).await;
-        } else if req.same_server != SameServer::Off {
-            self.set_stage(0, BulkStage::Ticket);
-            (server, follow) = self.same_server(req).await;
-            if let Some(found) = &server {
-                self.update(|p| p.job_id = Some(found.1.clone()));
-            }
-        }
-        let mut pace = Pace::default();
-        for (i, a) in self.accounts.iter().enumerate() {
-            if i > 0
-                && let Some(why) = self.wait(TUNER_PACE_MAX, || !self.app.state::<App>().tuner.pace_hint()).await
-            {
-                return Some(why);
-            }
-            if i > 0
-                && let Some(why) = self.wait(jittered(pace.delay(req.delay_ms)), || false).await
-            {
-                return Some(why);
-            }
-            if self.cancel.load(Ordering::SeqCst) {
-                return Some(cancelled());
-            }
-            let s = self.app.state::<App>();
-            if i > 0 && !s.multi.is_active() {
-                return Some(tr!("Multi-instance was turned off. Turn it on."));
-            }
-            match s.db.account(a.id) {
-                Ok(x) if x.user_id == a.user_id => {
-                    if let Some(why) = cant_launch(&x) {
-                        log::debug!("bulk batch {}: account {} can't launch: {why}", self.batch_id, a.id);
-                        self.set_stage(i, BulkStage::Failed { message: why });
-                        continue;
-                    }
-                }
-                r => {
-                    if let Some(e) = r.as_ref().err().filter(|e| !matches!(e, AppError::NotFound)) {
-                        log::warn!("bulk batch {}: account {} could not be read: {e}", self.batch_id, a.id);
-                    }
-                    self.set_stage(i, BulkStage::Failed { message: tr!("Removed during the batch") });
-                    continue;
-                }
-            }
-
-            self.set_stage(i, BulkStage::Ticket);
-            let target = match spread.as_mut() {
-                Some(sp) => self.spread_target(a, sp, req).await,
-                None => target_for(&req.target, server.as_ref()),
-            };
-            loop {
-                self.set_stage(i, BulkStage::Ticket);
-                let refused = match crate::commands::launch_tracked(&self.app, &s, a.id, target.clone(), Some(req.delay_ms), req.fps_cap, true, None).await {
-                    Ok((info, inst)) => {
-                        self.update(|p| {
-                            p.items[i].instance_id = Some(inst.id.clone());
-                            p.items[i].stage = BulkStage::Starting;
-                            if p.note.is_none() {
-                                p.note = info.warning;
-                            }
-                        });
-                        let refused = |x: &Instance| x.note.as_deref().is_some_and(|n| n == auth_failed());
-                        let through = || self.instance(&inst.id).is_none_or(|x| refused(&x) || !matches!(x.state, InstanceState::Starting | InstanceState::Joining));
-                        if let Some(why) = self.wait(BIND_WAIT, through).await {
-                            return Some(why);
-                        }
-                        if self.instance(&inst.id).is_some_and(|x| refused(&x)) {
-                            if let Some(why) = self.close_refused(i, &inst.id).await {
-                                return Some(why);
-                            }
-                            true
-                        } else {
-                            if let Some(place_id) = follow.take() {
-                                match self.followed(a, &inst.id, place_id).await {
-                                    Err(why) => return Some(why),
-                                    Ok(Some(found)) => {
-                                        self.update(|p| p.job_id = Some(found.1.clone()));
-                                        server = Some(found);
-                                    }
-                                    Ok(None) => self.note(tr!(
-                                        "{name}'s server couldn't be read, so the rest were matched by Roblox on their own.",
-                                        name = a.name
-                                    )),
-                                }
-                            }
-                            false
-                        }
-                    }
-                    Err(e) => {
-                        log::warn!("bulk batch {}: account {} failed: {e}", self.batch_id, a.id);
-                        if !e.is_forbidden() {
-                            self.set_stage(i, BulkStage::Failed { message: e.message() });
-                            if matches!(e, AppError::Challenge) {
-                                if pace.refused() {
-                                    return Some(with_vpn_hint(tr!("Roblox wants human checks from several accounts in a row. Wait a few minutes.")));
-                                }
-                                break;
-                            }
-                            if let Some(why) = stop_reason(&e) {
-                                return Some(why);
-                            }
-                        }
-                        e.is_forbidden()
-                    }
-                };
-                if !refused {
-                    pace.got_through();
-                    break;
-                }
-                if pace.refused() {
-                    self.set_stage(i, BulkStage::Failed { message: auth_failed() });
-                    return Some(with_vpn_hint(tr!("Roblox keeps refusing sign-ins (error 403). Wait a few minutes.")));
-                }
-                self.set_stage(i, BulkStage::Queued);
-                self.note(with_vpn_hint(tr!("Roblox refused {name} (error 403). Trying it once more, with more time between launches.", name = a.name)));
-                if let Some(why) = self.wait(jittered(pace.delay(req.delay_ms)), || false).await {
-                    return Some(why);
-                }
-            }
-        }
-        None
-    }
-
-    async fn close_refused(&self, i: usize, id: &str) -> Option<String> {
-        self.update(|p| p.items[i].instance_id = None);
-        let s = self.app.state::<App>();
-        if let Some((pid, started)) = s.tracker.mark_closing(id) {
-            match tauri::async_runtime::spawn_blocking(move || crate::instances::process::close(pid, started, true, Duration::ZERO)).await {
-                Ok(Ok(())) => {}
-                Ok(Err(e)) => log::warn!("could not close refused client {pid}: {e}"),
-                Err(e) => log::warn!("close of refused client {pid} failed: {e}"),
-            }
-        }
-        self.wait(CLOSE_WAIT, || self.instance(id).is_none_or(|x| x.state == InstanceState::Exited)).await
-    }
-
-    async fn same_server(&self, req: &BulkRequest) -> (Option<(i64, String)>, Option<i64>) {
-        let Some((place_id, cookie)) = self.resolve_place(req).await else { return (None, None) };
-        let s = self.app.state::<App>();
-        let first = &self.accounts[0];
-        if req.same_server == SameServer::FollowFirst {
-            return (None, Some(place_id));
-        }
-        let n = self.accounts.len();
-        let why = match pick_server(&s.api, first.id, &cookie, place_id, n).await {
-            Ok(Some(job_id)) => return (Some((place_id, job_id)), None),
-            Ok(None) => trn!(n, "No server had room for all {n} accounts", "No server had room for all {n} accounts"),
-            Err(e) => tr!("The server list couldn't be read ({why})", why = e.message()),
-        };
-        self.note(tr!("{why}, so the rest follow the first account's server.", why = why));
-        (None, Some(place_id))
-    }
-
-    async fn resolve_place(&self, req: &BulkRequest) -> Option<(i64, Secret)> {
-        let s = self.app.state::<App>();
-        let first = &self.accounts[0];
-        let resolved = match super::account_cookie(&s, first.id) {
-            Ok(cookie) => super::resolve(&s.api, first.id, &cookie, &req.target).await.map(|(join, _)| (join, cookie)),
-            Err(e) => Err(e),
-        };
-        match resolved {
-            Ok((Join::Game { place_id, .. }, cookie)) => Some((place_id, cookie)),
-            Ok(_) => None,
-            Err(e) => {
-                self.note(tr!("The target couldn't be checked ({why}), so each account joins on its own.", why = e.message()));
-                None
-            }
-        }
-    }
-
-    async fn spread(&self, req: &BulkRequest) -> Option<Spread> {
-        let (place_id, cookie) = self.resolve_place(req).await?;
-        let s = self.app.state::<App>();
-        let order = match req.same_server {
-            SameServer::Closest => ServerOrder::BestLatency,
-            SameServer::MostFull => ServerOrder::OccupancyDesc,
-            SameServer::MostEmpty => ServerOrder::OccupancyAsc,
-            _ => ServerOrder::Recommended,
-        };
-        let public = match server_page(&s.api, self.accounts[0].id, &cookie, place_id, order).await {
-            Ok(list) => fresh_first(spread_list(list, req.same_server), &self.recent_servers(place_id)),
-            Err(e) => {
-                self.note(tr!("The server list couldn't be read ({why}), so accounts were matched by Roblox on their own.", why = e.message()));
-                VecDeque::new()
-            }
-        };
-        Some(Spread { place_id, public })
-    }
-
-    fn recent_servers(&self, place_id: i64) -> HashSet<String> {
-        let s = self.app.state::<App>();
-        let since = crate::commands::now_ms() - RECENT_SERVER_MS;
-        let mut recent: HashSet<String> = s
-            .db
-            .servers_since(place_id, since)
-            .inspect_err(|e| log::debug!("bulk batch {}: server history unreadable: {e}", self.batch_id))
-            .unwrap_or_default()
-            .into_iter()
-            .collect();
-        recent.extend(s.tracker.list().into_iter().filter(|i| i.state != InstanceState::Exited).filter_map(|i| i.job_id));
-        recent
-    }
-
-    async fn spread_target(&self, a: &Account, sp: &mut Spread, req: &BulkRequest) -> LaunchTarget {
-        if req.same_server == SameServer::OwnPrivate {
-            match self.own_private(a, sp.place_id).await {
-                Some(access_code) => return LaunchTarget::PrivateAccess { place_id: sp.place_id, access_code },
-                None => self.note(tr!("{name} has no private server of this game, so it joins a public one.", name = a.name)),
-            }
-        }
-        match sp.public.pop_front() {
-            Some(job_id) => LaunchTarget::Server { place_id: sp.place_id, job_id },
-            None => {
-                self.note(tr!("Not enough servers with room were listed, so the rest were matched by Roblox on their own."));
-                req.target.clone()
-            }
-        }
-    }
-
-    async fn own_private(&self, a: &Account, place_id: i64) -> Option<String> {
-        let s = self.app.state::<App>();
-        let cookie = super::account_cookie(&s, a.id)
-            .inspect_err(|e| log::warn!("bulk batch {}: cookie of account {} could not be read: {e}", self.batch_id, a.id))
-            .ok()?;
-        match s.api.private_servers(a.id, &cookie, place_id, None).await {
-            Ok(page) if !page.join_restricted => own_server(&page.servers, a.user_id),
-            Ok(_) => None,
-            Err(e) => {
-                log::warn!("bulk batch {}: private servers of account {} could not be read: {e}", self.batch_id, a.id);
-                None
-            }
-        }
-    }
-
-    async fn followed(
-        &self,
-        a: &Account,
-        instance_id: &str,
-        place_id: i64,
-    ) -> std::result::Result<Option<(i64, String)>, String> {
-        let known = |i: Instance| i.job_id.is_some() || matches!(i.state, InstanceState::Disconnected | InstanceState::Exited);
-        if let Some(why) = self.wait(FOLLOW_WAIT, || self.instance(instance_id).is_none_or(known)).await {
-            return Err(why);
-        }
-        let inst = self.instance(instance_id);
-        if let Some(found) = inst.as_ref().and_then(|i| server_of(i.place_id, i.job_id.as_deref())) {
-            return Ok(Some(found));
-        }
-        let s = self.app.state::<App>();
-        let cookie = match super::account_cookie(&s, a.id) {
-            Ok(cookie) => cookie,
-            Err(e) => {
-                log::warn!("bulk batch {}: cookie of account {} could not be read: {e}", self.batch_id, a.id);
-                return Ok(None);
-            }
-        };
-        let rows = s.api.presence(a.id, &cookie, &[a.user_id]).await.unwrap_or_default();
-        Ok(rows.iter().find(|p| p.user_id == a.user_id).and_then(|p| presence_server(p, place_id)))
-    }
-
-    async fn wait(&self, max: Duration, done: impl Fn() -> bool) -> Option<String> {
-        let end = Instant::now() + max;
-        loop {
-            if let Some(why) = self.mirror() {
-                return Some(why);
-            }
-            if self.cancel.load(Ordering::SeqCst) {
-                return Some(cancelled());
-            }
-            let left = end.saturating_duration_since(Instant::now());
-            if done() || left.is_zero() {
-                return None;
-            }
-            tokio::time::sleep(left.min(TICK)).await;
-        }
-    }
-
-    fn mirror(&self) -> Option<String> {
-        let s = self.app.state::<App>();
-        let mut stop = None;
-        self.update(|p| {
-            for (item, a) in p.items.iter_mut().zip(&self.accounts) {
-                match item.instance_id.as_deref().map(|id| s.tracker.get(id)) {
-                    Some(Some(inst)) => {
-                        let why = mirror_item(item, &inst, a);
-                        stop = stop.take().or(why);
-                    }
-                    Some(None) => gone(item),
-                    None => {}
-                }
-            }
-        });
-        stop
-    }
-
-    fn instance(&self, id: &str) -> Option<Instance> {
-        self.app.state::<App>().tracker.get(id)
-    }
-
-    fn progress(&self) -> Option<BulkProgress> {
-        self.app.state::<App>().bulk.current()
-    }
-
-    fn set_stage(&self, i: usize, stage: BulkStage) {
-        self.update(|p| p.items[i].stage = stage);
-    }
-
-    fn note(&self, note: String) {
-        log::info!("bulk batch {}: {note}", self.batch_id);
-        self.update(|p| {
-            p.note.get_or_insert(note);
-        });
-    }
-
-    fn update(&self, f: impl FnOnce(&mut BulkProgress)) {
-        let s = self.app.state::<App>();
-        let changed = {
-            let mut batch = s.bulk.batch();
-            let Some(b) = batch.as_mut().filter(|b| b.progress.batch_id == self.batch_id) else { return };
-            let before = b.progress.clone();
-            f(&mut b.progress);
-            (b.progress != before).then(|| b.progress.clone())
-        };
-        if let Some(p) = changed {
-            let _ = self.app.emit(EVENT, &p);
-            crate::tray::batch_progress(&self.app, &p, s.bulk.slowed(Instant::now()));
-            s.remote.notify_bulk_progress(p);
-        }
-    }
-}
-
-async fn pick_server(
-    api: &crate::roblox_api::Client,
-    account_id: i64,
-    cookie: &Secret,
-    place_id: i64,
-    n: usize,
-) -> Result<Option<String>> {
-    Ok(choose_server(&server_page(api, account_id, cookie, place_id, ServerOrder::Recommended).await?, n))
-}
-
-pub fn smallest_other(servers: &[GameServer], current: &str) -> Option<String> {
-    servers
-        .iter()
-        .filter(|s| is_uuid(&s.id) && !s.id.eq_ignore_ascii_case(current) && s.playing >= 0 && s.playing < s.max_players)
-        .min_by_key(|s| s.playing)
-        .map(|s| s.id.clone())
-}
-
-pub(crate) async fn server_page(
-    api: &crate::roblox_api::Client,
-    account_id: i64,
-    cookie: &Secret,
-    place_id: i64,
-    order: ServerOrder,
-) -> Result<Vec<GameServer>> {
-    let list = |order| api.servers_public(account_id, Some(cookie), place_id, order, true, 100, None);
-    let page = match list(order).await {
-        Err(AppError::Invalid(_)) => list(ServerOrder::OccupancyDesc).await?,
-        r => r?,
-    };
-    Ok(page.servers)
-}
-
-struct Spread {
-    place_id: i64,
-    public: VecDeque<String>,
-}
-
-pub fn spread_list(mut servers: Vec<GameServer>, mode: SameServer) -> VecDeque<String> {
-    match mode {
-        SameServer::MostFull => servers.sort_by_key(|s| std::cmp::Reverse(s.playing)),
-        SameServer::MostEmpty => servers.sort_by_key(|s| s.playing),
-        _ => {}
-    }
-    spread_servers(&servers, matches!(mode, SameServer::RandomPublic | SameServer::OwnPrivate))
-}
-
-const RECENT_SERVER_MS: i64 = 3_600_000;
-
-pub fn fresh_first(servers: VecDeque<String>, recent: &HashSet<String>) -> VecDeque<String> {
-    let is_recent = |id: &String| recent.iter().any(|r| r.eq_ignore_ascii_case(id));
-    let (old, fresh): (Vec<String>, Vec<String>) = servers.into_iter().partition(is_recent);
-    fresh.into_iter().chain(old).collect()
-}
-
-pub fn spread_servers(servers: &[GameServer], shuffle: bool) -> VecDeque<String> {
-    let mut seen = HashSet::new();
-    let mut ids: Vec<String> = servers
-        .iter()
-        .filter(|s| is_uuid(&s.id) && s.playing >= 0 && i64::from(s.playing) + 2 <= i64::from(s.max_players))
-        .filter(|s| seen.insert(s.id.as_str()))
-        .map(|s| s.id.clone())
-        .collect();
-    if shuffle {
-        ids.sort_by_cached_key(|_| Uuid::new_v4().as_u128());
-    }
-    ids.into()
-}
-
-fn own_server(servers: &[PrivateServer], user_id: i64) -> Option<String> {
-    servers.iter().filter(|p| p.owner_id == Some(user_id)).find_map(|p| p.access_code.clone())
-}
-
-fn new_progress(batch_id: String, req: &BulkRequest, accounts: &[Account]) -> BulkProgress {
-    let queued =
-        |a: &Account| BulkItem { account_id: a.id, user_id: a.user_id, stage: BulkStage::Queued, instance_id: None };
-    BulkProgress {
-        batch_id,
-        target: req.target.clone(),
-        same_server: req.same_server,
-        delay_ms: req.delay_ms.clamp(MIN_DELAY, MAX_DELAY),
-        job_id: None,
-        items: accounts.iter().map(queued).collect(),
-        stopped: None,
-        done: false,
-        note: None,
-    }
-}
-
-pub(crate) fn name_of(a: &AccountSummary) -> String {
-    [&a.alias, &a.display_name, &a.username].into_iter().find(|n| !n.trim().is_empty()).cloned().unwrap_or_default()
-}
-
-pub(crate) fn shown_name(a: &AccountSummary, streamer: bool) -> String {
-    if !streamer {
-        return name_of(a);
-    }
-    match a.alias.trim() {
-        "" => tr!("Account {id}", id = a.id),
-        alias => alias.to_string(),
-    }
-}
-
-pub(crate) fn check_accounts(s: &App, ids: &[i64], streamer: bool) -> Result<Vec<AccountSummary>> {
-    if ids.is_empty() {
-        return Err(AppError::Invalid(tr!("Pick at least one account.")));
-    }
-    if ids.iter().enumerate().any(|(i, id)| ids[..i].contains(id)) {
-        return Err(AppError::Invalid(tr!("An account is in the list twice.")));
-    }
-    if s.vault.is_locked() {
-        return Err(AppError::Locked);
-    }
-    if s.update.installing() {
-        return Err(AppError::Invalid(crate::commands::installing()));
-    }
-    ids.iter()
-        .map(|&id| {
-            let a = s.db.effective(id)?;
-            let name = shown_name(&a, streamer);
-            if let Some(why) = cant_launch(&a) {
-                return Err(AppError::Invalid(tr!("{name} can't launch: {why}", name = name, why = why)));
-            }
-            if s.tracker.has_live_client(id) {
-                return Err(AppError::Invalid(tr!("{name} is already running. Untick it or close its client first.", name = name)));
-            }
-            Ok(a)
-        })
-        .collect()
-}
-
-pub(crate) fn cant_launch(a: &AccountSummary) -> Option<String> {
-    if a.standing == Standing::Banned {
-        return Some(tr!("Roblox banned it."));
-    }
-    match a.status {
-        AccountStatus::Valid => None,
-        AccountStatus::Invalid => Some(tr!("its cookie is no longer valid. Sign in to it again.")),
-        AccountStatus::Challenged => Some(format!("{}.", crate::instances::unlock_hint())),
-        AccountStatus::Unknown => Some(tr!("its sign-in hasn't been checked yet. Check it first.")),
-    }
-}
-
-fn stop_reason(e: &AppError) -> Option<String> {
-    match e {
-        AppError::Locked => Some(tr!("The vault locked. Unlock it.")),
-        AppError::Wait(why) => Some(why.clone()),
-        _ => None,
-    }
-}
-
-fn mirror_item(item: &mut BulkItem, inst: &Instance, a: &Account) -> Option<String> {
-    let name = &a.name;
-    let why = match inst.note.as_deref() {
-        Some(n) if n == auth_failed() || n == challenged() => {
-            item.stage = BulkStage::Failed { message: n.to_owned() };
-            return None;
-        }
-        Some(n) if n == wrong_account() => tr!(
-            "{name}'s client signed in as another account. Close that client and turn on Settings > Protect \
-             each client's sign-in.",
-            name = name
-        ),
-        _ => {
-            item.stage = stage_of(inst, a.allow_disconnect);
-            return None;
-        }
-    };
-    item.stage = BulkStage::Failed { message: inst.note.clone().unwrap_or_default() };
-    Some(why)
-}
-
-fn gone(item: &mut BulkItem) {
-    if !matches!(item.stage, BulkStage::Failed { .. }) {
-        item.stage = BulkStage::Failed { message: crate::instances::closed() };
-    }
-}
-
-fn presence_server(p: &UserPresence, place_id: i64) -> Option<(i64, String)> {
-    const IN_GAME: i64 = 2;
-    let same_game = p.place_id == Some(place_id) || p.root_place_id == Some(place_id);
-    if p.user_presence_type == IN_GAME && same_game { server_of(p.place_id, p.game_id.as_deref()) } else { None }
-}
-
-fn server_of(place_id: Option<i64>, job_id: Option<&str>) -> Option<(i64, String)> {
-    let job_id = job_id.filter(|j| is_uuid(j))?;
-    Some((place_id.filter(|&p| p > 0)?, job_id.to_owned()))
-}
-
-fn target_for(given: &LaunchTarget, server: Option<&(i64, String)>) -> LaunchTarget {
-    match server {
-        Some((place_id, job_id)) => LaunchTarget::Server { place_id: *place_id, job_id: job_id.clone() },
-        None => given.clone(),
-    }
-}
-
-fn halt(p: &mut BulkProgress, why: String) {
-    let mut cancelled = false;
-    for item in &mut p.items {
-        if matches!(item.stage, BulkStage::Queued | BulkStage::Ticket) {
-            item.stage = BulkStage::Cancelled;
-            cancelled = true;
-        }
-    }
-    p.stopped = Some(match why.strip_suffix('.') {
-        Some(s) if cancelled && why != self::cancelled() => tr!("{why}, then launch the accounts that were cancelled.", why = s),
-        _ => why,
-    });
-}
-
-fn settled(p: &BulkProgress) -> bool {
-    p.items
-        .iter()
-        .filter(|i| i.instance_id.is_some())
-        .all(|i| matches!(i.stage, BulkStage::InGame | BulkStage::Done | BulkStage::Failed { .. }))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const WRONG_ACCOUNT: &str = "Signed in as another account";
-    const CHALLENGED: &str = "Roblox wants a human check";
-
-    fn guid(n: u8) -> String {
-        format!("aaaaaaaa-0000-4000-8000-0000000000{n:02}")
-    }
-
-    fn server(id: &str, playing: i32, max_players: i32) -> GameServer {
-        GameServer { id: id.into(), playing, max_players, fps: None, ping: None, friend_count: None }
-    }
-
-    fn instance(state: InstanceState, note: Option<&str>) -> Instance {
-        Instance { state, note: note.map(Into::into), ..Instance::sample() }
-    }
-
-    fn accounts(ids: &[i64]) -> Vec<Account> {
-        ids.iter().map(|&id| Account { id, user_id: id * 1_000, name: format!("A{id}"), allow_disconnect: false }).collect()
-    }
-
-    fn item(stage: BulkStage, started: bool) -> BulkItem {
-        BulkItem { account_id: 1, user_id: 1, stage, instance_id: started.then(|| "i1".into()) }
-    }
-
-    fn failed(message: &str) -> BulkStage {
-        BulkStage::Failed { message: message.into() }
-    }
-
-    #[test]
-    fn choose_server_prefers_the_fullest_with_a_spare_seat() {
-        let (a, b, c, d) = (guid(1), guid(2), guid(3), guid(4));
-        let list = [server(&c, 20, 35), server(&b, 33, 35), server(&d, 32, 35), server(&a, 30, 35)];
-        assert_eq!(choose_server(&list, 3), Some(a.clone()));
-        let exact = [server(&b, 33, 35), server(&d, 32, 35), server(&c, 31, 34)];
-        assert_eq!(choose_server(&exact, 3), Some(d.clone()));
-        assert_eq!(choose_server(&[server(&b, 33, 35), server(&a, 35, 35)], 3), None);
-        assert_eq!(choose_server(&[], 1), None);
-        assert_eq!(choose_server(&[server(&a, 30, 35), server(&c, 20, 35), server(&a, 30, 35)], 3), Some(a.clone()));
-    }
-
-    #[test]
-    fn smallest_other_skips_the_current_and_full_ones() {
-        let (a, b, c, d) = (guid(1), guid(2), guid(3), guid(4));
-        let list = [server(&d, 12, 20), server(&a, 1, 20), server(&b, 20, 20), server("x", 0, 20), server(&c, 5, 20)];
-        assert_eq!(smallest_other(&list, &a), Some(c.clone()));
-        assert_eq!(smallest_other(&list, &a.to_uppercase()), Some(c), "job ids compare without case");
-        assert_eq!(smallest_other(&[server(&a, 1, 20), server(&b, 20, 20)], &a), None);
-        assert_eq!(smallest_other(&[], &a), None);
-    }
-
-    #[test]
-    fn spread_servers_hands_out_each_server_with_room_once() {
-        let (a, b, c, d) = (guid(1), guid(2), guid(3), guid(4));
-        let list = [
-            server(&a, 10, 20),
-            server(&b, 19, 20),
-            server(&c, 0, 8),
-            server(&a, 10, 20),
-            server("not-a-guid", 1, 20),
-            server(&guid(5), -1, 20),
-            server(&d, 18, 20),
-        ];
-        let kept = [a.clone(), c.clone(), d.clone()];
-        assert_eq!(spread_servers(&list, false), kept, "list order kept (Closest)");
-        let mut shuffled: Vec<String> = spread_servers(&list, true).into();
-        shuffled.sort();
-        assert_eq!(shuffled, kept, "shuffled, the same servers");
-        assert!(spread_servers(&[], true).is_empty());
-    }
-
-    #[test]
-    fn spread_list_orders_by_player_count() {
-        let (a, b, c, d) = (guid(1), guid(2), guid(3), guid(4));
-        let list = vec![server(&b, 10, 20), server(&a, 2, 20), server(&d, 19, 20), server(&c, 15, 20)];
-        assert_eq!(spread_list(list.clone(), SameServer::MostEmpty), [a.clone(), b.clone(), c.clone()]);
-        let recent: HashSet<String> = [a.to_uppercase()].into();
-        assert_eq!(fresh_first(spread_list(list.clone(), SameServer::MostEmpty), &recent), [b.clone(), c.clone(), a.clone()]);
-        assert_eq!(fresh_first(spread_list(list.clone(), SameServer::MostEmpty), &HashSet::new()), [a.clone(), b.clone(), c.clone()]);
-        assert_eq!(spread_list(list.clone(), SameServer::MostFull), [c.clone(), b.clone(), a.clone()]);
-        assert_eq!(spread_list(list, SameServer::Closest), [b, a, c], "Closest keeps the list's order");
-    }
-
-    #[test]
-    fn own_server_is_one_this_user_owns_and_can_join() {
-        let ps = |owner: Option<i64>, code: Option<&str>| PrivateServer {
-            vip_server_id: 1,
-            name: "S".into(),
-            owner_id: owner,
-            owner_name: None,
-            playing: 0,
-            max_players: 10,
-            job_id: None,
-            access_code: code.map(Into::into),
-        };
-        let list = [ps(Some(7), Some("friend")), ps(Some(5), None), ps(Some(5), Some("mine")), ps(Some(5), Some("second"))];
-        assert_eq!(own_server(&list, 5), Some("mine".into()));
-        assert_eq!(own_server(&list, 9), None);
-        assert_eq!(own_server(&[ps(None, Some("x"))], 5), None);
-    }
-
-    #[test]
-    fn choose_server_skips_ids_that_are_not_guids() {
-        let bad = ["not-a-guid", "", "aaaaaaaa-0000-4000-8000-00000000001", "aaaaaaaa_0000_4000_8000_000000000001"];
-        let mut list: Vec<GameServer> = bad.iter().map(|id| server(id, 30, 35)).collect();
-        assert_eq!(choose_server(&list, 2), None);
-        list.push(server(&guid(9), 5, 35));
-        assert_eq!(choose_server(&list, 2), Some(guid(9)));
-        assert_eq!(choose_server(&[server(&guid(1), -5, 10)], 2), None);
-    }
-
-    #[test]
-    fn jitter_stays_within_a_second_of_the_clamped_delay() {
-        for _ in 0..500 {
-            let ms = |d| jittered(d).as_millis();
-            assert!((5_000..=7_000).contains(&ms(6_000)));
-            assert!((1_000..=3_000).contains(&ms(0)));
-            assert!((1_000..=3_000).contains(&ms(2_000)));
-            assert!((59_000..=61_000).contains(&ms(u32::MAX)));
-        }
-        let spread: std::collections::HashSet<u128> = (0..50).map(|_| jittered(6_000).as_millis()).collect();
-        assert!(spread.len() > 1, "jitter is random");
-    }
-
-    #[test]
-    fn a_refusal_slows_every_launch_for_a_while() {
-        let b = Bulk::new();
-        let now = Instant::now();
-        assert_eq!(b.launch_gap(6_000, now), Duration::from_secs(5), "as ever, less the jitter");
-        assert_eq!(b.launch_gap(0, now), Duration::ZERO);
-        b.refused();
-        let now = Instant::now();
-        assert_eq!(b.launch_gap(6_000, now), Duration::from_secs(11));
-        b.refused();
-        assert_eq!(b.launch_gap(6_000, now), Duration::from_secs(23));
-        for _ in 0..30 {
-            b.refused();
-        }
-        assert_eq!(b.launch_gap(6_000, now), Duration::from_secs(59), "never past the longest delay");
-        assert_eq!(b.launch_gap(6_000, now + REFUSAL_LASTS + Duration::from_secs(1)), Duration::from_secs(5), "forgotten in time");
-        assert!(b.slowed(now));
-        assert!(!b.slowed(now + REFUSAL_LASTS + Duration::from_secs(1)));
-        b.got_through();
-        assert_eq!(b.launch_gap(6_000, Instant::now()), Duration::from_secs(5), "over once a client gets through");
-        assert!(!b.slowed(Instant::now()));
-    }
-
-    #[test]
-    fn refusals_slow_the_batch_and_two_in_a_row_stop_it() {
-        let mut pace = Pace::default();
-        assert_eq!(pace.delay(6_000), 6_000);
-        assert!(!pace.refused(), "tried once more");
-        assert_eq!(pace.delay(6_000), 12_000);
-        pace.got_through();
-        assert!(!pace.refused(), "another account, after one got through");
-        assert_eq!(pace.delay(6_000), 24_000, "still slower");
-        assert!(pace.refused(), "twice in a row");
-    }
-
-    #[test]
-    fn a_refused_client_fails_its_item_without_stopping_the_batch() {
-        let a = accounts(&[1]).remove(0);
-        let mut it = item(BulkStage::Joining, true);
-        assert_eq!(mirror_item(&mut it, &instance(InstanceState::Joining, Some("Roblox refused the sign-in (error 403)")), &a), None);
-        assert_eq!(it.stage, failed("Roblox refused the sign-in (error 403)"));
-    }
-
-    #[test]
-    fn stages_mirror_the_instance() {
-        use InstanceState::*;
-        assert_eq!(stage_of(&instance(Starting, None), false), BulkStage::Starting);
-        assert_eq!(stage_of(&instance(Joining, None), false), BulkStage::Joining);
-        assert_eq!(stage_of(&instance(InGame, None), false), BulkStage::InGame);
-        assert_eq!(stage_of(&instance(Disconnected, None), false), failed("Disconnected"));
-        assert_eq!(stage_of(&instance(Exited, None), false), failed("Closed"));
-        assert_eq!(stage_of(&instance(Exited, Some("Closed unexpectedly")), false), failed("Closed unexpectedly"));
-        assert_eq!(stage_of(&instance(Disconnected, Some("Roblox wants a human check")), false), failed("Roblox wants a human check"));
-    }
-
-    #[test]
-    fn a_disconnect_is_done_when_the_account_allows_it() {
-        use InstanceState::*;
-        assert_eq!(stage_of(&instance(Disconnected, None), true), BulkStage::Done);
-        assert_eq!(stage_of(&instance(Disconnected, Some("Not responding")), true), BulkStage::Done);
-        assert_eq!(stage_of(&instance(InGame, None), true), BulkStage::InGame);
-        assert_eq!(stage_of(&instance(Exited, Some("Closed unexpectedly")), true), failed("Closed unexpectedly"));
-        let mut a = accounts(&[1]).remove(0);
-        a.allow_disconnect = true;
-        let mut it = item(BulkStage::InGame, true);
-        assert_eq!(mirror_item(&mut it, &instance(Disconnected, None), &a), None);
-        assert_eq!(it.stage, BulkStage::Done);
-        let req = BulkRequest { account_ids: vec![1], target: LaunchTarget::FollowUser { user_id: 1 }, delay_ms: 0, same_server: SameServer::Off, fps_cap: None };
-        let mut p = new_progress("b".into(), &req, &[a]);
-        p.items[0] = it;
-        assert!(settled(&p));
-    }
-
-    #[test]
-    fn launches_are_spaced_out_by_the_cooldown() {
-        let b = Bulk::new();
-        let (t0, gap) = (Instant::now(), Duration::from_secs(5));
-        assert_eq!(b.reserve(t0, gap).0, Duration::ZERO, "the first goes at once");
-        assert_eq!(b.reserve(t0 + Duration::from_secs(1), gap).0, Duration::from_secs(4));
-        let (wait, slot) = b.reserve(t0 + Duration::from_secs(1), gap);
-        assert_eq!(wait, Duration::from_secs(9));
-        b.release(slot);
-        assert_eq!(b.reserve(t0 + Duration::from_secs(1), gap).0, Duration::from_secs(9));
-        let (_, slot) = b.reserve(t0 + Duration::from_secs(1), gap);
-        b.reserve(t0 + Duration::from_secs(1), gap);
-        b.release(slot);
-        assert_eq!(b.reserve(t0 + Duration::from_secs(1), gap).0, Duration::from_secs(24));
-        assert_eq!(b.reserve(t0 + Duration::from_secs(60), gap).0, Duration::ZERO);
-        assert_eq!(Bulk::new().cooldown(gap).0, Duration::ZERO);
-    }
-
-    #[test]
-    fn a_rejoin_holds_off_single_launches_and_waits_for_a_batch() {
-        let b = Bulk::new();
-        assert!(b.check_single_launch().is_ok() && !b.any_busy());
-        let launch = b.begin_launch();
-        assert!(b.any_busy() && b.check_single_launch().is_ok());
-        assert!(matches!(b.begin_single_launch(), Err(AppError::Invalid(m)) if m == launching()));
-        drop(launch);
-        let single = b.begin_single_launch().unwrap();
-        assert!(b.begin_single_launch().is_err());
-        drop(single);
-        let rejoin = b.begin_rejoin().unwrap();
-        assert!(matches!(b.check_single_launch(), Err(AppError::Invalid(m)) if m == rejoining()));
-        assert!(b.any_busy());
-        drop(rejoin);
-        assert!(b.check_single_launch().is_ok() && !b.any_busy());
-
-        let req = BulkRequest { account_ids: vec![1], target: LaunchTarget::Place { place_id: 1, launch_data: None }, delay_ms: 0, same_server: SameServer::PickFirst, fps_cap: None };
-        let progress = new_progress("b".into(), &req, &accounts(&[1]));
-        *b.batch() = Some(Batch { progress, cancel: Arc::new(AtomicBool::new(false)) });
-        assert!(b.begin_rejoin().is_none() && b.any_busy());
-    }
-
-    #[test]
-    fn measuring_refuses_user_launches_and_waits_for_launches_to_finish() {
-        let b = Bulk::new();
-        let launch = b.begin_launch();
-        assert!(b.begin_measuring().is_err(), "a launch is still going");
-        drop(launch);
-        let run = b.begin_measuring().unwrap();
-        assert!(b.measuring() && b.any_busy() && !b.any_launching());
-        assert!(matches!(b.begin_measuring(), Err(AppError::Invalid(m)) if m == measuring()));
-        assert!(matches!(b.check_single_launch(), Err(AppError::Invalid(m)) if m == measuring()));
-        assert!(matches!(b.check_user_launch(), Err(AppError::Invalid(m)) if m == measuring()));
-        assert!(b.begin_rejoin().is_some(), "automatic rejoins still go ahead");
-        drop(run);
-        assert!(!b.measuring() && b.check_single_launch().is_ok());
-    }
-
-    #[test]
-    fn only_a_locked_vault_a_refusal_for_now_or_a_wrong_account_stops_the_batch() {
-        assert!(stop_reason(&AppError::Locked).unwrap().contains("Unlock"));
-        let hold = "Roblox has an update. Close your clients first, then launch.";
-        assert_eq!(stop_reason(&AppError::Wait(hold.into())).as_deref(), Some(hold));
-        assert_eq!(stop_reason(&AppError::Busy("Alt 1 is already running.".into())), None);
-        for e in [AppError::Challenge, AppError::CookieInvalid, AppError::Network("x".into()), AppError::Roblox("HTTP 500".into())] {
-            assert_eq!(stop_reason(&e), None, "{e}");
-        }
-
-        let alt = Account { id: 1, user_id: 1, name: "Alt 1".into(), allow_disconnect: true };
-        let mut it = item(BulkStage::Starting, true);
-        assert_eq!(mirror_item(&mut it, &instance(InstanceState::InGame, None), &alt), None);
-        assert_eq!(it.stage, BulkStage::InGame);
-        let why = mirror_item(&mut it, &instance(InstanceState::Joining, Some(WRONG_ACCOUNT)), &alt).unwrap();
-        assert!(why.starts_with("Alt 1's client signed in as another account"), "{why}");
-        assert_eq!(it.stage, failed(WRONG_ACCOUNT));
-        assert_eq!(mirror_item(&mut it, &instance(InstanceState::Joining, Some(CHALLENGED)), &alt), None);
-        assert_eq!(it.stage, failed(CHALLENGED));
-        let replaced = "Replaced by another Roblox client";
-        assert_eq!(mirror_item(&mut it, &instance(InstanceState::Joining, Some(replaced)), &alt), None);
-        assert_eq!(it.stage, BulkStage::Joining);
-
-        let mut it = item(BulkStage::Joining, true);
-        gone(&mut it);
-        assert_eq!(it.stage, failed("Closed"));
-        let mut it = item(failed("Kicked"), true);
-        gone(&mut it);
-        assert_eq!(it.stage, failed("Kicked"));
-    }
-
-    #[test]
-    fn presence_counts_only_in_game_in_the_same_game() {
-        let row = |kind: i64, place: i64, root: i64| UserPresence {
-            user_id: 1,
-            user_presence_type: kind,
-            last_location: None,
-            place_id: Some(place),
-            root_place_id: Some(root),
-            game_id: Some(guid(1)),
-            universe_id: None,
-        };
-        assert_eq!(presence_server(&row(2, 1818, 1818), 1818), Some((1818, guid(1))));
-        assert_eq!(presence_server(&row(2, 77, 1818), 1818), Some((77, guid(1))));
-        assert_eq!(presence_server(&row(2, 5, 5), 1818), None, "another game");
-        assert_eq!(presence_server(&row(1, 1818, 1818), 1818), None, "online, not in game");
-        assert_eq!(presence_server(&row(3, 1818, 1818), 1818), None, "in Studio");
-    }
-
-    #[test]
-    fn halting_cancels_only_what_has_not_launched() {
-        let req = BulkRequest {
-            account_ids: vec![1, 2, 3, 4, 5],
-            target: LaunchTarget::Place { place_id: 1818, launch_data: None },
-            delay_ms: 6_000,
-            same_server: SameServer::Off,
-           
-            fps_cap: None,
-        };
-        let mut p = new_progress("b".into(), &req, &accounts(&req.account_ids));
-        assert_eq!(p.items[4].user_id, 5_000);
-        p.items[0] = item(BulkStage::InGame, true);
-        p.items[1] = item(failed("HTTP 500"), false);
-        p.items[2] = item(BulkStage::Ticket, false);
-        let fresh = p.clone();
-        halt(&mut p, cancelled());
-        let stages: Vec<_> = p.items.iter().map(|i| i.stage.clone()).collect();
-        let cancelled = BulkStage::Cancelled;
-        assert_eq!(stages, [BulkStage::InGame, failed("HTTP 500"), cancelled.clone(), cancelled.clone(), cancelled]);
-        assert_eq!((p.stopped.as_deref(), p.done), (Some("Cancelled"), false));
-
-        let mut stopped = fresh.clone();
-        halt(&mut stopped, "The vault locked. Unlock it.".into());
-        assert_eq!(stopped.stopped.as_deref(), Some("The vault locked. Unlock it, then launch the accounts that were cancelled."));
-        let mut settled = fresh;
-        settled.items.iter_mut().for_each(|i| i.stage = BulkStage::InGame);
-        halt(&mut settled, "The vault locked. Unlock it.".into());
-        assert_eq!(settled.stopped.as_deref(), Some("The vault locked. Unlock it."));
-    }
-
-    #[test]
-    fn settled_once_every_started_client_is_in_game_or_ended() {
-        let req = BulkRequest {
-            account_ids: vec![1, 2],
-            target: LaunchTarget::FollowUser { user_id: 1 },
-            delay_ms: 500,
-            same_server: SameServer::PickFirst,
-            fps_cap: None,
-        };
-        let accounts = accounts(&req.account_ids);
-        let mut p = new_progress("b".into(), &req, &accounts);
-        assert_eq!(p.delay_ms, 2_000);
-        assert_eq!(new_progress("b".into(), &BulkRequest { delay_ms: 90_000, ..req.clone() }, &accounts).delay_ms, 60_000);
-        assert!(p.items.iter().all(|i| i.stage == BulkStage::Queued && i.instance_id.is_none()));
-        assert!(settled(&p), "nothing started");
-        p.items = vec![item(BulkStage::InGame, true), item(BulkStage::Joining, true)];
-        assert!(!settled(&p));
-        p.items[1] = item(failed("Closed"), true);
-        assert!(settled(&p));
-        p.items[1] = item(failed("HTTP 500"), false);
-        assert!(settled(&p));
-    }
-
-    #[test]
-    fn the_rest_go_to_the_known_server_else_the_given_target() {
-        let job = guid(7);
-        assert_eq!(server_of(Some(1818), Some(&job)), Some((1818, job.clone())));
-        assert_eq!(server_of(None, Some(&job)), None);
-        assert_eq!(server_of(Some(0), Some(&job)), None);
-        assert_eq!(server_of(Some(1818), None), None);
-        assert_eq!(server_of(Some(1818), Some("1818' place 1")), None);
-
-        let given = LaunchTarget::Place { place_id: 1818, launch_data: Some("x".into()) };
-        assert_eq!(target_for(&given, None), given);
-        let server = target_for(&given, Some(&(4483381587, job.clone())));
-        assert_eq!(server, LaunchTarget::Server { place_id: 4483381587, job_id: job });
-    }
-
-    #[test]
-    fn accounts_are_named_and_checked_like_the_ui() {
-        let mut a = AccountSummary {
-            id: 1,
-            user_id: 2,
-            username: "nova_alt01".into(),
-            display_name: "Nova Alt".into(),
-            alias: "Alt 01".into(),
-            notes: String::new(),
-            favourite: false,
-            sort_order: 0,
-            group_ids: vec![],
-            status: AccountStatus::Valid,
-            status_checked_at: None,
-            created_at: 0,
-            allow_disconnect: false,
-            launch_args: None,
-            discord_muted: false,
-            full_quality: false,
-            main: false,
-            custom_flags: Default::default(),
-            client_limits: None,
-            profile: None,
-            fps_cap: None,
-            refreshed_at: None,
-            standing: Default::default(),
-            standing_until: None,
-            rejoin_same_server: false,
-        };
-        assert_eq!(name_of(&a), "Alt 01");
-        a.alias.clear();
-        assert_eq!(name_of(&a), "Nova Alt");
-        a.display_name = " ".into();
-        assert_eq!(name_of(&a), "nova_alt01");
-        assert_eq!(cant_launch(&a), None);
-        a.standing = Standing::Warned;
-        assert_eq!(cant_launch(&a), None);
-        a.standing = Standing::Banned;
-        assert_eq!(cant_launch(&a).as_deref(), Some("Roblox banned it."));
-        a.standing = Standing::Good;
-        for s in [AccountStatus::Invalid, AccountStatus::Challenged, AccountStatus::Unknown] {
-            a.status = s;
-            assert!(cant_launch(&a).is_some(), "{s:?}");
-        }
-    }
 }

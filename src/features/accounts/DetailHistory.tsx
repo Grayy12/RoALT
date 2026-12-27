@@ -33,8 +33,18 @@ export function DetailHistory({ account: a }: { account: AccountSummary }) {
 function Robux({ account: a }: { account: AccountSummary }) {
   const [kind, setKind] = useState<RobuxKind>("purchase");
   const valid = a.status === "valid";
-  const totals = useQuery({ queryKey: qk.robuxTotals(a.id), queryFn: () => api.robuxTotals(a.id), enabled: valid, staleTime: 5 * 60_000 });
-  const rows = useQuery({ queryKey: qk.robux(a.id, kind), queryFn: () => api.robuxTransactions(a.id, kind), enabled: valid, staleTime: 5 * 60_000 });
+  const totals = useQuery({
+    queryKey: qk.robuxTotals(a.id),
+    queryFn: () => api.robuxTotals(a.id),
+    enabled: valid,
+    staleTime: 5 * 60_000,
+  });
+  const rows = useQuery({
+    queryKey: qk.robux(a.id, kind),
+    queryFn: () => api.robuxTransactions(a.id, kind),
+    enabled: valid,
+    staleTime: 5 * 60_000,
+  });
   const m = totals.data;
   const streamer = useSettings().data?.streamerMode ?? false;
   return (
@@ -42,7 +52,13 @@ function Robux({ account: a }: { account: AccountSummary }) {
       <div className="flex items-center justify-between gap-2">
         <h4 className="label text-fg-2">{t("history.robux")}</h4>
         {valid && (
-          <Button size="sm" variant="ghost" icon="refresh" busy={totals.isFetching || rows.isFetching} onClick={() => void Promise.all([totals.refetch(), rows.refetch()])}>
+          <Button
+            size="sm"
+            variant="ghost"
+            icon="refresh"
+            busy={totals.isFetching || rows.isFetching}
+            onClick={() => void Promise.all([totals.refetch(), rows.refetch()])}
+          >
             {t("ui.refresh")}
           </Button>
         )}
@@ -54,8 +70,14 @@ function Robux({ account: a }: { account: AccountSummary }) {
           {totals.error ? (
             <Problem error={totals.error} onRetry={() => void totals.refetch()} />
           ) : (
-            // Roblox sends what went out as a negative number.
-            <StatGrid stats={[num("history.in", m?.incoming ?? null), num("history.out", m?.outgoing == null ? null : Math.abs(m.outgoing)), num("history.pending", m?.pending ?? null)]} tips={!streamer} />
+            <StatGrid
+              stats={[
+                num("history.in", m?.incoming ?? null),
+                num("history.out", m?.outgoing == null ? null : Math.abs(m.outgoing)),
+                num("history.pending", m?.pending ?? null),
+              ]}
+              tips={!streamer}
+            />
           )}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <Select
@@ -77,12 +99,13 @@ function Robux({ account: a }: { account: AccountSummary }) {
           ) : (
             <ul className="flex flex-col">
               {rows.data.map((r, i) => (
-                // Roblox gives these lines no id.
                 <li key={i} className="flex items-baseline gap-2 py-2 border-b border-line last:border-b-0 min-w-0">
                   <span className="flex-1 min-w-0 flex flex-col">
                     <span className="truncate">{r.what || r.who || t(KINDS[kind])}</span>
                     <span className="text-[12px] text-fg-3 truncate">
-                      {[r.what && r.who, r.created && ago(Date.parse(r.created)), r.pending && t("history.pending")].filter(Boolean).join(" · ")}
+                      {[r.what && r.who, r.created && ago(Date.parse(r.created)), r.pending && t("history.pending")]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </span>
                   </span>
                   <span className="mono flex-none" style={r.amount > 0 ? { color: "var(--ok)" } : undefined}>

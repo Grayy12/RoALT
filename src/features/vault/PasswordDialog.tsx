@@ -47,7 +47,13 @@ export function useNewPassword(minLength = MIN_PASSWORD) {
       setLeft(true);
       return ["confirm", t("vault.mismatch")];
     },
-    fields: ({ edit, errorAt, label = t("vault.newPassword"), withKey, autoFocus }: {
+    fields: ({
+      edit,
+      errorAt,
+      label = t("vault.newPassword"),
+      withKey,
+      autoFocus,
+    }: {
       edit: (at: "next" | "confirm", set: (v: string) => void) => (v: string) => void;
       errorAt: (at: "next" | "confirm") => string | undefined;
       label?: string;
@@ -83,8 +89,19 @@ export function useNewPassword(minLength = MIN_PASSWORD) {
 }
 
 export function PasswordForm({
-  text, submitLabel, onSubmit, onDone, onCancel, onBusy, wrongText, minLength,
-  current = false, next = false, currentLabel = t("settings.masterPassword"), nextLabel = t("vault.newPassword"), cancelLabel = t("common.cancel"),
+  text,
+  submitLabel,
+  onSubmit,
+  onDone,
+  onCancel,
+  onBusy,
+  wrongText,
+  minLength,
+  current = false,
+  next = false,
+  currentLabel = t("settings.masterPassword"),
+  nextLabel = t("vault.newPassword"),
+  cancelLabel = t("common.cancel"),
 }: FormProps) {
   const form = useRef<HTMLFormElement>(null);
   const [cur, setCur] = useState("");
@@ -111,7 +128,11 @@ export function PasswordForm({
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (busy) return;
-    if (current && !cur) return fail("current", t("vault.enterField", { label: getLang() === "en" ? currentLabel.toLowerCase() : currentLabel }));
+    if (current && !cur)
+      return fail(
+        "current",
+        t("vault.enterField", { label: getLang() === "en" ? currentLabel.toLowerCase() : currentLabel }),
+      );
     const bad = next && pw.check();
     if (bad) return fail(...bad);
     setBusy(true);
@@ -124,14 +145,22 @@ export function PasswordForm({
     } catch (err) {
       const e2 = asError(err);
       if (e2.kind === "wrongPassword") setCur("");
-      if (e2.kind !== "cancelled") fail(e2.kind === "wrongPassword" && current ? "current" : "form", e2.kind === "wrongPassword" ? (wrongText ?? t("ui.error.wrongPassword")) : friendly(e2));
+      if (e2.kind !== "cancelled")
+        fail(
+          e2.kind === "wrongPassword" && current ? "current" : "form",
+          e2.kind === "wrongPassword" ? (wrongText ?? t("ui.error.wrongPassword")) : friendly(e2),
+        );
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <form ref={form} onSubmit={submit} className={`flex flex-col gap-4 px-[22px] pb-5 ${shakes ? (shakes % 2 ? "shake" : "shake2") : ""}`}>
+    <form
+      ref={form}
+      onSubmit={submit}
+      className={`flex flex-col gap-4 px-[22px] pb-5 ${shakes ? (shakes % 2 ? "shake" : "shake2") : ""}`}
+    >
       <div className="text-fg-2">{text}</div>
       {current && (
         <PasswordField
@@ -147,10 +176,15 @@ export function PasswordForm({
         />
       )}
       {next && pw.fields({ edit, errorAt, label: nextLabel, withKey: !current, autoFocus: !current })}
-      {problem?.at === "form" && <p role="alert" className="alert">{problem.text}</p>}
+      {problem?.at === "form" && (
+        <p role="alert" className="alert">
+          {problem.text}
+        </p>
+      )}
       <div className="flex justify-end gap-2 pt-1">
-        <Button onClick={onCancel} disabled={busy}>{cancelLabel}</Button>
-        {/* Not disabled while busy: that would drop the keyboard focus. */}
+        <Button onClick={onCancel} disabled={busy}>
+          {cancelLabel}
+        </Button>
         <Button type="submit" variant="primary" busy={busy} data-autofocus={(!current && !next) || undefined}>
           <Swap k={busy ? "busy" : "idle"}>{busy ? t("vault.working") : submitLabel}</Swap>
         </Button>
@@ -159,7 +193,12 @@ export function PasswordForm({
   );
 }
 
-export function PasswordDialog({ open, onClose, title, ...form }: Omit<FormProps, "onDone" | "onCancel" | "onBusy"> & { open: boolean; onClose: () => void; title: string }) {
+export function PasswordDialog({
+  open,
+  onClose,
+  title,
+  ...form
+}: Omit<FormProps, "onDone" | "onCancel" | "onBusy"> & { open: boolean; onClose: () => void; title: string }) {
   const [busy, setBusy] = useState(false);
   const opened = useOpenCount(open);
   const close = () => {
@@ -176,7 +215,19 @@ export function PasswordDialog({ open, onClose, title, ...form }: Omit<FormProps
   );
 }
 
-export function PasswordField({ label, value, onChange, onBlur, autoComplete, hint, error, withKey, autoFocus, peek, onPeek }: {
+export function PasswordField({
+  label,
+  value,
+  onChange,
+  onBlur,
+  autoComplete,
+  hint,
+  error,
+  withKey,
+  autoFocus,
+  peek,
+  onPeek,
+}: {
   label: string;
   value: string;
   onChange: (v: string) => void;
@@ -212,7 +263,15 @@ export function PasswordField({ label, value, onChange, onBlur, autoComplete, hi
         return (
           <div className="field vault-pw">
             {input}
-            <button type="button" className="wc" aria-label={peekLabel} data-tip={peekLabel} aria-pressed={peek} onPointerDown={(e) => e.preventDefault()} onClick={onPeek}>
+            <button
+              type="button"
+              className="wc"
+              aria-label={peekLabel}
+              data-tip={peekLabel}
+              aria-pressed={peek}
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={onPeek}
+            >
               <IconSwap name={peek ? "eyeOff" : "eye"} />
             </button>
           </div>

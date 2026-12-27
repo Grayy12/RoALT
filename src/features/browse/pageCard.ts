@@ -12,7 +12,15 @@ function cardOf(p: PlayerStats, v: PlayerValue | null, rolimons: boolean): PageC
     rows.push([t("value.rap"), fmtNum(worth.rap)], [t("value.items"), fmtNum(worth.count)]);
     if (rolimons && worth.value !== null) rows.push([t("value.value"), fmtNum(worth.value)]);
   }
-  const note = !v ? t("player.counting") : v.busy ? t("player.busy") : v.private || !worth ? t("player.private") : worth.partial ? t("value.partial") : null;
+  const note = !v
+    ? t("player.counting")
+    : v.busy
+      ? t("player.busy")
+      : v.private || !worth
+        ? t("player.private")
+        : worth.partial
+          ? t("value.partial")
+          : null;
   return {
     userId: p.userId,
     title: p.displayName,
@@ -33,10 +41,22 @@ export function usePageCard(accountId: number | null, userId: number | null, seq
     let live = true;
     const send = (c: PageCard) => live && void api.browseCard(c).catch(() => {});
     void (async () => {
-      const p = await queryClient.fetchQuery({ queryKey: qk.player(userId), queryFn: () => api.playerStats(accountId, userId), staleTime: 60_000 }).catch(() => null);
+      const p = await queryClient
+        .fetchQuery({
+          queryKey: qk.player(userId),
+          queryFn: () => api.playerStats(accountId, userId),
+          staleTime: 60_000,
+        })
+        .catch(() => null);
       if (!p || !live) return;
       send(cardOf(p, null, rolimons));
-      const v = await queryClient.fetchQuery({ queryKey: qk.playerValue(accountId, userId), queryFn: () => api.playerValue(accountId, userId), staleTime: Infinity }).catch(() => null);
+      const v = await queryClient
+        .fetchQuery({
+          queryKey: qk.playerValue(accountId, userId),
+          queryFn: () => api.playerValue(accountId, userId),
+          staleTime: Infinity,
+        })
+        .catch(() => null);
       if (v) send(cardOf(p, v, rolimons));
     })();
     return () => {

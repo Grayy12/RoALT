@@ -9,7 +9,6 @@ export const LEVELS = ["error", "warn", "info", "debug"] as const;
 export type Level = (typeof LEVELS)[number];
 export type Line = { id: number; level: Level; text: string };
 
-// tauri-plugin-log's numeric levels (Trace 1 … Error 5).
 const BY_NUMBER: Record<number, Level> = { 1: "debug", 2: "debug", 3: "info", 4: "warn", 5: "error" };
 
 function levelOf(text: string, prev: Level): Level {

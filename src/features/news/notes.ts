@@ -1,6 +1,10 @@
 export function releaseNotes(md: string): { title: string; lines: string[] }[] {
   const out: { title: string; lines: string[] }[] = [];
-  const plain = (s: string) => s.replace(/\*\*|__|`/g, "").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").trim();
+  const plain = (s: string) =>
+    s
+      .replace(/\*\*|__|`/g, "")
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+      .trim();
   for (const raw of md.split(/\r?\n/)) {
     const line = raw.trim();
     const head = /^#{1,4}\s+(.+)$/.exec(line);

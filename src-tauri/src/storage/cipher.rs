@@ -15,16 +15,13 @@ pub fn beside(db: &Path, suffix: &str) -> PathBuf {
     db.with_file_name(name)
 }
 
-/// `x'..'`: a raw key skips SQLCipher's own KDF.
 fn key_literal(key: &[u8]) -> Zeroizing<String> {
     Zeroizing::new(format!("\"x'{}'\"", hex::encode(key)))
 }
 
 pub fn unlock(conn: &Connection, key: &[u8]) -> Result<()> {
-    // A rusqlite error may quote the SQL, which holds the key.
     conn.execute_batch(&format!("PRAGMA key = {};", key_literal(key).as_str()))
         .map_err(|_| AppError::Storage("setting the database key failed".into()))?;
-    // No `cipher_memory_security`: its locked-memory allocator overflows the stack on Windows.
     conn.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(()))
         .map_err(|e| AppError::Storage(format!("the database key doesn't open it ({e})")))
 }
@@ -51,12 +48,10 @@ pub fn write_key(path: &Path, key: &[u8]) -> Result<()> {
 
 pub fn export(conn: &Connection, to: &Path, key: &[u8]) -> Result<()> {
     let to = to.to_str().ok_or_else(|| AppError::Invalid(tr!("That folder's name can't be used.")))?;
-    // A rusqlite error may quote the SQL, which holds the key.
     conn.execute(&format!("ATTACH DATABASE ?1 AS enc KEY {}", key_literal(key).as_str()), [to])
         .map_err(|_| AppError::Storage("attaching the encrypted copy failed".into()))?;
     let done = (|| {
         conn.query_row("SELECT sqlcipher_export('enc')", [], |_| Ok(()))?;
-        // sqlcipher_export doesn't copy user_version.
         let version: i64 = conn.query_row("PRAGMA main.user_version", [], |r| r.get(0))?;
         conn.execute_batch(&format!("PRAGMA enc.user_version = {version};"))
     })()

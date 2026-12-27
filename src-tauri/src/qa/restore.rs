@@ -25,7 +25,8 @@ fn preqa_version(name: &str) -> Option<(i64, &str)> {
 
 fn preqa_names(dir: &Path) -> Vec<String> {
     let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
-    let mut names: Vec<String> = entries.filter_map(|e| e.ok()?.file_name().into_string().ok()).filter(|n| preqa_version(n).is_some()).collect();
+    let mut names: Vec<String> =
+        entries.filter_map(|e| e.ok()?.file_name().into_string().ok()).filter(|n| preqa_version(n).is_some()).collect();
     names.sort_by_key(|n| preqa_version(n).map(|(_, stamp)| stamp.to_owned()));
     names
 }
@@ -78,7 +79,8 @@ pub fn prepare(db: &Db, data_dir: &Path, data: &Data) -> Result<()> {
 }
 
 fn source(marker: &Path, db: &Path) -> Result<Option<PathBuf>> {
-    let restore: Option<String> = serde_json::from_str(&std::fs::read_to_string(marker)?).map_err(|e| AppError::Internal(e.to_string()))?;
+    let restore: Option<String> =
+        serde_json::from_str(&std::fs::read_to_string(marker)?).map_err(|e| AppError::Internal(e.to_string()))?;
     let Some(name) = restore else { return Ok(None) };
     if preqa_version(&name).is_none() {
         return Err(AppError::Internal(format!("{name} is not a pre-QA snapshot")));
@@ -147,7 +149,11 @@ mod tests {
         let snap = || Some(("roalt-preqa-v20-20261215-101010.db".to_owned(), 20));
         assert_eq!(plan(20, snap(), None, false), Some(Data::Keep), "same schema: the data stays");
         assert_eq!(plan(22, snap(), None, false), Some(Data::Restore("roalt-preqa-v20-20261215-101010.db".into())));
-        assert_eq!(plan(22, snap(), None, true), Some(Data::Restore("roalt-preqa-v20-20261215-101010.db".into())), "a snapshot beats starting fresh");
+        assert_eq!(
+            plan(22, snap(), None, true),
+            Some(Data::Restore("roalt-preqa-v20-20261215-101010.db".into())),
+            "a snapshot beats starting fresh"
+        );
         assert_eq!(plan(22, None, None, false), None, "ask first");
         assert_eq!(plan(22, None, None, true), Some(Data::Fresh));
         assert_eq!(plan(22, None, Some(22), true), Some(Data::Keep), "the snapshot is gone but stable reads this data");
@@ -158,7 +164,14 @@ mod tests {
     fn finds_the_newest_pre_qa_snapshot() {
         let dir = TempDir::new("roalt-qa-test-").unwrap();
         assert_eq!(preqa(&dir.0), None);
-        for n in ["roalt-preqa-v20-20261215-101010.db", "roalt-preqa-v21-20261216-000000.db", "roalt-preqa-v99-20261216-000000.db.key", "roalt-v26-20271216-000000.db", "roalt-preqa-vx-20271216-000000.db", "roalt-preqa-v30-2027.db"] {
+        for n in [
+            "roalt-preqa-v20-20261215-101010.db",
+            "roalt-preqa-v21-20261216-000000.db",
+            "roalt-preqa-v99-20261216-000000.db.key",
+            "roalt-v26-20271216-000000.db",
+            "roalt-preqa-vx-20271216-000000.db",
+            "roalt-preqa-v30-2027.db",
+        ] {
             std::fs::write(dir.0.join(n), b"").unwrap();
         }
         assert_eq!(preqa(&dir.0), Some(("roalt-preqa-v21-20261216-000000.db".into(), 21)));

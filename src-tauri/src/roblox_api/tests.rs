@@ -2,11 +2,21 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::mpsc;
 
+use reqwest::StatusCode;
 use reqwest::header::HeaderName;
 
+use super::accounts::{enabled_methods, standing_of};
+use super::games::{popular_of, search_of};
+use super::images::sort_thumbnails;
+use super::transport::{classify, error_code, error_message, rotated_cookie};
+use super::types::{
+    AuthenticatedUser, FriendStatus, GameDetails, Holding, Presences, Profiles, ServerList, SocialCounts, UserDetails,
+    UserPresence,
+};
 use super::*;
+use crate::commands::lock;
 use crate::launcher::{Join, resolve};
-use crate::model::{GameServer, LaunchTarget, ServerOrder, ServerPage};
+use crate::model::{GameServer, LaunchTarget, ServerOrder, ServerPage, Standing};
 
 fn fixture(name: &str) -> String {
     let path = format!("{}/../docs/research/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
@@ -39,7 +49,8 @@ fn rate_limit_headers() {
     let servers = RateLimit::parse(&fixture_headers("servers-v1-429.headers.txt"));
     assert_eq!((servers.remaining, servers.reset_secs()), (Some(0), Some(50)));
 
-    let hourly = RateLimit::parse(&headers(&[("x-ratelimit-limit", "750, 750;w=3600"), ("x-ratelimit-remaining", "749")]));
+    let hourly =
+        RateLimit::parse(&headers(&[("x-ratelimit-limit", "750, 750;w=3600"), ("x-ratelimit-remaining", "749")]));
     assert_eq!(hourly.window, Some(3600));
     assert!((1..=3600).contains(&hourly.reset_secs().unwrap()));
 
@@ -60,7 +71,12 @@ fn set_cookie_rotation() {
         ("set-cookie", "rbx-ip2=1; domain=roblox.com; path=/"),
     ]);
     assert_eq!(rotated_cookie(&h).unwrap().expose(), "_|WARNING:-DO-NOT-SHARE-THIS.--x|_NEW");
-    assert_eq!(rotated_cookie(&headers(&[("set-cookie", ".ROBLOSECURITY=_|WARNING:-DO-NOT-SHARE-THIS.PLAIN")])).unwrap().expose(), "_|WARNING:-DO-NOT-SHARE-THIS.PLAIN");
+    assert_eq!(
+        rotated_cookie(&headers(&[("set-cookie", ".ROBLOSECURITY=_|WARNING:-DO-NOT-SHARE-THIS.PLAIN")]))
+            .unwrap()
+            .expose(),
+        "_|WARNING:-DO-NOT-SHARE-THIS.PLAIN"
+    );
 
     for gone in [
         ".ROBLOSECURITY=; path=/",
@@ -190,7 +206,10 @@ async fn authenticated_user_success() {
 async fn csrf_token_is_stored_and_retried_once() {
     let csrf_403 = reply(
         "403 Forbidden",
-        &["x-csrf-token: TOK1", "set-cookie: .ROBLOSECURITY=_|WARNING:-DO-NOT-SHARE-THIS.NEW; domain=.roblox.com; path=/"],
+        &[
+            "x-csrf-token: TOK1",
+            "set-cookie: .ROBLOSECURITY=_|WARNING:-DO-NOT-SHARE-THIS.NEW; domain=.roblox.com; path=/",
+        ],
         r#"{"code":0,"message":"Token Validation Failed"}"#,
     );
     let (base, reqs) = serve(vec![csrf_403, reply("200 OK", &[], "{}"), reply("200 OK", &[], "{}")]);
@@ -283,7 +302,12 @@ async fn unauthorized_is_cookie_invalid_or_bound_session() {
 async fn challenge_is_not_retried() {
     let challenge = reply(
         "403 Forbidden",
-        &["rblx-challenge-id: abc", "rblx-challenge-type: captcha", "rblx-challenge-metadata: e30=", "x-csrf-token: TOK"],
+        &[
+            "rblx-challenge-id: abc",
+            "rblx-challenge-type: captcha",
+            "rblx-challenge-metadata: e30=",
+            "x-csrf-token: TOK",
+        ],
         "{}",
     );
     let (base, _reqs) = serve(vec![challenge]);
@@ -416,7 +440,6 @@ fn two_step_and_cookie_only_fixtures() {
     assert_eq!(enabled_methods(json(config).unwrap()), ["Email", "Authenticator"]);
     assert!(enabled_methods(json(b"{}").unwrap()).is_empty());
 
-    // Without a cookie 2SV answers 400, the others 401.
     let tsv = "acctinfo-twostepverification-configuration-1-nocookie.json";
     assert!(is_http(classify(fixture_status(tsv), &HeaderMap::new(), &fixture_body(tsv)), "400"));
     for name in [
@@ -532,7 +555,8 @@ async fn premium_is_a_bare_boolean() {
 
 #[tokio::test]
 async fn public_calls_send_no_cookie() {
-    let count = reply("200 OK", &["set-cookie: .ROBLOSECURITY=_|WARNING:-DO-NOT-SHARE-THIS.NEW; path=/"], r#"{"count":7}"#);
+    let count =
+        reply("200 OK", &["set-cookie: .ROBLOSECURITY=_|WARNING:-DO-NOT-SHARE-THIS.NEW; path=/"], r#"{"count":7}"#);
     let (base, reqs) = serve(vec![count.clone(), count.clone(), count, ok(USER)]);
     let (c, rotations) = client(&base);
 
@@ -575,7 +599,11 @@ async fn robux_email_and_details_use_the_cookie() {
 
 #[tokio::test]
 async fn age_checked_reads_is_verified_with_the_cookie() {
-    let (base, reqs) = serve(vec![ok(r#"{"isVerified":true,"verifiedAge":18}"#), ok(r#"{"isVerified":false,"verifiedAge":0}"#), ok("{}")]);
+    let (base, reqs) = serve(vec![
+        ok(r#"{"isVerified":true,"verifiedAge":18}"#),
+        ok(r#"{"isVerified":false,"verifiedAge":0}"#),
+        ok("{}"),
+    ]);
     let (c, _) = client(&base);
     let cookie = Secret::new("OLD");
     assert!(c.age_checked(2, &cookie).await.unwrap());
@@ -727,7 +755,8 @@ async fn share_link_status_invalid_fails_and_expired_still_joins() {
     let (join, _) = resolve_with(vec![gone], share("Server")).await;
     assert!(invalid(join, "This share link is no longer valid."));
 
-    let expired = format!(r#"{{"privateServerInviteData":{{"status":"Expired","placeId":5,"linkCode":"{LINK_CODE}"}}}}"#);
+    let expired =
+        format!(r#"{{"privateServerInviteData":{{"status":"Expired","placeId":5,"linkCode":"{LINK_CODE}"}}}}"#);
     let (r, _) = resolve_warn(vec![ok(&expired)], share("Server")).await;
     let (join, warning) = r.unwrap();
     assert_eq!(join, Join::Private { place_id: 5, link_code: Some(LINK_CODE.into()), access_code: None });
@@ -743,18 +772,25 @@ async fn share_link_status_invalid_fails_and_expired_still_joins() {
 
 #[tokio::test]
 async fn experience_invite_joins_its_server_while_valid() {
-    let valid = format!(r#"{{"experienceInviteData":{{"status":"Valid","placeId":1818,"instanceId":"{JOB}","inviterId":9}}}}"#);
+    let valid =
+        format!(r#"{{"experienceInviteData":{{"status":"Valid","placeId":1818,"instanceId":"{JOB}","inviterId":9}}}}"#);
     let (join, _) = resolve_with(vec![ok(&valid)], share("ExperienceInvite")).await;
     assert_eq!(join.unwrap(), Join::Job { place_id: 1818, job_id: JOB.into() });
 
-    let left = format!(r#"{{"experienceInviteData":{{"status":"InviterNotInExperience","placeId":1818,"instanceId":"{JOB}"}}}}"#);
+    let left = format!(
+        r#"{{"experienceInviteData":{{"status":"InviterNotInExperience","placeId":1818,"instanceId":"{JOB}"}}}}"#
+    );
     let (join, _) = resolve_with(vec![ok(&left)], share("ExperienceInvite")).await;
     assert_eq!(join.unwrap(), Join::Game { place_id: 1818, launch_data: None });
 
-    let note = format!(r#"{{"notificationExperienceInviteData":{{"status":"Valid","placeId":1818,"instanceId":"{JOB}","launchData":"x"}}}}"#);
+    let note = format!(
+        r#"{{"notificationExperienceInviteData":{{"status":"Valid","placeId":1818,"instanceId":"{JOB}","launchData":"x"}}}}"#
+    );
     let (join, _) = resolve_with(vec![ok(&note)], share("NotificationExperienceInvite")).await;
     assert_eq!(join.unwrap(), Join::Job { place_id: 1818, job_id: JOB.into() });
-    let old = format!(r#"{{"notificationExperienceInviteData":{{"status":"Expired","placeId":1818,"instanceId":"{JOB}","launchData":"x"}}}}"#);
+    let old = format!(
+        r#"{{"notificationExperienceInviteData":{{"status":"Expired","placeId":1818,"instanceId":"{JOB}","launchData":"x"}}}}"#
+    );
     let (r, _) = resolve_warn(vec![ok(&old)], share("NotificationExperienceInvite")).await;
     assert_eq!(r.unwrap(), (Join::Game { place_id: 1818, launch_data: Some("x".into()) }, Some(EXPIRED_TEXT.into())));
 }
@@ -773,7 +809,8 @@ async fn experience_details_resolve_the_universe_to_its_root_place() {
     assert_eq!(first_line(&req), "GET /v1/games?universeIds=994732206 HTTP/1.1");
     assert!(!has(&req, "\r\ncookie:"));
 
-    let affiliate = ok(r#"{"experienceAffiliateData":{"status":"Valid","universeId":7,"joinData":{"launchData":"ref=abc"}}}"#);
+    let affiliate =
+        ok(r#"{"experienceAffiliateData":{"status":"Valid","universeId":7,"joinData":{"launchData":"ref=abc"}}}"#);
     let root = ok(r#"{"data":[{"id":7,"rootPlaceId":70,"name":"Seven"}]}"#);
     let (join, _) = resolve_with(vec![affiliate, root], share("ExperienceAffiliate")).await;
     assert_eq!(join.unwrap(), Join::Game { place_id: 70, launch_data: Some("ref=abc".into()) });
@@ -846,7 +883,10 @@ async fn join_refused_reads_status_12() {
     assert!(has(&req, "\r\nx-csrf-token: TOK\r\n") && has(&req, "\r\ncookie: .ROBLOSECURITY=OLD\r\n"));
     assert!(has(&req, "\r\norigin: https://www.roblox.com\r\n"));
     let body = body_of(&req);
-    assert_eq!((&body["placeId"], &body["isTeleport"]), (&serde_json::json!(3541987450_i64), &serde_json::json!(false)));
+    assert_eq!(
+        (&body["placeId"], &body["isTeleport"]),
+        (&serde_json::json!(3541987450_i64), &serde_json::json!(false))
+    );
     assert!(body["gameJoinAttemptId"].as_str().is_some_and(crate::launcher::target::is_uuid));
 }
 
@@ -856,22 +896,34 @@ async fn refused_sub_places_go_through_the_start_place_once_learnt() {
     let universe = |id| ok(&format!(r#"{{"universeId":{id}}}"#));
     let root = |u, p| ok(&format!(r#"{{"data":[{{"id":{u},"rootPlaceId":{p},"name":"G"}}]}}"#));
     let refused = ok(r#"{"status":12}"#);
-    let (base, reqs) = serve(vec![universe(901), root(901, 9010), refused, universe(902), root(902, 9020), ok(r#"{"status":2}"#), universe(903), root(903, 9030)]);
+    let (base, reqs) = serve(vec![
+        universe(901),
+        root(901, 9010),
+        refused,
+        universe(902),
+        root(902, 9020),
+        ok(r#"{"status":2}"#),
+        universe(903),
+        root(903, 9030),
+    ]);
     let (c, _) = client(&base);
     let cookie = Secret::new("OLD");
     let job = |place_id| Join::Job { place_id, job_id: JOB.into() };
 
-    let (join, note) = through_start_place(&c, 4, &cookie, job(9011), Some("Expired.".into())).await;
+    let (join, note) = through_start_place(None, &c, 4, &cookie, job(9011), Some("Expired.".into())).await;
     assert_eq!(join, Join::Game { place_id: 9010, launch_data: None });
     assert!(note.unwrap().starts_with("Expired. This game only lets players"));
     let game = Join::Game { place_id: 9011, launch_data: Some("d".into()) };
-    assert_eq!(through_start_place(&c, 4, &cookie, game, None).await.0, Join::Game { place_id: 9010, launch_data: Some("d".into()) });
-    assert_eq!(through_start_place(&c, 4, &cookie, job(9021), None).await, (job(9021), None));
-    assert_eq!(through_start_place(&c, 4, &cookie, job(9030), None).await, (job(9030), None));
+    assert_eq!(
+        through_start_place(None, &c, 4, &cookie, game, None).await.0,
+        Join::Game { place_id: 9010, launch_data: Some("d".into()) }
+    );
+    assert_eq!(through_start_place(None, &c, 4, &cookie, job(9021), None).await, (job(9021), None));
+    assert_eq!(through_start_place(None, &c, 4, &cookie, job(9030), None).await, (job(9030), None));
     assert_eq!(reqs.try_iter().count(), 8);
     let follow = Join::Follow { user_id: 1 };
-    assert_eq!(through_start_place(&c, 4, &cookie, follow.clone(), None).await, (follow, None));
-    assert_eq!(through_start_place(&c, 4, &cookie, job(9041), None).await, (job(9041), None));
+    assert_eq!(through_start_place(None, &c, 4, &cookie, follow.clone(), None).await, (follow, None));
+    assert_eq!(through_start_place(None, &c, 4, &cookie, job(9041), None).await, (job(9041), None));
 }
 
 #[tokio::test]
@@ -920,7 +972,8 @@ async fn friend_request_and_accept_send_csrf() {
 
 #[tokio::test]
 async fn friend_request_captcha_is_a_challenge() {
-    let captcha = reply("403 Forbidden", &["rblx-challenge-id: abc", "rblx-challenge-type: captcha", "x-csrf-token: TOK"], "{}");
+    let captcha =
+        reply("403 Forbidden", &["rblx-challenge-id: abc", "rblx-challenge-type: captcha", "x-csrf-token: TOK"], "{}");
     let (base, _reqs) = serve(vec![captcha]);
     let (c, _) = client(&base);
     assert!(matches!(c.request_friendship(4, &Secret::new("OLD"), 156).await, Err(AppError::Challenge)));
@@ -983,12 +1036,16 @@ async fn servers_public_sends_the_website_query_and_the_cookie() {
     let (c, _) = client(&base);
     let cookie = Secret::new("OLD");
     let cursor = "GioKKAgj+/x==";
-    let page = c.servers_public(3, Some(&cookie), 920587237, ServerOrder::OccupancyDesc, true, 25, Some(cursor)).await.unwrap();
+    let page = c
+        .servers_public(3, Some(&cookie), 920587237, ServerOrder::OccupancyDesc, true, 25, Some(cursor))
+        .await
+        .unwrap();
     assert_eq!(page.servers.len(), 25);
     assert_eq!(page.next_cursor.as_deref(), Some("GioKKAgjEiQ4YzBlNzgyYi05ZjlhLTQ0MjItOGZmMC03MTcwNjEzOTg1YWJwAQ=="));
 
     let req = reqs.recv().unwrap();
-    let want = format!("{SERVERS}?orderBy=OccupancyDesc&excludeFullGames=true&limit=25&cursor=GioKKAgj%2B%2Fx%3D%3D HTTP/1.1");
+    let want =
+        format!("{SERVERS}?orderBy=OccupancyDesc&excludeFullGames=true&limit=25&cursor=GioKKAgj%2B%2Fx%3D%3D HTTP/1.1");
     assert_eq!(first_line(&req), want);
     assert!(has(&req, "\r\ncookie: .ROBLOSECURITY=OLD\r\n"));
 }
@@ -1035,7 +1092,6 @@ async fn servers_public_guest_sorts_say_to_pick_an_account() {
     let r = c.servers_public(0, None, 920587237, ServerOrder::OccupancyDesc, true, 100, None).await;
     assert!(is_http(r.unwrap_err(), "400"));
 
-    // Code 7 means "guest" only on the server list.
     let (base, _reqs) = serve(vec![reply("400 Bad Request", &[], &guest)]);
     let (c, _) = client(&base);
     assert!(is_http(c.presence(1, &Secret::new("OLD"), &[1]).await.unwrap_err(), "400"));
@@ -1047,7 +1103,10 @@ fn server_list_parsing_is_lenient() {
     let rows = list.data.unwrap();
     assert_eq!(rows.len(), 100);
     let first = &rows[0];
-    assert_eq!((first.id.as_deref(), first.playing, first.max_players), (Some("037b10e2-cec9-45cd-a836-2929124af417"), Some(1), Some(35)));
+    assert_eq!(
+        (first.id.as_deref(), first.playing, first.max_players),
+        (Some("037b10e2-cec9-45cd-a836-2929124af417"), Some(1), Some(35))
+    );
     assert_eq!((first.fps, first.ping, first.friend_count), (Some(60.008926), None, Some(0)));
 }
 
@@ -1131,7 +1190,10 @@ async fn games_read_the_browser_fields_leniently() {
         copying: Some(false),
     };
     assert_eq!(games[0], blox);
-    assert_eq!((games[1].root_place_id, games[1].creator.as_str(), games[1].max_players), (920587237, "Uplift Games", 35));
+    assert_eq!(
+        (games[1].root_place_id, games[1].creator.as_str(), games[1].max_players),
+        (920587237, "Uplift Games", 35)
+    );
     let req = reqs.recv().unwrap();
     assert_eq!(first_line(&req), "GET /v1/games?universeIds=383310974,994732206 HTTP/1.1");
     assert!(!has(&req, "\r\ncookie:"));
@@ -1147,7 +1209,9 @@ async fn games_chunk_at_50_and_root_places_build_on_them() {
     let (c, _) = client(&base);
     let ids: Vec<i64> = (1..=51).collect();
     assert_eq!(c.universe_root_places(&ids).await.unwrap(), HashMap::from([(1, (10, "One".to_string()))]));
-    let want = |r: std::ops::RangeInclusive<i64>| format!("GET /v1/games?universeIds={} HTTP/1.1", csv(&r.collect::<Vec<_>>()));
+    let want = |r: std::ops::RangeInclusive<i64>| {
+        format!("GET /v1/games?universeIds={} HTTP/1.1", csv(&r.collect::<Vec<_>>()))
+    };
     assert_eq!(first_line(&reqs.recv().unwrap()), want(1..=50));
     assert_eq!(first_line(&reqs.recv().unwrap()), want(51..=51));
 }
@@ -1192,7 +1256,12 @@ async fn private_servers_send_the_cookie_and_keep_only_guid_secrets() {
     let cookie = Secret::new("OLD");
 
     let page = c.private_servers(4, &cookie, 920587237, Some("abc+/=")).await.unwrap();
-    let server = |vip_server_id, name: &str, owner: Option<(i64, &str)>, (playing, max_players), job: Option<&str>, code: Option<&str>| {
+    let server = |vip_server_id,
+                  name: &str,
+                  owner: Option<(i64, &str)>,
+                  (playing, max_players),
+                  job: Option<&str>,
+                  code: Option<&str>| {
         PrivateServer {
             vip_server_id,
             name: name.into(),
@@ -1211,12 +1280,18 @@ async fn private_servers_send_the_cookie_and_keep_only_guid_secrets() {
     ];
     assert_eq!(page, PrivateServerPage { servers: want, next_cursor: Some("NEXT+/=".into()), join_restricted: true });
     let req = reqs.recv().unwrap();
-    assert_eq!(first_line(&req), "GET /v1/games/920587237/private-servers?sortOrder=Desc&excludeFullGames=false&cursor=abc%2B%2F%3D HTTP/1.1");
+    assert_eq!(
+        first_line(&req),
+        "GET /v1/games/920587237/private-servers?sortOrder=Desc&excludeFullGames=false&cursor=abc%2B%2F%3D HTTP/1.1"
+    );
     assert!(has(&req, "\r\ncookie: .ROBLOSECURITY=OLD\r\n"));
 
     let page = c.private_servers(4, &cookie, 920587237, Some("")).await.unwrap();
     assert_eq!(page, PrivateServerPage { servers: vec![], next_cursor: None, join_restricted: false });
-    assert_eq!(first_line(&reqs.recv().unwrap()), "GET /v1/games/920587237/private-servers?sortOrder=Desc&excludeFullGames=false HTTP/1.1");
+    assert_eq!(
+        first_line(&reqs.recv().unwrap()),
+        "GET /v1/games/920587237/private-servers?sortOrder=Desc&excludeFullGames=false HTTP/1.1"
+    );
 }
 
 #[tokio::test]
@@ -1229,20 +1304,33 @@ async fn private_servers_without_a_valid_cookie_is_cookie_invalid() {
 
 #[test]
 fn images_only_from_roblox_cdn() {
-    assert!(super::is_rbxcdn("https://tr.rbxcdn.com/180DAY-abc/150/150/Image/Png/noFilter"));
-    for url in ["http://tr.rbxcdn.com/x", "https://rbxcdn.com.evil.example/x", "https://evil.example/tr.rbxcdn.com", "", "javascript:alert(1)"] {
-        assert!(!super::is_rbxcdn(url), "{url}");
+    assert!(super::images::is_rbxcdn("https://tr.rbxcdn.com/180DAY-abc/150/150/Image/Png/noFilter"));
+    for url in [
+        "http://tr.rbxcdn.com/x",
+        "https://rbxcdn.com.evil.example/x",
+        "https://evil.example/tr.rbxcdn.com",
+        "",
+        "javascript:alert(1)",
+    ] {
+        assert!(!super::images::is_rbxcdn(url), "{url}");
     }
 }
 
 #[test]
 fn client_version_answer() {
-    let upload = |body: &str| version_field(body.as_bytes(), "clientVersionUpload", crate::launcher::update::is_version);
-    for name in ["multiinstance-client-version-windowsplayer.json", "multiinstance-client-version-windowsplayer-channel-live.json"] {
+    let upload =
+        |body: &str| version_field(body.as_bytes(), "clientVersionUpload", crate::launcher::update::is_version);
+    for name in [
+        "multiinstance-client-version-windowsplayer.json",
+        "multiinstance-client-version-windowsplayer-channel-live.json",
+    ] {
         assert_eq!(upload(&fixture(name)).unwrap(), "version-9ac8595712b447a7", "{name}");
     }
     let mac = r#"{"version":"0.751.0.7511587","clientVersionUpload":"version-9ac8595712b447a7","bootstrapperVersion":"1, 6, 0, 7511587"}"#;
-    assert_eq!(client_version_of(mac.as_bytes()).unwrap(), if cfg!(target_os = "macos") { "0.751.0.7511587" } else { "version-9ac8595712b447a7" });
+    assert_eq!(
+        client_version_of(mac.as_bytes()).unwrap(),
+        if cfg!(target_os = "macos") { "0.751.0.7511587" } else { "version-9ac8595712b447a7" }
+    );
     for bad in [
         r#"{"clientVersionUpload":"version-9AC8595712B447A7"}"#,
         r#"{"clientVersionUpload":"version-9ac8595712b447a"}"#,
@@ -1282,7 +1370,10 @@ fn popular_keeps_game_lists_without_ads() {
     assert_eq!((sorts[0].id.as_str(), sorts[0].name.as_str()), ("top-trending", "Top Trending"));
     assert_eq!(sorts[0].games.len(), 1, "no ads, no rows without ids");
     let g = &sorts[0].games[0];
-    assert_eq!((g.universe_id, g.root_place_id, g.playing, g.up_votes, g.down_votes), (994732206, 2753915549, 338925, 10, 2));
+    assert_eq!(
+        (g.universe_id, g.root_place_id, g.playing, g.up_votes, g.down_votes),
+        (994732206, 2753915549, 338925, 10, 2)
+    );
     assert_eq!(g.icon_url, None);
 }
 
@@ -1300,17 +1391,33 @@ fn search_keeps_games_and_players_without_ads() {
     )
     .unwrap();
     let (games, players) = search_of(v);
-    assert_eq!(games.iter().map(|g| (g.universe_id, g.root_place_id)).collect::<Vec<_>>(), [(994732206, 2753915549), (10773515945, 107936647043809)]);
+    assert_eq!(
+        games.iter().map(|g| (g.universe_id, g.root_place_id)).collect::<Vec<_>>(),
+        [(994732206, 2753915549), (10773515945, 107936647043809)]
+    );
     let g = &games[0];
-    assert_eq!((g.name.as_str(), g.playing, g.up_votes, g.down_votes, g.icon_url.as_deref()), ("Blox Fruits", 397097, 12951180, 1075781, None));
-    assert_eq!(players, [crate::model::UserRef { user_id: 156, username: "builderman".into(), display_name: "Builderman".into() }]);
+    assert_eq!(
+        (g.name.as_str(), g.playing, g.up_votes, g.down_votes, g.icon_url.as_deref()),
+        ("Blox Fruits", 397097, 12951180, 1075781, None)
+    );
+    assert_eq!(
+        players,
+        [crate::model::UserRef { user_id: 156, username: "builderman".into(), display_name: "Builderman".into() }]
+    );
 
     let many = (1..=12).map(|i| serde_json::json!({"universeId": i, "rootPlaceId": i})).collect::<Vec<_>>();
     let users = (1..=5).map(|i| serde_json::json!({"contentId": i, "username": format!("u{i}")})).collect::<Vec<_>>();
-    let (games, players) = search_of(serde_json::json!({"searchResults":[{"contentGroupType":"Game","contents":many},{"contentGroupType":"User","contents":users}]}));
+    let (games, players) = search_of(
+        serde_json::json!({"searchResults":[{"contentGroupType":"Game","contents":many},{"contentGroupType":"User","contents":users}]}),
+    );
     assert_eq!((games.len(), players.len()), (8, 3));
 
-    for garbage in [serde_json::json!(null), serde_json::json!([1, 2]), serde_json::json!({"searchResults": "nope"}), serde_json::json!({"searchResults": [{"contentGroupType": "Game", "contents": [1, "x", null]}]})] {
+    for garbage in [
+        serde_json::json!(null),
+        serde_json::json!([1, 2]),
+        serde_json::json!({"searchResults": "nope"}),
+        serde_json::json!({"searchResults": [{"contentGroupType": "Game", "contents": [1, "x", null]}]}),
+    ] {
         let (games, players) = search_of(garbage);
         assert!(games.is_empty() && players.is_empty());
     }
@@ -1318,7 +1425,8 @@ fn search_keeps_games_and_players_without_ads() {
 
 #[tokio::test]
 async fn game_votes_match_by_universe() {
-    let votes = r#"{"data":[{"id":9,"upVotes":1,"downVotes":2},{"id":383310974,"upVotes":9623620,"downVotes":1516142}]}"#;
+    let votes =
+        r#"{"data":[{"id":9,"upVotes":1,"downVotes":2},{"id":383310974,"upVotes":9623620,"downVotes":1516142}]}"#;
     let (base, reqs) = serve(vec![ok(votes), ok(r#"{"data":[]}"#)]);
     let (c, _) = client(&base);
     assert_eq!(c.game_votes(383310974).await.unwrap(), Some((9623620, 1516142)));
@@ -1339,18 +1447,37 @@ async fn game_passes_page_by_token_with_icons() {
     let (base, reqs) = serve(vec![ok(first), ok(second), ok(icons)]);
     let (c, _) = client(&base);
     let list = c.game_passes(383310974).await.unwrap();
-    let pass = |id, name: &str, price, icon: Option<&str>| crate::model::GamePass { id, name: name.into(), price, icon_url: icon.map(Into::into) };
+    let pass = |id, name: &str, price, icon: Option<&str>| crate::model::GamePass {
+        id,
+        name: name.into(),
+        price,
+        icon_url: icon.map(Into::into),
+    };
     assert_eq!(
         list.items,
-        [pass(1, "VIP", Some(480), Some("https://tr.rbxcdn.com/1")), pass(2, "Old", None, None), pass(4, "Priced off sale", None, None), pass(3, "Griffin", Some(99), Some("https://tr.rbxcdn.com/3"))]
+        [
+            pass(1, "VIP", Some(480), Some("https://tr.rbxcdn.com/1")),
+            pass(2, "Old", None, None),
+            pass(4, "Priced off sale", None, None),
+            pass(3, "Griffin", Some(99), Some("https://tr.rbxcdn.com/3"))
+        ]
     );
     assert!(!list.more && list.complete);
     let req = reqs.recv().unwrap();
-    assert_eq!(first_line(&req), "GET /game-passes/v1/universes/383310974/game-passes?passView=Full&pageSize=100 HTTP/1.1");
+    assert_eq!(
+        first_line(&req),
+        "GET /game-passes/v1/universes/383310974/game-passes?passView=Full&pageSize=100 HTTP/1.1"
+    );
     assert!(has(&req, "\r\norigin: https://www.roblox.com") && !has(&req, "\r\ncookie:"));
     let req = reqs.recv().unwrap();
-    assert_eq!(first_line(&req), "GET /game-passes/v1/universes/383310974/game-passes?passView=Full&pageSize=100&pageToken=id_2z%2F%2B%3D HTTP/1.1");
-    assert_eq!(first_line(&reqs.recv().unwrap()), "GET /v1/game-passes?gamePassIds=1,2,3,4&size=150x150&format=Png HTTP/1.1");
+    assert_eq!(
+        first_line(&req),
+        "GET /game-passes/v1/universes/383310974/game-passes?passView=Full&pageSize=100&pageToken=id_2z%2F%2B%3D HTTP/1.1"
+    );
+    assert_eq!(
+        first_line(&reqs.recv().unwrap()),
+        "GET /v1/game-passes?gamePassIds=1,2,3,4&size=150x150&format=Png HTTP/1.1"
+    );
 }
 
 #[tokio::test]
@@ -1376,13 +1503,20 @@ async fn badges_stop_at_the_cap_and_keep_win_rate_as_fraction() {
     let bare = &list.items[1];
     assert_eq!((bare.name.as_str(), bare.awarded, bare.win_rate), ("bare", 0, 0.0));
     assert_eq!(first_line(&reqs.recv().unwrap()), "GET /v1/universes/1/badges?limit=100&sortOrder=Asc HTTP/1.1");
-    assert_eq!(first_line(&reqs.recv().unwrap()), "GET /v1/universes/1/badges?limit=100&sortOrder=Asc&cursor=c1 HTTP/1.1");
+    assert_eq!(
+        first_line(&reqs.recv().unwrap()),
+        "GET /v1/universes/1/badges?limit=100&sortOrder=Asc&cursor=c1 HTTP/1.1"
+    );
 }
 
 #[tokio::test]
 async fn a_later_page_failing_keeps_what_was_read() {
     let first = r#"{"nextPageCursor":"next","data":[{"assetId":1029025,"name":"Fedora","recentAveragePrice":431023}]}"#;
-    let (base, _reqs) = serve(vec![ok(first), reply("500 Internal Server Error", &[], "{}"), reply("500 Internal Server Error", &[], "{}")]);
+    let (base, _reqs) = serve(vec![
+        ok(first),
+        reply("500 Internal Server Error", &[], "{}"),
+        reply("500 Internal Server Error", &[], "{}"),
+    ]);
     let (c, _) = client(&base);
     let cookie = Secret::new("C");
     let list = c.collectibles(3, &cookie, 156).await.unwrap();
@@ -1412,13 +1546,21 @@ async fn collectibles_send_the_cookie_and_add_up_copies() {
     let req = reqs.recv().unwrap();
     assert_eq!(first_line(&req), "GET /v1/users/156/assets/collectibles?limit=100&sortOrder=Asc HTTP/1.1");
     assert!(has(&req, "\r\ncookie: .ROBLOSECURITY=C"));
-    assert_eq!(first_line(&reqs.recv().unwrap()), "GET /v1/users/156/assets/collectibles?limit=100&sortOrder=Asc&cursor=21748508_1_79 HTTP/1.1");
+    assert_eq!(
+        first_line(&reqs.recv().unwrap()),
+        "GET /v1/users/156/assets/collectibles?limit=100&sortOrder=Asc&cursor=21748508_1_79 HTTP/1.1"
+    );
 }
 
 #[tokio::test]
 async fn a_hidden_inventory_is_told_apart() {
-    let hidden = r#"{"errors":[{"code":11,"message":"You don't have permissions to view the specified user's inventory."}]}"#;
-    let (base, _reqs) = serve(vec![reply("403 Forbidden", &[], hidden), reply("500 Internal Server Error", &[], "{}"), reply("500 Internal Server Error", &[], "{}")]);
+    let hidden =
+        r#"{"errors":[{"code":11,"message":"You don't have permissions to view the specified user's inventory."}]}"#;
+    let (base, _reqs) = serve(vec![
+        reply("403 Forbidden", &[], hidden),
+        reply("500 Internal Server Error", &[], "{}"),
+        reply("500 Internal Server Error", &[], "{}"),
+    ]);
     let (c, _) = client(&base);
     let e = c.collectibles(3, &Secret::new("C"), 2).await.unwrap_err();
     assert!(super::is_private_inventory(&e), "{e:?}");
@@ -1434,9 +1576,14 @@ async fn age_rating_posts_the_universe_and_keeps_what_it_contains() {
     let (base, reqs) = serve(vec![ok(body), ok("{}")]);
     let (c, _) = client(&base);
     let r = c.age_rating(994732206).await.unwrap().unwrap();
-    assert_eq!((r.label.as_str(), r.minimum_age, r.descriptors), ("Mild", Some(9), vec!["Violence (Repeated/Mild)".to_string()]));
+    assert_eq!(
+        (r.label.as_str(), r.minimum_age, r.descriptors),
+        ("Mild", Some(9), vec!["Violence (Repeated/Mild)".to_string()])
+    );
     let req = reqs.recv().unwrap();
-    assert!(first_line(&req).starts_with("POST /experience-guidelines-api/experience-guidelines/get-age-recommendation"));
+    assert!(
+        first_line(&req).starts_with("POST /experience-guidelines-api/experience-guidelines/get-age-recommendation")
+    );
     assert!(has(&req, "\r\norigin: https://www.roblox.com") && req.contains(r#"{"universeId":"994732206"}"#));
     assert_eq!(c.age_rating(1).await.unwrap(), None, "no rating: none");
 }
@@ -1450,13 +1597,23 @@ async fn a_players_groups_badges_and_games_read_leniently() {
     let (base, reqs) = serve(vec![ok(groups), ok(badges), ok(games)]);
     let (c, _) = client(&base);
     let g = c.user_groups(156).await.unwrap();
-    assert_eq!(g.iter().map(|g| (g.name.as_str(), g.role.as_str(), g.members)).collect::<Vec<_>>(), [("Big", "Owner", 1000), ("Small", "Member", 10)]);
+    assert_eq!(
+        g.iter().map(|g| (g.name.as_str(), g.role.as_str(), g.members)).collect::<Vec<_>>(),
+        [("Big", "Owner", 1000), ("Small", "Member", 10)]
+    );
     assert_eq!(first_line(&reqs.recv().unwrap()), "GET /v2/users/156/groups/roles HTTP/1.1");
     let b = c.roblox_badges(156).await.unwrap();
-    assert_eq!(b.iter().map(|b| (b.id, b.image_url.is_some())).collect::<Vec<_>>(), [(1, true), (2, false)], "icons only from Roblox's CDN");
+    assert_eq!(
+        b.iter().map(|b| (b.id, b.image_url.is_some())).collect::<Vec<_>>(),
+        [(1, true), (2, false)],
+        "icons only from Roblox's CDN"
+    );
     let list = c.user_games(156).await.unwrap();
     assert!(list.complete && !list.more);
-    assert_eq!(list.items, [crate::model::PlayerGame { universe_id: 5, place_id: 50, name: "Obby".into(), visits: 24854 }]);
+    assert_eq!(
+        list.items,
+        [crate::model::PlayerGame { universe_id: 5, place_id: 50, name: "Obby".into(), visits: 24854 }]
+    );
 }
 #[tokio::test]
 async fn reads_the_role_held_in_one_group() {
@@ -1470,7 +1627,10 @@ async fn reads_the_role_held_in_one_group() {
 #[tokio::test]
 async fn an_icon_still_being_made_leaves_the_answer_incomplete() {
     let pending = r#"{"data":[{"targetId":1,"state":"Completed","imageUrl":"https://tr.rbxcdn.com/1"},{"targetId":2,"state":"Pending","imageUrl":""}]}"#;
-    let (base, _reqs) = serve(vec![ok(pending), ok(r#"{"data":[{"targetId":1,"state":"Completed","imageUrl":"https://tr.rbxcdn.com/1"}]}"#)]);
+    let (base, _reqs) = serve(vec![
+        ok(pending),
+        ok(r#"{"data":[{"targetId":1,"state":"Completed","imageUrl":"https://tr.rbxcdn.com/1"}]}"#),
+    ]);
     let (c, _) = client(&base);
     let (icons, complete) = c.game_icons(&[1, 2]).await;
     assert_eq!((icons.len(), complete), (1, false), "asked again next time, not kept");
@@ -1491,20 +1651,39 @@ async fn robux_history_is_read_leniently() {
     let cookie = Secret::new("OLD");
 
     let spent = c.transactions(4, &cookie, 77, RobuxKind::Purchase).await.unwrap();
-    let hat = RobuxTransaction { created: Some("2026-11-09T08:00:00.000Z".into()), amount: -50, what: "Hat".into(), who: "seller".into(), pending: false };
+    let hat = RobuxTransaction {
+        created: Some("2026-11-09T08:00:00.000Z".into()),
+        amount: -50,
+        what: "Hat".into(),
+        who: "seller".into(),
+        pending: false,
+    };
     assert_eq!((spent.len(), &spent[0]), (3, &hat));
     assert_eq!((spent[1].amount, spent[1].what.as_str(), spent[1].who.as_str()), (12, "Some Game", ""));
     assert_eq!((spent[2].amount, spent[2].what.as_str(), spent[2].created.as_deref()), (0, "", None));
-    assert_eq!(c.transaction_totals(4, &cookie, 77).await.unwrap(), RobuxTotals { incoming: Some(12), outgoing: Some(-50), pending: Some(3) });
+    assert_eq!(
+        c.transaction_totals(4, &cookie, 77).await.unwrap(),
+        RobuxTotals { incoming: Some(12), outgoing: Some(-50), pending: Some(3) }
+    );
 
     let sent: Vec<String> = reqs.try_iter().collect();
-    assert_eq!(first_line(&sent[0]), "GET /transaction-records/v1/users/77/transactions?limit=25&itemPricingType=All&transactionType=Purchase HTTP/1.1");
-    assert_eq!(first_line(&sent[1]), "GET /transaction-records/v1/users/77/transaction-totals?timeFrame=Month&transactionType=summary HTTP/1.1");
+    assert_eq!(
+        first_line(&sent[0]),
+        "GET /transaction-records/v1/users/77/transactions?limit=25&itemPricingType=All&transactionType=Purchase HTTP/1.1"
+    );
+    assert_eq!(
+        first_line(&sent[1]),
+        "GET /transaction-records/v1/users/77/transaction-totals?timeFrame=Month&transactionType=summary HTTP/1.1"
+    );
 }
 
 #[tokio::test]
 async fn refresh_session_returns_new_cookie_not_to_the_sink() {
-    let new = reply("200 OK", &["set-cookie: .ROBLOSECURITY=_|WARNING:-DO-NOT-SHARE-THIS.NEW; domain=.roblox.com; path=/"], "");
+    let new = reply(
+        "200 OK",
+        &["set-cookie: .ROBLOSECURITY=_|WARNING:-DO-NOT-SHARE-THIS.NEW; domain=.roblox.com; path=/"],
+        "",
+    );
     let (base, reqs) = serve(vec![csrf_403(), new]);
     let (c, rotations) = client(&base);
     let fresh = c.refresh_session(&Secret::new("OLD")).await.unwrap();
@@ -1529,7 +1708,11 @@ async fn refresh_without_set_cookie_is_an_error() {
 
 #[tokio::test]
 async fn sign_out_others_returns_the_reissued_cookie() {
-    let new = reply("200 OK", &["set-cookie: .ROBLOSECURITY=_|WARNING:-DO-NOT-SHARE-THIS.NEW; domain=.roblox.com; path=/"], "");
+    let new = reply(
+        "200 OK",
+        &["set-cookie: .ROBLOSECURITY=_|WARNING:-DO-NOT-SHARE-THIS.NEW; domain=.roblox.com; path=/"],
+        "",
+    );
     let (base, reqs) = serve(vec![csrf_403(), new]);
     let (c, rotations) = client(&base);
     let fresh = c.sign_out_others(&Secret::new("OLD")).await.unwrap();
@@ -1565,7 +1748,10 @@ fn standing_of_reads_the_punishment() {
         (Standing::Banned, Some(1_796_428_800_000))
     );
     assert_eq!(st(r#"{"punishmentTypeDescription":"Delete"}"#), (Standing::Banned, None));
-    assert_eq!(st(r#"{"punishmentTypeDescription":"Ban 1 Day","endDate":"2020-01-01T00:00:00Z"}"#), (Standing::Warned, None));
+    assert_eq!(
+        st(r#"{"punishmentTypeDescription":"Ban 1 Day","endDate":"2020-01-01T00:00:00Z"}"#),
+        (Standing::Warned, None)
+    );
     assert_eq!(st(r#"{"punishmentTypeDescription":"Something new"}"#), (Standing::Banned, None));
     assert_eq!(st(r#"{"punishmentType":3}"#), (Standing::Banned, None));
 }
@@ -1578,19 +1764,4 @@ async fn not_approved_sends_the_cookie() {
     let req = reqs.recv().unwrap();
     assert_eq!(first_line(&req), "GET /v1/not-approved HTTP/1.1");
     assert!(has(&req, "\r\ncookie: .ROBLOSECURITY=OLD\r\n"));
-}
-
-#[test]
-fn a_banner_is_the_universes_first_finished_rbxcdn_image() {
-    let json = r#"{"data":[
-        {"universeId":9,"error":null,"thumbnails":[{"targetId":1,"state":"Completed","imageUrl":"https://tr.rbxcdn.com/other/768/432/Image/Png/noFilter"}]},
-        {"universeId":383310974,"error":null,"thumbnails":[
-            {"targetId":2,"state":"Pending","imageUrl":""},
-            {"targetId":3,"state":"Completed","imageUrl":"https://tr.rbxcdn.com/180DAY-ec5a/768/432/Image/Png/noFilter","version":"TN3"}]}]}"#;
-    let rows: Data<types::BannerRow> = serde_json::from_str(json).unwrap();
-    assert_eq!(banner_of(rows, 383_310_974).as_deref(), Some("https://tr.rbxcdn.com/180DAY-ec5a/768/432/Image/Png/noFilter"));
-    let elsewhere: Data<types::BannerRow> = serde_json::from_str(r#"{"data":[{"universeId":5,"thumbnails":[{"state":"Completed","imageUrl":"https://evil.example/x.png"}]}]}"#).unwrap();
-    assert_eq!(banner_of(elsewhere, 5), None, "only Roblox's CDN");
-    let none: Data<types::BannerRow> = serde_json::from_str(r#"{"data":[{"universeId":5,"thumbnails":[]}]}"#).unwrap();
-    assert_eq!(banner_of(none, 5), None);
 }

@@ -42,3 +42,34 @@ jobs:
           export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
           cd src-tauri
           dbus-run-session -- cargo test --locked a_sandbox_with_its_own_network -- --ignored --nocapture
+      - name: Keep a sandbox's network permission in its own network
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          profile=/etc/apparmor.d/unshare-userns-restrict
+          if [ -f "$profile" ]; then sudo apparmor_parser -R "$profile" || true; fi
+          export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/roalt-test-bus"
+          dbus-daemon --session --fork --address="$DBUS_SESSION_BUS_ADDRESS"
+          cd src-tauri
+          cargo test --locked a_sandbox_inside_its_own_network -- --ignored --nocapture
+      - name: Open Sober in every kind of network at once
+        if: ${{ !cancelled() }}
+        run: |
+          sudo apt-get install -y xvfb imagemagick xdotool
+          export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/roalt-test-bus"
+          export SOBER_PICTURES="$PWD/sober-ways"
+          mkdir -p "$SOBER_PICTURES"
+          cd src-tauri
+          tests=$(cargo test --locked --no-run --message-format=json | jq -r 'select(.profile.test and .executable).executable')
+          for network in none around inside; do
+            SOBER_NETWORK=$network xvfb-run -a -s "-screen 0 1280x800x24" "$tests" sober_itself_opens --ignored --nocapture &
+            sleep 4
+          done
+          wait
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: sober-ways-${{ matrix.os }}
+          path: sober-ways
+          retention-days: 7

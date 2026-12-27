@@ -1,6 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import "./dashboard.css";
+import "./clients.css";
+import "./tuner.css";
+import "./homeLists.css";
+import "./homeTabs.css";
+import "./forcedColors.css";
 import { api, type Instance, type Limits } from "../../api";
 import { useInstances, usePlatformCaps, useSettings } from "../../data";
 import { t } from "../../i18n";
@@ -13,13 +18,21 @@ import { mb } from "../monitor/format";
 
 export const CAPS = [0, 50, 25, 10, 5];
 export const TRIMS = [-1, 0, 5, 15, 30, 60];
-// JS numbers hold 53 bits exactly.
 const CORES = Math.min(53, navigator.hardwareConcurrency || 1);
-// Not bit operators: those cut numbers to 32 bits.
 const hasCore = (mask: number, c: number) => Math.floor(mask / 2 ** c) % 2 === 1;
 const allCores = 2 ** CORES - 1;
 
-export function LimitsDialog({ instanceId, name, alsoIds = [], onClose }: { instanceId: string | null; name: string; alsoIds?: string[]; onClose: () => void }) {
+export function LimitsDialog({
+  instanceId,
+  name,
+  alsoIds = [],
+  onClose,
+}: {
+  instanceId: string | null;
+  name: string;
+  alsoIds?: string[];
+  onClose: () => void;
+}) {
   const inst = useInstances().data?.find((i) => i.id === instanceId && isRunning(i));
   return (
     <Dialog open={!!instanceId && !!inst} onClose={onClose} title={t("launch.running.limitsFor", { name })} width={560}>
@@ -32,7 +45,8 @@ function LimitsBody({ inst, alsoIds }: { inst: Instance; alsoIds: string[] }) {
   const caps = usePlatformCaps();
   const all = useInstances().data ?? [];
   const runningCount = all.filter(isRunning).length;
-  const set = (patch: Partial<Limits>) => api.instanceSetLimits(inst.id, { ...inst.limits, ...patch }).catch(toastError);
+  const set = (patch: Partial<Limits>) =>
+    api.instanceSetLimits(inst.id, { ...inst.limits, ...patch }).catch(toastError);
   const [applyingAll, setApplyingAll] = useState(false);
   const applyAll = () => {
     setApplyingAll(true);
@@ -56,7 +70,9 @@ function LimitsBody({ inst, alsoIds }: { inst: Instance; alsoIds: string[] }) {
     api.instanceMicro(inst.id, on, [winW, winH]).then(([w, h]) => {
       if (on && (w > winW || h > winH)) toast(t("dashboard.microKept", { w, h }));
     }, toastError);
-  const classes = useQuery({ queryKey: ["topology"], queryFn: api.cpuTopology, enabled: caps.coreAffinity, staleTime: Infinity }).data ?? [];
+  const classes =
+    useQuery({ queryKey: ["topology"], queryFn: api.cpuTopology, enabled: caps.coreAffinity, staleTime: Infinity })
+      .data ?? [];
   const eClass = Math.min(...classes);
   const mask = inst.limits.affinity ?? allCores;
   const toggleCore = (c: number) => {
@@ -68,12 +84,19 @@ function LimitsBody({ inst, alsoIds }: { inst: Instance; alsoIds: string[] }) {
     setTrimming(true);
     api
       .instanceTrim(inst.id)
-      .then(([before, after]) => toast(t("dashboard.trimmedFrom", { before: mb(before), after: mb(after) })), toastError)
+      .then(
+        ([before, after]) => toast(t("dashboard.trimmedFrom", { before: mb(before), after: mb(after) })),
+        toastError,
+      )
       .finally(() => setTrimming(false));
   };
   return (
     <div className="flex flex-col gap-4 px-[22px] pb-5">
-      {inst.throttled && inst.appliedLimits.cpuCap !== null && <p role="status" className="alert">{t("launch.running.throttled")}</p>}
+      {inst.throttled && inst.appliedLimits.cpuCap !== null && (
+        <p role="status" className="alert">
+          {t("launch.running.throttled")}
+        </p>
+      )}
       {caps.cpuHardCap && (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span>{t("launch.limits.cpu")}</span>
@@ -98,7 +121,10 @@ function LimitsBody({ inst, alsoIds }: { inst: Instance; alsoIds: string[] }) {
               mono
               label={t("launch.limits.trimEvery")}
               value={inst.limits.trimEveryMin ?? -1}
-              options={TRIMS.map((m) => ({ value: m, label: m < 0 ? t("common.default") : m ? t("settings.minutesShort", { n: m }) : t("common.off") }))}
+              options={TRIMS.map((m) => ({
+                value: m,
+                label: m < 0 ? t("common.default") : m ? t("settings.minutesShort", { n: m }) : t("common.off"),
+              }))}
               onChange={(m) => set({ trimEveryMin: m < 0 ? null : m })}
             />
             <button className="btn btn-sm" disabled={trimming} onClick={trimNow}>
@@ -110,10 +136,30 @@ function LimitsBody({ inst, alsoIds }: { inst: Instance; alsoIds: string[] }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span>{t("launch.limits.windowSize")}</span>
         <span className="flex flex-wrap items-center gap-2">
-          <NumberField unit={t("performance.tinyWidth")} short="×" min={16} max={7680} value={winW} onCommit={setWinW} />
-          <NumberField unit={t("performance.tinyHeight")} short="px" min={16} max={4320} value={winH} onCommit={setWinH} />
-          <button className="btn btn-sm" onClick={() => void resize(true)}>{t("performance.apply")}</button>
-          {inst.micro && <button className="btn btn-sm" onClick={() => void resize(false)}>{t("dashboard.normalSize")}</button>}
+          <NumberField
+            unit={t("performance.tinyWidth")}
+            short="×"
+            min={16}
+            max={7680}
+            value={winW}
+            onCommit={setWinW}
+          />
+          <NumberField
+            unit={t("performance.tinyHeight")}
+            short="px"
+            min={16}
+            max={4320}
+            value={winH}
+            onCommit={setWinH}
+          />
+          <button className="btn btn-sm" onClick={() => void resize(true)}>
+            {t("performance.apply")}
+          </button>
+          {inst.micro && (
+            <button className="btn btn-sm" onClick={() => void resize(false)}>
+              {t("dashboard.normalSize")}
+            </button>
+          )}
         </span>
       </div>
       {caps.coreAffinity && (
@@ -121,7 +167,9 @@ function LimitsBody({ inst, alsoIds }: { inst: Instance; alsoIds: string[] }) {
           <legend className="flex w-full items-center justify-between gap-2">
             {t("launch.limits.cores")}
             {inst.limits.affinity !== null && (
-              <button type="button" className="btn btn-sm" onClick={() => set({ affinity: null })}>{t("launch.limits.allCores")}</button>
+              <button type="button" className="btn btn-sm" onClick={() => set({ affinity: null })}>
+                {t("launch.limits.allCores")}
+              </button>
             )}
           </legend>
           {classes.length > 0 && <p className="text-xs text-fg-3">{t("launch.limits.hybridHint")}</p>}
@@ -133,7 +181,9 @@ function LimitsBody({ inst, alsoIds }: { inst: Instance; alsoIds: string[] }) {
                 {c < classes.length && (
                   <>
                     <span aria-hidden="true">{classes[c] === eClass ? "E" : "P"}</span>
-                    <span className="sr-only">{t(classes[c] === eClass ? "launch.limits.eCore" : "launch.limits.pCore")}</span>
+                    <span className="sr-only">
+                      {t(classes[c] === eClass ? "launch.limits.eCore" : "launch.limits.pCore")}
+                    </span>
                   </>
                 )}
               </label>
@@ -145,10 +195,18 @@ function LimitsBody({ inst, alsoIds }: { inst: Instance; alsoIds: string[] }) {
         <span className="flex flex-col">
           <span>{t("launch.limits.antiAfk")}</span>
           <span className="text-xs text-fg-3">
-            {!afk?.enabled ? t("launch.limits.afkOff") : inst.afkAt !== null ? t("launch.limits.lastKey", { ago: uptime(inst.afkAt, Date.now()) }) : t("launch.limits.noKey")}
+            {!afk?.enabled
+              ? t("launch.limits.afkOff")
+              : inst.afkAt !== null
+                ? t("launch.limits.lastKey", { ago: uptime(inst.afkAt, Date.now()) })
+                : t("launch.limits.noKey")}
           </span>
         </span>
-        <Switch label={t("launch.limits.antiAfkClient")} checked={inst.antiAfk} onChange={(on) => api.instanceSetAntiAfk(inst.id, on).catch(toastError)} />
+        <Switch
+          label={t("launch.limits.antiAfkClient")}
+          checked={inst.antiAfk}
+          onChange={(on) => api.instanceSetAntiAfk(inst.id, on).catch(toastError)}
+        />
       </div>
       <p className="text-xs text-fg-3">{t("launch.limits.kept")}</p>
       {runningCount > 1 && (

@@ -58,7 +58,6 @@ pub fn os_keyring_available() -> bool {
 pub fn protect_with(data: &[u8], entropy: &[u8]) -> Result<Vec<u8>> {
     let (input, entropy) = (blob(data)?, blob(entropy)?);
     let mut out = CRYPT_INTEGER_BLOB::default();
-    // SAFETY: the input blobs point at live slices DPAPI only reads; DPAPI fills `out`.
     unsafe {
         CryptProtectData(&input, PCWSTR::null(), Some(&entropy), None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut out)
     }
@@ -73,7 +72,6 @@ pub fn protect_with(data: &[u8], entropy: &[u8]) -> Result<Vec<u8>> {
 pub fn unprotect_with(blob_in: &[u8], entropy: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
     let (input, entropy) = (blob(blob_in)?, blob(entropy)?);
     let mut out = CRYPT_INTEGER_BLOB::default();
-    // SAFETY: as in `protect`.
     unsafe { CryptUnprotectData(&input, None, Some(&entropy), None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut out) }
         .map_err(|e| {
             log::error!("DPAPI unprotect failed: {e}");
@@ -93,7 +91,6 @@ fn take(out: CRYPT_INTEGER_BLOB) -> Zeroizing<Vec<u8>> {
     if out.pbData.is_null() {
         return Zeroizing::new(Vec::new());
     }
-    // SAFETY: on success DPAPI returns `cbData` bytes at `pbData`, allocated with LocalAlloc.
     unsafe {
         let bytes = std::slice::from_raw_parts_mut(out.pbData, out.cbData as usize);
         let copy = Zeroizing::new(bytes.to_vec());
@@ -103,9 +100,6 @@ fn take(out: CRYPT_INTEGER_BLOB) -> Zeroizing<Vec<u8>> {
     }
 }
 
-/// macOS unsigned-safe Login Keychain KEK + HKDF-SHA256 + AES-256-GCM wrapping.
-/// Uses the standard Login Keychain (no `kSecUseDataProtectionKeychain`, which fails with
-/// `errSecMissingEntitlement` on unsigned/ad-hoc builds) and stores a single 32-byte KEK.
 #[cfg(target_os = "macos")]
 mod mac {
     use std::sync::Mutex;
@@ -167,15 +161,16 @@ mod mac {
                 Err(e) if e.code() == ERR_SEC_ITEM_NOT_FOUND => {
                     let mut arr = Zeroizing::new([0u8; 32]);
                     getrandom::fill(arr.as_mut_slice()).map_err(|_| AppError::Crypto)?;
-                    security_framework::passwords::set_generic_password(SERVICE, ACCOUNT, arr.as_slice()).map_err(|err| {
-                        log::error!("macOS Keychain store failed: {err}");
-                        AppError::Crypto
-                    })?;
+                    security_framework::passwords::set_generic_password(SERVICE, ACCOUNT, arr.as_slice()).map_err(
+                        |err| {
+                            log::error!("macOS Keychain store failed: {err}");
+                            AppError::Crypto
+                        },
+                    )?;
                     *guard = Some(arr.clone());
                     Ok(arr)
                 }
                 Err(e) => {
-                    // Never overwrite an existing Keychain key on access-denied or locked-keychain errors.
                     log::error!("macOS Keychain read failed (code {}): {e}", e.code());
                     super::note_key_refused();
                     Err(AppError::Crypto)
@@ -197,9 +192,8 @@ mod mac {
         let cipher = Aes256Gcm::new_from_slice(key.as_slice()).map_err(|_| AppError::Crypto)?;
         let mut nonce = [0u8; 12];
         getrandom::fill(&mut nonce).map_err(|_| AppError::Crypto)?;
-        let ct = cipher
-            .encrypt(&Nonce::from(nonce), Payload { msg: data, aad: entropy })
-            .map_err(|_| AppError::Crypto)?;
+        let ct =
+            cipher.encrypt(&Nonce::from(nonce), Payload { msg: data, aad: entropy }).map_err(|_| AppError::Crypto)?;
         let mut out = Vec::with_capacity(MAGIC.len() + nonce.len() + ct.len());
         out.extend_from_slice(MAGIC);
         out.extend_from_slice(&nonce);
@@ -216,9 +210,8 @@ mod mac {
         let cipher = Aes256Gcm::new_from_slice(key.as_slice()).map_err(|_| AppError::Crypto)?;
         let nonce: [u8; 12] = blob_in[MAGIC.len()..MAGIC.len() + 12].try_into().map_err(|_| AppError::Crypto)?;
         let ct = &blob_in[MAGIC.len() + 12..];
-        let pt = cipher
-            .decrypt(&Nonce::from(nonce), Payload { msg: ct, aad: entropy })
-            .map_err(|_| AppError::Crypto)?;
+        let pt =
+            cipher.decrypt(&Nonce::from(nonce), Payload { msg: ct, aad: entropy }).map_err(|_| AppError::Crypto)?;
         Ok(Zeroizing::new(pt))
     }
 }
@@ -226,15 +219,6 @@ mod mac {
 #[cfg(target_os = "macos")]
 pub use mac::{protect_with, unprotect_with};
 
-/// Linux Freedesktop Secret Service (`oo7`) KEK + HKDF-SHA256 + AES-256-GCM wrapping.
-///
-/// Uses the same `ROK1` cryptographic envelope as macOS Keychain.
-/// - For vault secrets (`RoALT/vault/v1`), Secret Service is strictly required: if no keyring
-///   daemon (GNOME Keyring, KWallet, KeePassXC, oo7-daemon) is available, wrapping is refused so
-///   the user is directed to set a Master Password rather than falling back to weak `/etc/machine-id`.
-/// - When no keyring daemon is available, a `ROL1` local-only envelope (`0600`) holds the outer
-///   SQLCipher DB metadata key (`RoALT/db/v1`), so RoALT can present the Master Password screen, and
-///   vault keys already sealed with the master password or its recovery code.
 #[cfg(target_os = "linux")]
 mod linux {
     use std::sync::{Mutex, OnceLock};
@@ -259,8 +243,9 @@ mod linux {
     static KEYRING_OK: OnceLock<bool> = OnceLock::new();
 
     #[cfg_attr(test, allow(dead_code))]
-    fn run_oo7<T: Send + 'static>(f: impl FnOnce() -> std::result::Result<T, String> + Send + 'static) -> std::result::Result<T, String> {
-        // Dedicated worker thread avoids panicking when called from inside a Tokio runtime.
+    fn run_oo7<T: Send + 'static>(
+        f: impl FnOnce() -> std::result::Result<T, String> + Send + 'static,
+    ) -> std::result::Result<T, String> {
         std::thread::Builder::new()
             .name("roalt-keyring".into())
             .spawn(f)
@@ -272,10 +257,7 @@ mod linux {
     #[cfg_attr(test, allow(dead_code))]
     fn probe_or_load_kek(create: bool) -> std::result::Result<Option<Zeroizing<[u8; 32]>>, String> {
         run_oo7(move || {
-            let rt = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .map_err(|e| e.to_string())?;
+            let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
             rt.block_on(async move {
                 let keyring = oo7::Keyring::new().await.map_err(|e| e.to_string())?;
                 keyring.unlock().await.map_err(|e| e.to_string())?;
@@ -316,7 +298,8 @@ mod linux {
             }
             #[cfg(not(test))]
             {
-                if std::env::var("ROALT_TEST_OS_KEY").is_ok_and(|k| hex::decode(k.trim()).is_ok_and(|b| b.len() == 32)) {
+                if std::env::var("ROALT_TEST_OS_KEY").is_ok_and(|k| hex::decode(k.trim()).is_ok_and(|b| b.len() == 32))
+                {
                     return true;
                 }
                 match probe_or_load_kek(false) {
@@ -405,9 +388,8 @@ mod linux {
         let cipher = Aes256Gcm::new_from_slice(key.as_slice()).map_err(|_| AppError::Crypto)?;
         let mut nonce = [0u8; 12];
         getrandom::fill(&mut nonce).map_err(|_| AppError::Crypto)?;
-        let ct = cipher
-            .encrypt(&Nonce::from(nonce), Payload { msg: data, aad: entropy })
-            .map_err(|_| AppError::Crypto)?;
+        let ct =
+            cipher.encrypt(&Nonce::from(nonce), Payload { msg: data, aad: entropy }).map_err(|_| AppError::Crypto)?;
         let mut out = Vec::with_capacity(MAGIC_KEYRING.len() + nonce.len() + ct.len());
         out.extend_from_slice(MAGIC_KEYRING);
         out.extend_from_slice(&nonce);
@@ -425,13 +407,11 @@ mod linux {
         let kek = load_or_create_kek(false)?;
         let key = subkey(&kek, entropy)?;
         let cipher = Aes256Gcm::new_from_slice(key.as_slice()).map_err(|_| AppError::Crypto)?;
-        let nonce: [u8; 12] = blob_in[MAGIC_KEYRING.len()..MAGIC_KEYRING.len() + 12]
-            .try_into()
-            .map_err(|_| AppError::Crypto)?;
+        let nonce: [u8; 12] =
+            blob_in[MAGIC_KEYRING.len()..MAGIC_KEYRING.len() + 12].try_into().map_err(|_| AppError::Crypto)?;
         let ct = &blob_in[MAGIC_KEYRING.len() + 12..];
-        let pt = cipher
-            .decrypt(&Nonce::from(nonce), Payload { msg: ct, aad: entropy })
-            .map_err(|_| AppError::Crypto)?;
+        let pt =
+            cipher.decrypt(&Nonce::from(nonce), Payload { msg: ct, aad: entropy }).map_err(|_| AppError::Crypto)?;
         Ok(Zeroizing::new(pt))
     }
 }

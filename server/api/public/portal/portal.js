@@ -56,7 +56,11 @@ function button(text, cls, onClick) {
 
 function renderPlan() {
   $("plan-name").textContent = `${label(me.plan)} plan`;
-  $("plan-until").textContent = me.planUntil ? `until ${date(me.planUntil)}` : me.subscription ? `(${me.subscription.status.replace("_", " ")})` : "";
+  $("plan-until").textContent = me.planUntil
+    ? `until ${date(me.planUntil)}`
+    : me.subscription
+      ? `(${me.subscription.status.replace("_", " ")})`
+      : "";
   const used = me.today ?? 0;
   $("used").textContent = me.today === null ? "—" : used.toLocaleString();
   $("limit").textContent = me.limits.benchPerDay.toLocaleString();
@@ -70,26 +74,29 @@ function renderPlan() {
   );
   $("billing").hidden = !me.subscription;
   $("tiers").replaceChildren(
-    ...Object.entries(me.plans).toSorted(([, a], [, b]) => a.benchPerDay - b.benchPerDay).map(([name, p]) => {
-      const card = document.createElement("div");
-      card.className = name === me.plan ? "card tier current" : "card tier";
-      const h = document.createElement("h3");
-      h.textContent = label(name);
-      const price = document.createElement("p");
-      price.className = "price";
-      price.textContent = p.eur ? `€${p.eur}/mo` : "Free";
-      const what = document.createElement("p");
-      what.className = "muted";
-      what.textContent = `${p.benchPerDay.toLocaleString()} Bench calls a day`;
-      card.append(h, price, what);
-      if (name === me.plan) {
-        const now = document.createElement("p");
-        now.textContent = "Your plan";
-        card.append(now);
-      } else if (p.price && me.subscription) card.append(button(`Switch to ${label(name)}`, "btn ghost", () => switchPlan(name)));
-      else if (p.price) card.append(button(`Upgrade to ${label(name)}`, "btn", () => checkout(p.price)));
-      return card;
-    }),
+    ...Object.entries(me.plans)
+      .toSorted(([, a], [, b]) => a.benchPerDay - b.benchPerDay)
+      .map(([name, p]) => {
+        const card = document.createElement("div");
+        card.className = name === me.plan ? "card tier current" : "card tier";
+        const h = document.createElement("h3");
+        h.textContent = label(name);
+        const price = document.createElement("p");
+        price.className = "price";
+        price.textContent = p.eur ? `€${p.eur}/mo` : "Free";
+        const what = document.createElement("p");
+        what.className = "muted";
+        what.textContent = `${p.benchPerDay.toLocaleString()} Bench calls a day`;
+        card.append(h, price, what);
+        if (name === me.plan) {
+          const now = document.createElement("p");
+          now.textContent = "Your plan";
+          card.append(now);
+        } else if (p.price && me.subscription)
+          card.append(button(`Switch to ${label(name)}`, "btn ghost", () => switchPlan(name)));
+        else if (p.price) card.append(button(`Upgrade to ${label(name)}`, "btn", () => checkout(p.price)));
+        return card;
+      }),
   );
 }
 
@@ -108,7 +115,9 @@ function renderKeys() {
           tr.append(cell(k.name, "trunc"), cell(`${k.id}…`), cell(date(k.createdAt)), actions);
           return tr;
         })
-      : [Object.assign(document.createElement("tr"), { innerHTML: '<td colspan="4" class="muted">No keys yet.</td>' })]),
+      : [
+          Object.assign(document.createElement("tr"), { innerHTML: '<td colspan="4" class="muted">No keys yet.</td>' }),
+        ]),
   );
 }
 
@@ -177,7 +186,11 @@ function initPaddle() {
 
 function checkout(priceId) {
   if (!initPaddle()) return say("Checkout is not available right now.", true);
-  Paddle.Checkout.open({ items: [{ priceId, quantity: 1 }], customer: { email: me.email }, customData: { developer_id: me.paddle.developerId } });
+  Paddle.Checkout.open({
+    items: [{ priceId, quantity: 1 }],
+    customer: { email: me.email },
+    customData: { developer_id: me.paddle.developerId },
+  });
 }
 
 async function waitForPlan(before) {
@@ -238,7 +251,12 @@ $("logout").addEventListener("click", async () => {
 });
 
 $("delete").addEventListener("click", async () => {
-  if (!confirm("Delete your developer account? Your keys stop working and your usage history is erased. This cannot be undone.")) return;
+  if (
+    !confirm(
+      "Delete your developer account? Your keys stop working and your usage history is erased. This cannot be undone.",
+    )
+  )
+    return;
   try {
     await api("DELETE", "/v1/portal/account");
     me = null;

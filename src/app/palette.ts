@@ -9,7 +9,8 @@ function within(word: string, text: string) {
 }
 
 function atWordStart(text: string, q: string) {
-  for (let i = text.indexOf(q); i >= 0; i = text.indexOf(q, i + 1)) if (i === 0 || !/[\p{L}\p{N}]/u.test(text[i - 1])) return true;
+  for (let i = text.indexOf(q); i >= 0; i = text.indexOf(q, i + 1))
+    if (i === 0 || !/[\p{L}\p{N}]/u.test(text[i - 1])) return true;
   return false;
 }
 
@@ -25,5 +26,8 @@ export function rank(items: Item[], q: string, limit = 50): Item[] {
     const score = label.startsWith(whole) ? 0 : atWordStart(label, whole) ? 1 : label.includes(whole) ? 2 : 3;
     scored.push({ item, score });
   }
-  return scored.sort((a, b) => a.score - b.score).slice(0, limit).map((s) => s.item);
+  return scored
+    .sort((a, b) => a.score - b.score)
+    .slice(0, limit)
+    .map((s) => s.item);
 }

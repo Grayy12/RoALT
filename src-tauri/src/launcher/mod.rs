@@ -1,11 +1,12 @@
 pub mod authenticode;
+#[cfg(windows)]
+pub mod bootstrappers;
 pub mod bulk;
 pub mod card;
 pub mod client;
 pub mod client_settings;
 pub mod flags;
 #[cfg(target_os = "linux")]
-#[path = "follow_linux.rs"]
 pub mod follow;
 pub mod links;
 #[cfg(target_os = "linux")]
@@ -19,29 +20,31 @@ use uuid::Uuid;
 
 use crate::App;
 use crate::error::{AppError, Result};
+use crate::instances::process;
 use crate::instances::tuner::TunerPick;
 use crate::model::{FlagScope, FpsSource, Gpu, LaunchInfo, LaunchTarget, TunerMode};
 use crate::roblox_api::Client;
 use crate::roblox_api::types::{ShareLinkResolution, ShareLinkV2, ShareTarget};
 use crate::vault::{Secret, cookie_aad};
 
-// Roblox's limit on launch data, in bytes.
 const MAX_LAUNCH_DATA: usize = 200;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Join {
     Game { place_id: i64, launch_data: Option<String> },
     Job { place_id: i64, job_id: String },
-    // Share-link and privateServerLinkCode joins send only the link code.
     Private { place_id: i64, link_code: Option<String>, access_code: Option<String> },
     Follow { user_id: i64 },
+    Home,
 }
 
 impl Join {
     pub fn place_id(&self) -> Option<i64> {
         match self {
-            Join::Game { place_id, .. } | Join::Job { place_id, .. } | Join::Private { place_id, .. } => Some(*place_id),
-            Join::Follow { .. } => None,
+            Join::Game { place_id, .. } | Join::Job { place_id, .. } | Join::Private { place_id, .. } => {
+                Some(*place_id)
+            }
+            Join::Follow { .. } | Join::Home => None,
         }
     }
 }
@@ -77,9 +80,15 @@ pub async fn resolve(
             Join::Game { place_id: root_place(api, universe_id).await?, launch_data: None }
         }
         LaunchTarget::FollowUser { user_id } => Join::Follow { user_id },
+        LaunchTarget::Home => Join::Home,
     };
     let (join, dropped) = cap_launch_data(join);
-    Ok((join, warning.or_else(|| dropped.then(|| tr!("The link's launch data is over Roblox's 200-byte limit and was left out.")))))
+    Ok((
+        join,
+        warning.or_else(|| {
+            dropped.then(|| tr!("The link's launch data is over Roblox's 200-byte limit and was left out."))
+        }),
+    ))
 }
 
 fn expired_warning() -> String {
@@ -89,7 +98,6 @@ fn expired_warning() -> String {
 const MAX_ARGS_LEN: usize = 512;
 const MAX_ARGS: usize = 32;
 
-// A bootstrapper may hand these arguments to a shell.
 pub fn launch_args(text: &str) -> Result<Vec<String>> {
     let invalid = |why: String| Err(AppError::Invalid(why));
     if text.chars().count() > MAX_ARGS_LEN {
@@ -117,7 +125,13 @@ fn args_for(s: &App, account_id: i64) -> Result<Vec<String>> {
     launch_args(&own.map_or_else(|| s.db.settings().map(|v| v.launch_args), Ok)?)
 }
 
-pub async fn launch(s: &App, account_id: i64, target: &LaunchTarget, fps_cap: Option<u32>, pick: Option<TunerPick>) -> Result<LaunchInfo> {
+pub async fn launch(
+    s: &App,
+    account_id: i64,
+    target: &LaunchTarget,
+    fps_cap: Option<u32>,
+    pick: Option<TunerPick>,
+) -> Result<LaunchInfo> {
     crate::qa::guard(&s.db)?;
     let cookie = account_cookie(s, account_id)?;
     let args = args_for(s, account_id)?;
@@ -132,13 +146,15 @@ pub async fn launch(s: &App, account_id: i64, target: &LaunchTarget, fps_cap: Op
         update::launch_client(s),
         async {
             let (join, warning) = resolve(&s.api, account_id, &cookie, target).await?;
-            Ok::<_, AppError>(through_start_place_cached(s, account_id, &cookie, join, warning).await)
+            Ok::<_, AppError>(through_start_place(Some(&s.db), &s.api, account_id, &cookie, join, warning).await)
         },
         async {
             s.api
                 .client_assertion(account_id, &cookie)
                 .await
-                .inspect_err(|e| log::warn!("client assertion for account {account_id} failed, ticket fetched without it: {e}"))
+                .inspect_err(|e| {
+                    log::warn!("client assertion for account {account_id} failed, ticket fetched without it: {e}")
+                })
                 .ok()
         }
     );
@@ -163,12 +179,11 @@ pub async fn launch(s: &App, account_id: i64, target: &LaunchTarget, fps_cap: Op
     let pick = tuner_layer(pick, stored, account.full_quality || is_main);
     let gpu = picked_gpu(settings.gpu, pick.gpu.filter(|_| crate::instances::gpu::pair().is_some()));
 
-    // Run authentication ticket fetch concurrently with modpack/lane disk preparation.
     let fresh_cookie = account_cookie(s, account_id)?;
-    let (ticket_res, (exe, mods_skipped)) = tokio::join!(
-        s.api.authentication_ticket(account_id, &fresh_cookie, assertion.as_ref()),
-        async { tokio::task::block_in_place(|| crate::mods::runtime::prepare(s, exe, self_updates, gpu)) }
-    );
+    let (ticket_res, (exe, mods_skipped)) =
+        tokio::join!(s.api.authentication_ticket(account_id, &fresh_cookie, assertion.as_ref()), async {
+            tokio::task::block_in_place(|| crate::mods::runtime::prepare(s, exe, self_updates, gpu))
+        });
     let ticket = ticket_res?;
     let warning = match (warning, mods_skipped) {
         (w, None) => w,
@@ -202,7 +217,8 @@ pub async fn launch(s: &App, account_id: i64, target: &LaunchTarget, fps_cap: Op
         Shared(#[expect(dead_code)] tokio::sync::RwLockReadGuard<'static, ()>),
         Exclusive(tokio::sync::RwLockWriteGuard<'static, ()>),
     }
-    let may_mutate = (cfg!(not(target_os = "linux")) && (fps > 0 || low_graphics)) || (!set.is_empty() && !exe.bootstrapper);
+    let may_mutate =
+        (cfg!(not(target_os = "linux")) && (fps > 0 || low_graphics)) || (!set.is_empty() && !exe.bootstrapper);
     let held = if may_mutate {
         SettingsHold::Exclusive(client_settings::LOCK.write().await)
     } else {
@@ -212,8 +228,11 @@ pub async fn launch(s: &App, account_id: i64, target: &LaunchTarget, fps_cap: Op
     let undo = client_settings::apply(&s.db, fps, low_graphics);
     #[cfg(target_os = "linux")]
     let undo: Option<client_settings::Undo> = None;
-    let (fps_in_force, fps_source) =
-        if fps > 0 && (undo.is_some() || cfg!(target_os = "linux")) { (Some(u16::try_from(fps).unwrap_or(u16::MAX)), fps_source) } else { (None, FpsSource::Roblox) };
+    let (fps_in_force, fps_source) = if fps > 0 && (undo.is_some() || cfg!(target_os = "linux")) {
+        (Some(u16::try_from(fps).unwrap_or(u16::MAX)), fps_source)
+    } else {
+        (None, FpsSource::Roblox)
+    };
     let flags = match (set.is_empty(), exe.bootstrapper) {
         (true, _) => None,
         (false, true) if cfg!(target_os = "linux") => None,
@@ -241,7 +260,8 @@ pub async fn launch(s: &App, account_id: i64, target: &LaunchTarget, fps_cap: Op
     #[cfg(not(target_os = "linux"))]
     let started = {
         let turbo_cfg = if global.launcher == crate::model::Launcher::Aerozine {
-            let mut cfg = if global.aerozine_turbo { aerozine::TurboConfig::turbo() } else { aerozine::TurboConfig::safe() };
+            let mut cfg =
+                if global.aerozine_turbo { aerozine::TurboConfig::turbo() } else { aerozine::TurboConfig::safe() };
             if gpu != crate::model::Gpu::Auto || crate::mods::lanes::of(&exe.path).is_some() {
                 cfg.gpu_preference_high = false;
             }
@@ -250,7 +270,14 @@ pub async fn launch(s: &App, account_id: i64, target: &LaunchTarget, fps_cap: Op
             None
         };
         let eco_alt = account.client_limits.as_ref().is_some_and(|l| l.limits.eco);
-        client::start_with_turbo(&exe, &uri::player_uri(&ticket, started_at, &place, production), &args, turbo_cfg.as_ref(), eco_alt)
+        client::start_with_turbo(
+            &exe,
+            &uri::player_uri(&ticket, started_at, &place, production),
+            &args,
+            turbo_cfg.as_ref(),
+            eco_alt,
+            crate::instances::limits::start_node(s, &global),
+        )
     };
     #[cfg(target_os = "linux")]
     let (started, warning) = {
@@ -277,7 +304,6 @@ pub async fn launch(s: &App, account_id: i64, target: &LaunchTarget, fps_cap: Op
     };
     match &started {
         Ok((pid, pid_start)) if waiting => {
-            // A bootstrapper exits by design; only the log tells.
             let client = (!exe.bootstrapper).then_some((*pid, *pid_start));
             tauri::async_runtime::spawn(async move {
                 let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -288,7 +314,10 @@ pub async fn launch(s: &App, account_id: i64, target: &LaunchTarget, fps_cap: Op
                 client_settings::wait_until_read(browser_tracker_id, since, client).await;
                 stop.store(true, std::sync::atomic::Ordering::Relaxed);
                 let undo = match keeping {
-                    Some(k) => k.await.inspect_err(|e| log::warn!("Roblox settings: keeping this launch's values failed: {e}")).ok(),
+                    Some(k) => k
+                        .await
+                        .inspect_err(|e| log::warn!("Roblox settings: keeping this launch's values failed: {e}"))
+                        .ok(),
                     None => None,
                 };
                 if let Err(e) = tokio::task::spawn_blocking(move || put_back(undo)).await {
@@ -303,14 +332,14 @@ pub async fn launch(s: &App, account_id: i64, target: &LaunchTarget, fps_cap: Op
         }
     }
     let (pid, pid_start) = started?;
-    crate::instances::process::invalidate_cache();
+    process::invalidate_cache();
     update::note_started(s, &exe, production, pid, pid_start);
 
     log::info!(
         "launched account {account_id} (pid {pid}, bootstrapper: {}, {} extra argument(s), Roblox processes running now: {}, lighter rendering: {}, custom FFlags: {}, full quality: {})",
         exe.bootstrapper,
         args.len(),
-        crate::instances::process::roblox_processes().len(),
+        process::roblox_processes().len(),
         settings.lighter_rendering,
         custom.len(),
         account.full_quality,
@@ -355,7 +384,8 @@ fn picked_gpu(layered: Gpu, pick: Option<Gpu>) -> Gpu {
 }
 
 fn fps_layers(layers: [(FpsSource, Option<u32>); 5], global: u32) -> (u32, FpsSource) {
-    let (fps, source) = layers.into_iter().find_map(|(source, fps)| Some((fps?, source))).unwrap_or((global, FpsSource::Global));
+    let (fps, source) =
+        layers.into_iter().find_map(|(source, fps)| Some((fps?, source))).unwrap_or((global, FpsSource::Global));
     (fps, if fps == 0 { FpsSource::Roblox } else { source })
 }
 
@@ -397,7 +427,6 @@ async fn share_join(api: &Client, r: ShareLinkResolution) -> Result<(Join, bool)
     if is_status(&t.status, "Invalid") {
         return Err(no_longer_valid());
     }
-    // As the website does: an invite joins its server only while it is Valid.
     let job = match kind {
         ShareKind::Invite if t.status.is_none() || is_status(&t.status, "Valid") => code(t.instance_id.clone()),
         _ => None,
@@ -440,34 +469,13 @@ async fn share_place(api: &Client, t: &ShareTarget) -> Result<i64> {
     }
 }
 
-// Roblox refuses direct joins to a sub-place with "Allow direct access" off.
 static START_INSTEAD: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<i64, Option<i64>>>> =
     std::sync::LazyLock::new(Default::default);
 
 const PLACE_CACHE_TTL_MS: i64 = 7 * 24 * 3_600_000;
 
-async fn through_start_place_cached(
-    s: &App,
-    account_id: i64,
-    cookie: &Secret,
-    join: Join,
-    warning: Option<String>,
-) -> (Join, Option<String>) {
-    let (place_id, launch_data) = match &join {
-        Join::Game { place_id, launch_data } => (*place_id, launch_data.clone()),
-        Join::Job { place_id, .. } => (*place_id, None),
-        _ => return (join, warning),
-    };
-    let Some(start) = start_place_instead_with_db(Some(&s.db), &s.api, account_id, cookie, place_id).await else {
-        return (join, warning);
-    };
-    log::info!("place {place_id} refuses direct joins: account {account_id} goes through start place {start}");
-    let note = tr!("This game only lets players into that place through its start place, so the account starts there.");
-    (Join::Game { place_id: start, launch_data }, Some(warning.map_or_else(|| note.clone(), |w| format!("{w} {note}"))))
-}
-
-#[cfg(test)]
 pub(crate) async fn through_start_place(
+    db: Option<&crate::storage::Db>,
     api: &Client,
     account_id: i64,
     cookie: &Secret,
@@ -479,13 +487,15 @@ pub(crate) async fn through_start_place(
         Join::Job { place_id, .. } => (*place_id, None),
         _ => return (join, warning),
     };
-    let Some(start) = start_place_instead_with_db(None, api, account_id, cookie, place_id).await else { return (join, warning) };
+    let Some(start) = start_place_instead(db, api, account_id, cookie, place_id).await else {
+        return (join, warning);
+    };
     log::info!("place {place_id} refuses direct joins: account {account_id} goes through start place {start}");
     let note = tr!("This game only lets players into that place through its start place, so the account starts there.");
     (Join::Game { place_id: start, launch_data }, Some(warning.map_or_else(|| note.clone(), |w| format!("{w} {note}"))))
 }
 
-async fn start_place_instead_with_db(
+async fn start_place_instead(
     db: Option<&crate::storage::Db>,
     api: &Client,
     account_id: i64,
@@ -497,7 +507,8 @@ async fn start_place_instead_with_db(
         return *known;
     }
     if let Some(db) = db
-        && let Ok(Some((raw, _))) = db.cache_get(&format!("start:{place_id}"), PLACE_CACHE_TTL_MS, crate::commands::now_ms())
+        && let Ok(Some((raw, _))) =
+            db.cache_get(&format!("start:{place_id}"), PLACE_CACHE_TTL_MS, crate::commands::now_ms())
         && let Ok(parsed) = serde_json::from_str::<Option<i64>>(&raw)
     {
         return *cache().entry(place_id).or_insert(parsed);
@@ -523,9 +534,9 @@ async fn start_place_instead_with_db(
     }
 }
 
-static UNIVERSE_OF: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<i64, Option<i64>>>> = std::sync::LazyLock::new(Default::default);
+static UNIVERSE_OF: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<i64, Option<i64>>>> =
+    std::sync::LazyLock::new(Default::default);
 
-/// The game of `place_id` when it was looked up before.
 pub(crate) fn known_universe(place_id: i64) -> Option<i64> {
     UNIVERSE_OF.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&place_id).copied().flatten()
 }
@@ -540,7 +551,8 @@ async fn universe_of_with_db(db: Option<&crate::storage::Db>, api: &Client, plac
         return Ok(*known);
     }
     if let Some(db) = db
-        && let Ok(Some((raw, _))) = db.cache_get(&format!("uof:{place_id}"), PLACE_CACHE_TTL_MS, crate::commands::now_ms())
+        && let Ok(Some((raw, _))) =
+            db.cache_get(&format!("uof:{place_id}"), PLACE_CACHE_TTL_MS, crate::commands::now_ms())
         && let Ok(parsed) = serde_json::from_str::<Option<i64>>(&raw)
     {
         cache().insert(place_id, parsed);
@@ -598,7 +610,9 @@ fn no_longer_valid() -> AppError {
 
 #[cfg(test)]
 mod tests {
-    use super::{FpsSource, Gpu, TunerPick, fps_layers, launch_args, picked_fps, picked_gpu, tuner_layer, wants_universe};
+    use super::{
+        FpsSource, Gpu, TunerPick, fps_layers, launch_args, picked_fps, picked_gpu, tuner_layer, wants_universe,
+    };
 
     #[test]
     fn the_strongest_set_fps_layer_wins() {
@@ -626,13 +640,25 @@ mod tests {
         assert_eq!(picked_fps(0, Roblox, None), (0, Roblox));
         assert_eq!(picked_fps(0, Roblox, Some(0)), (0, Roblox));
         assert_eq!(picked_gpu(Gpu::Auto, Some(Gpu::PowerSaving)), Gpu::PowerSaving);
-        assert_eq!(picked_gpu(Gpu::HighPerformance, Some(Gpu::PowerSaving)), Gpu::HighPerformance, "a chosen card is kept");
+        assert_eq!(
+            picked_gpu(Gpu::HighPerformance, Some(Gpu::PowerSaving)),
+            Gpu::HighPerformance,
+            "a chosen card is kept"
+        );
         assert_eq!(picked_gpu(Gpu::Auto, None), Gpu::Auto);
     }
 
-    fn launched(explicit: Option<u32>, own: Option<u32>, global: u32, asked: Option<TunerPick>, stored: Option<TunerPick>, excluded: bool) -> (u32, FpsSource) {
+    fn launched(
+        explicit: Option<u32>,
+        own: Option<u32>,
+        global: u32,
+        asked: Option<TunerPick>,
+        stored: Option<TunerPick>,
+        excluded: bool,
+    ) -> (u32, FpsSource) {
         use FpsSource::*;
-        let (fps, source) = fps_layers([(Explicit, explicit), (Own, own), (Profile, None), (Rule, None), (Group, None)], global);
+        let (fps, source) =
+            fps_layers([(Explicit, explicit), (Own, own), (Profile, None), (Rule, None), (Group, None)], global);
         picked_fps(fps, source, tuner_layer(asked, stored, excluded).fps_cap)
     }
 
@@ -641,12 +667,28 @@ mod tests {
         let stored = Some(TunerPick { fps_cap: Some(20), gpu: Some(Gpu::PowerSaving) });
         let asked = Some(TunerPick { fps_cap: Some(60), gpu: None });
         assert_eq!(launched(None, None, 0, None, stored, false), (20, FpsSource::Tuner));
-        assert_eq!(launched(None, None, 30, None, stored, false), (30, FpsSource::Global), "the Balanced preset's global 30 beats the pick");
+        assert_eq!(
+            launched(None, None, 30, None, stored, false),
+            (30, FpsSource::Global),
+            "the Balanced preset's global 30 beats the pick"
+        );
         assert_eq!(launched(None, Some(45), 0, None, stored, false), (45, FpsSource::Own));
         assert_eq!(launched(Some(50), None, 0, None, stored, false), (50, FpsSource::Explicit));
-        assert_eq!(launched(None, Some(0), 0, None, stored, false), (20, FpsSource::Tuner), "an own 0 is Roblox's setting, which is unset");
-        assert_eq!(launched(None, None, 0, None, stored, true), (0, FpsSource::Roblox), "MAIN and full-quality accounts get no pick");
-        assert_eq!(launched(None, None, 0, asked, stored, false), (60, FpsSource::Tuner), "Find my limit's own step asks first");
+        assert_eq!(
+            launched(None, Some(0), 0, None, stored, false),
+            (20, FpsSource::Tuner),
+            "an own 0 is Roblox's setting, which is unset"
+        );
+        assert_eq!(
+            launched(None, None, 0, None, stored, true),
+            (0, FpsSource::Roblox),
+            "MAIN and full-quality accounts get no pick"
+        );
+        assert_eq!(
+            launched(None, None, 0, asked, stored, false),
+            (60, FpsSource::Tuner),
+            "Find my limit's own step asks first"
+        );
         assert_eq!(tuner_layer(asked, stored, true), TunerPick::default());
         assert_eq!(picked_gpu(Gpu::Auto, tuner_layer(None, stored, false).gpu), Gpu::PowerSaving);
         assert_eq!(picked_gpu(Gpu::HighPerformance, tuner_layer(None, stored, false).gpu), Gpu::HighPerformance);

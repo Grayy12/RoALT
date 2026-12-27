@@ -37,14 +37,21 @@ function FpsControl() {
             aria-label={label}
             aria-describedby={describedBy}
             onChange={(e) => setFps(Number(e.target.value))}
-            // The draft, not the slider's value: the slider snaps 144 to its grid (145) just by being there.
             onPointerUp={() => commit(fps)}
             onKeyUp={() => commit(fps)}
             onBlur={() => commit(fps)}
           />
         )}
       </Morph>
-      <OffOrNumberField label={label} value={fps} range={range} unit={say(range.unit)} short={say(range.short)} onCommit={commit} describedBy={describedBy} />
+      <OffOrNumberField
+        label={label}
+        value={fps}
+        range={range}
+        unit={say(range.unit)}
+        short={say(range.short)}
+        onCommit={commit}
+        describedBy={describedBy}
+      />
     </span>
   );
 }
@@ -57,7 +64,9 @@ export function FpsRow() {
       detail={
         own && (
           <p className="alert perf-own">
-            <span className="line-clamp-2" data-tip={own}>{t("performance.fpsOverridden", { names: own })}</span>
+            <span className="line-clamp-2" data-tip={own}>
+              {t("performance.fpsOverridden", { names: own })}
+            </span>
           </p>
         )
       }

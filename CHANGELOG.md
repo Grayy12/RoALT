@@ -3,6 +3,72 @@
 What changed in each RoALT release. Every release, patches included, is on
 [roalt.dev/changelog.html](https://roalt.dev/changelog.html).
 
+## 1.9.0 (unreleased)
+
+### New
+
+- **Timetable.** Move accounts between your favourites at set times, every day or every few days. Each
+  time they go to the next favourite in the list. Accounts that aren't running can be started too.
+  RoALT must be open and unlocked. Find it in Settings › Launching.
+- **Roblox home page.** Start an account on Roblox's home page without joining a game, from Play, the
+  simple mode or a favourite.
+- **Join emptiest.** One click on the Servers page finds the public server with the fewest players that
+  has room for every account you picked. **Use emptiest** does the same for Play.
+- **Mute on launch per group and account.** MAIN keeps its sound unless you mute it yourself. RoALT also
+  turns the sound back on in clients you open from the browser when Windows remembered a mute.
+- **Remember window place and size (Windows).** A client goes back to where you left it, also after a
+  relaunch or a RoALT restart. Off by default, in Settings › Performance. **Window layout** is there now too.
+- **Pick your bootstrapper (Windows).** RoALT finds every installed Roblox bootstrapper and shows its name.
+  Settings › Launching › Roblox bootstrapper chooses the one it starts Roblox with.
+- **PCs with several processors (Windows).** RoALT sees them and keeps each client on one. Automatic
+  spreads clients evenly; Settings › Performance › CPU for Roblox can keep them all on the one you pick.
+- **Global keys for Tile tiny windows and Restore all**, unset by default.
+
+### New in Remote
+
+Every Remote feature is free in 1.9. Some may become part of a paid plan in 2.0.
+
+- **Offline alerts.** Your phone hears about it when the PC crashes, restarts, sleeps, or loses power or
+  internet. Quitting RoALT or pausing Remote sends none.
+- **Share only some accounts.** Limit a device to account groups. It sees only those accounts and gets
+  only their alerts, and can't use what affects the whole PC.
+- **All PCs.** One view of every paired PC with what needs attention, and buttons to rejoin everything
+  that crashed or close all clients.
+- **History.** The last 14 days of activity and playtime per day.
+- **Planned launches.** Start accounts or a favourite, close all clients or shut the PC down at a later time.
+- **Account settings, full-size screenshots and crash details** with the end of the client's log.
+
+### Changed
+
+- **Faster RoALT.** Less work while nothing changes: Discord status, the Tuner, previews and animations
+  rest when they aren't needed, and process checks on Linux are shared.
+- Playtime and server history that couldn't be saved is kept and saved later.
+
+### Fixed (Linux)
+
+- **The first Roblox window uses the normal network.** RoALT put every window on a separate network,
+  which could keep Sober from reaching the game. Now only further windows get their own.
+- **The window no longer freezes** when you point at an icon or open a menu. If the page still
+  stops answering for 10 seconds, RoALT reloads it by itself.
+- **RoALT no longer closes by itself on some NVIDIA systems** when you change the page or theme. The
+  short fade between pages is off on Linux, because it can crash the system's web view.
+- When Linux can't give a second window its own network, RoALT now says what is missing and how to
+  fix it. The first window always starts.
+- A window that closed is shown as closed within seconds instead of after two minutes.
+- The notice about Play links and Aerozine no longer shows at every start.
+- If Sober closes before the game starts, its last messages are now in RoALT's log, without
+  sign-in data.
+
+### Changed (Linux)
+
+- **A newer AppImage, `linux-x64`,** for Ubuntu 24.04, Debian 13, Arch, Fedora, Bazzite and newer.
+  The `linux-x86_64` AppImage stays for older systems. RoALT picks the right one when it updates.
+- The README has steps for Bazzite.
+
+### Fixed
+
+- A message that appeared while a dialog was closing could leave RoALT's window empty.
+
 ## 1.8.6 (2026-12-20)
 
 ### Fixed

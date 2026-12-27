@@ -36,6 +36,7 @@ export function assertMotionTokens() {
   ];
   for (const [name, ms] of pairs) {
     const v = parseFloat(css.getPropertyValue(name));
-    if (!document.documentElement.hasAttribute("data-rm") && v !== ms) console.warn(`motion token ${name} is ${v}ms in CSS, ${ms}ms in tokens.ts`);
+    if (!document.documentElement.hasAttribute("data-rm") && v !== ms)
+      console.warn(`motion token ${name} is ${v}ms in CSS, ${ms}ms in tokens.ts`);
   }
 }

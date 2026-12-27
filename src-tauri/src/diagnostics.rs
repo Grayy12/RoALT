@@ -8,6 +8,7 @@ pub const FOR_FILE: usize = 500 * 1024;
 const ROALT_LINES: usize = 500;
 const ROBLOX_LINES: usize = 300;
 const TAIL_BYTES: u64 = 4 << 20;
+const FFLAG_NAMES: usize = 1000;
 const ALSO_SENSITIVE: [&str; 5] = ["authorization", "bearer", "joinscript", "webhook", "password"];
 
 pub fn redact(line: &str) -> Option<String> {
@@ -23,7 +24,12 @@ pub fn redact(line: &str) -> Option<String> {
 }
 
 fn mask_uuids(line: &str) -> String {
-    let is_uuid = |s: &[u8]| s.len() == 36 && s.iter().enumerate().all(|(i, c)| if matches!(i, 8 | 13 | 18 | 23) { *c == b'-' } else { c.is_ascii_hexdigit() });
+    let is_uuid = |s: &[u8]| {
+        s.len() == 36
+            && s.iter()
+                .enumerate()
+                .all(|(i, c)| if matches!(i, 8 | 13 | 18 | 23) { *c == b'-' } else { c.is_ascii_hexdigit() })
+    };
     let (mut out, mut rest) = (String::new(), line);
     while rest.len() >= 36 {
         match (0..=rest.len() - 36).find(|&i| is_uuid(&rest.as_bytes()[i..i + 36])) {
@@ -54,7 +60,6 @@ fn mask_user_folder_sep(line: &str, needle: &str) -> String {
     while let Some(i) = find_ascii_ci(rest, needle) {
         let (head, tail) = rest.split_at(i + needle.len());
         out.push_str(head);
-        // `{:?}` doubles the backslashes.
         let sep = tail.len() - tail.trim_start_matches(['\\', '/']).len();
         out.push_str(&tail[..sep]);
         out.push('…');
@@ -99,7 +104,8 @@ fn mask_ipv4(line: &str) -> String {
         let len = rest.find(|c: char| !c.is_ascii_digit() && c != '.').unwrap_or(rest.len());
         let token = &rest[..len];
         let parts: Vec<&str> = token.split('.').collect();
-        let is_ip = parts.len() == 4 && parts.iter().all(|p| (1..=3).contains(&p.len()) && p.parse::<u16>().is_ok_and(|n| n <= 255));
+        let is_ip = parts.len() == 4
+            && parts.iter().all(|p| (1..=3).contains(&p.len()) && p.parse::<u16>().is_ok_and(|n| n <= 255));
         out.push_str(if is_ip { "x.x.x.x" } else { token });
         rest = &rest[len..];
     }
@@ -122,6 +128,21 @@ pub fn clean_tail(path: &Path, max: usize, names: &[String]) -> Vec<String> {
 
 fn mask_names(line: String, names: &[String]) -> String {
     names.iter().filter(|n| n.chars().count() >= 3).fold(line, |l, n| l.replace(n.as_str(), "…"))
+}
+
+pub fn fflag_names<'a>(names: impl IntoIterator<Item = &'a String>) -> String {
+    let names: std::collections::BTreeSet<&str> = names.into_iter().map(String::as_str).collect();
+    let mut out = String::new();
+    for (shown, name) in names.iter().enumerate() {
+        if out.len() + name.len() > FFLAG_NAMES {
+            return format!("{out} and {} more", names.len() - shown);
+        }
+        if shown > 0 {
+            out.push_str(", ");
+        }
+        out.push_str(name);
+    }
+    if out.is_empty() { "none".to_owned() } else { out }
 }
 
 fn compose(head: &str, sections: &[(String, Vec<String>)], max: usize) -> String {
@@ -177,13 +198,29 @@ mod tests {
         ] {
             assert_eq!(redact(bad), None, "{bad}");
         }
-        assert_eq!(redact(r"load C:\Users\Marco\AppData\Local\Roblox\x.log").unwrap(), r"load C:\Users\…\AppData\Local\Roblox\x.log");
-        assert_eq!(redact("load C:/Users/Marco/AppData/Local/Roblox/x.log").unwrap(), "load C:/Users/…/AppData/Local/Roblox/x.log");
+        assert_eq!(
+            redact(r"load C:\Users\Marco\AppData\Local\Roblox\x.log").unwrap(),
+            r"load C:\Users\…\AppData\Local\Roblox\x.log"
+        );
+        assert_eq!(
+            redact("load C:/Users/Marco/AppData/Local/Roblox/x.log").unwrap(),
+            "load C:/Users/…/AppData/Local/Roblox/x.log"
+        );
         assert_eq!(redact(r"a C:\USERS\Bob\x b C:\Users\Amy").unwrap(), r"a C:\USERS\…\x b C:\Users\…");
-        assert_eq!(redact("load time userid:123456, userid=789, sid:abc-def, place 7").unwrap(), "load time userid:…, userid=…, sid:…, place 7");
-        assert_eq!(redact("GET https://games.roblox.com/v1/x?id=5&t=abc failed").unwrap(), "GET https://games.roblox.com/v1/x?… failed");
+        assert_eq!(
+            redact("load time userid:123456, userid=789, sid:abc-def, place 7").unwrap(),
+            "load time userid:…, userid=…, sid:…, place 7"
+        );
+        assert_eq!(
+            redact("GET https://games.roblox.com/v1/x?id=5&t=abc failed").unwrap(),
+            "GET https://games.roblox.com/v1/x?… failed"
+        );
         assert_eq!(redact("Joining at 128.116.1.2 now").unwrap(), "Joining at x.x.x.x now");
-        assert_eq!(redact("client 0.745.0.7451137 started").unwrap(), "client 0.745.0.7451137 started", "a version stays");
+        assert_eq!(
+            redact("client 0.745.0.7451137 started").unwrap(),
+            "client 0.745.0.7451137 started",
+            "a version stays"
+        );
         assert_eq!(redact("plain line").unwrap(), "plain line");
         assert_eq!(redact(r"load C:\Users\Marco Rossi\x").unwrap(), r"load C:\Users\…\x", "a name with a space");
         assert_eq!(
@@ -212,6 +249,16 @@ mod tests {
         }
         println!("REDACTED {kept} of {total} lines kept");
         assert!(total > 0);
+    }
+
+    #[test]
+    fn lists_fflag_names_once_and_not_without_end() {
+        let few = ["FIntB".to_owned(), "DFIntA".to_owned(), "FIntB".to_owned()];
+        assert_eq!(fflag_names(&few), "DFIntA, FIntB");
+        assert_eq!(fflag_names(&[]), "none");
+        let many: Vec<String> = (0..500).map(|n| format!("FIntFlag{n:03}")).collect();
+        let out = fflag_names(&many);
+        assert!(out.len() < FFLAG_NAMES + 250 * 2 && out.ends_with(" more"), "{out}");
     }
 
     #[test]

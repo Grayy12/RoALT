@@ -1,7 +1,13 @@
 import { useId, type InputHTMLAttributes, type ReactNode, type Ref, type SelectHTMLAttributes } from "react";
 import { Icon, type IconName } from "./Icon";
 
-export function Field({ label, hint, error, children, className = "" }: {
+export function Field({
+  label,
+  hint,
+  error,
+  children,
+  className = "",
+}: {
   label: ReactNode;
   hint?: ReactNode;
   error?: ReactNode;
@@ -14,15 +20,32 @@ export function Field({ label, hint, error, children, className = "" }: {
   const describedBy = [hint && hintId, error && errorId].filter(Boolean).join(" ") || undefined;
   return (
     <div className={`flex flex-col gap-1.5 ${className}`}>
-      <label htmlFor={id} className="label">{label}</label>
+      <label htmlFor={id} className="label">
+        {label}
+      </label>
       {children({ id, describedBy, invalid: !!error })}
-      {hint && !error && <p id={hintId} className="text-[13px] text-fg-3">{hint}</p>}
-      {error && <p id={errorId} role="alert" className="text-[13px] text-attention">{error}</p>}
+      {hint && !error && (
+        <p id={hintId} className="text-[13px] text-fg-3">
+          {hint}
+        </p>
+      )}
+      {error && (
+        <p id={errorId} role="alert" className="text-[13px] text-attention">
+          {error}
+        </p>
+      )}
     </div>
   );
 }
 
-export function Input({ leading, mono, invalid, className = "", ref, ...rest }: InputHTMLAttributes<HTMLInputElement> & {
+export function Input({
+  leading,
+  mono,
+  invalid,
+  className = "",
+  ref,
+  ...rest
+}: InputHTMLAttributes<HTMLInputElement> & {
   leading?: IconName;
   mono?: boolean;
   invalid?: boolean;
@@ -40,7 +63,10 @@ export function Input({ leading, mono, invalid, className = "", ref, ...rest }: 
   if (!leading) return input;
   return (
     <span className="relative flex-1 min-w-0 flex">
-      <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 start-3 grid place-content-center text-fg-3">
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-y-0 start-3 grid place-content-center text-fg-3"
+      >
         <Icon name={leading} size={15} />
       </span>
       {input}
@@ -48,26 +74,48 @@ export function Input({ leading, mono, invalid, className = "", ref, ...rest }: 
   );
 }
 
-export function Select<T extends string>({ value, onChange, options, className = "", ...rest }: Omit<SelectHTMLAttributes<HTMLSelectElement>, "onChange" | "value"> & {
+export function Select<T extends string>({
+  value,
+  onChange,
+  options,
+  className = "",
+  ...rest
+}: Omit<SelectHTMLAttributes<HTMLSelectElement>, "onChange" | "value"> & {
   value: T;
   onChange: (v: T) => void;
-  options: readonly { value: T; label: string; lang?: string }[];
+  options: readonly { value: T; label: string; lang?: string; disabled?: boolean }[];
 }) {
   return (
     <span className={`relative inline-flex ${className}`}>
-      <select className="field appearance-none pe-9 w-full" value={value} onChange={(e) => onChange(e.target.value as T)} {...rest}>
+      <select
+        className="field appearance-none pe-9 w-full"
+        value={value}
+        onChange={(e) => onChange(e.target.value as T)}
+        {...rest}
+      >
         {options.map((o) => (
-          <option key={o.value} value={o.value} lang={o.lang}>{o.label}</option>
+          <option key={o.value} value={o.value} lang={o.lang} disabled={o.disabled}>
+            {o.label}
+          </option>
         ))}
       </select>
-      <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 end-3 grid place-content-center text-fg-3">
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-y-0 end-3 grid place-content-center text-fg-3"
+      >
         <Icon name="chevron" size={14} />
       </span>
     </span>
   );
 }
 
-export function Checkbox({ checked, onChange, label, disabled, className = "" }: {
+export function Checkbox({
+  checked,
+  onChange,
+  label,
+  disabled,
+  className = "",
+}: {
   checked: boolean;
   onChange: (v: boolean) => void;
   label: ReactNode;
@@ -76,7 +124,13 @@ export function Checkbox({ checked, onChange, label, disabled, className = "" }:
 }) {
   return (
     <label className={`inline-flex items-center gap-2.5 ${disabled ? "opacity-60" : "cursor-pointer"} ${className}`}>
-      <input type="checkbox" className="cb" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+      <input
+        type="checkbox"
+        className="cb"
+        checked={checked}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.checked)}
+      />
       <span className="min-w-0">{label}</span>
     </label>
   );

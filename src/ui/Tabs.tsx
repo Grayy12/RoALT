@@ -3,7 +3,14 @@ import { isRtl } from "../i18n";
 import { Icon, type IconName } from "./Icon";
 import { useLiquid } from "./motion";
 
-export function Tabs<T extends string | number>({ label, value, onChange, items, panelId, className = "" }: {
+export function Tabs<T extends string | number>({
+  label,
+  value,
+  onChange,
+  items,
+  panelId,
+  className = "",
+}: {
   label: string;
   value: T;
   onChange: (v: T) => void;
@@ -21,12 +28,23 @@ export function Tabs<T extends string | number>({ label, value, onChange, items,
     const focused = enabled.findIndex((i) => String(i.value) === from);
     const at = focused >= 0 ? focused : enabled.findIndex((i) => i.value === value);
     const back = isRtl() ? "ArrowRight" : "ArrowLeft";
-    const next = e.key === back ? at - 1 : e.key === (isRtl() ? "ArrowLeft" : "ArrowRight") ? at + 1 : e.key === "Home" ? 0 : e.key === "End" ? enabled.length - 1 : null;
+    const next =
+      e.key === back
+        ? at - 1
+        : e.key === (isRtl() ? "ArrowLeft" : "ArrowRight")
+          ? at + 1
+          : e.key === "Home"
+            ? 0
+            : e.key === "End"
+              ? enabled.length - 1
+              : null;
     if (next === null) return;
     e.preventDefault();
     const to = enabled[(next + enabled.length) % enabled.length];
     onChange(to.value);
-    requestAnimationFrame(() => list.current?.querySelector<HTMLElement>(`[data-value="${CSS.escape(String(to.value))}"]`)?.focus());
+    requestAnimationFrame(() =>
+      list.current?.querySelector<HTMLElement>(`[data-value="${CSS.escape(String(to.value))}"]`)?.focus(),
+    );
   };
   return (
     <div ref={list} role="tablist" aria-label={label} className={`seg-group ${className}`} data-thumb onKeyDown={key}>

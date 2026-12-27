@@ -110,7 +110,12 @@ pub struct Guard {
 }
 
 impl Guard {
-    pub fn sample(&mut self, cpu_pct: Option<f64>, gpu_pct: Option<f64>, commit: Option<(u64, u64, u64)>) -> Option<Limit> {
+    pub fn sample(
+        &mut self,
+        cpu_pct: Option<f64>,
+        gpu_pct: Option<f64>,
+        commit: Option<(u64, u64, u64)>,
+    ) -> Option<Limit> {
         if let Some((commit_mb, limit_mb, avail_mb)) = commit
             && limit_mb > 0
             && (commit_mb as f64 > limit_mb as f64 * COMMIT_MAX || avail_mb < AVAIL_MIN_MB)
@@ -210,7 +215,10 @@ mod tests {
     fn stability_and_launch_data() {
         assert_eq!(stability(10.0, 9.9), Some(990));
         assert_eq!(stability(0.0, 9.9), None);
-        assert_eq!(launch_data("abcdefghabcdefgh", 3, Preset::W, false), r#"{"v":1,"r":"abcdefghabcdefgh","k":3,"p":"W","m":0}"#);
+        assert_eq!(
+            launch_data("abcdefghabcdefgh", 3, Preset::W, false),
+            r#"{"v":1,"r":"abcdefghabcdefgh","k":3,"p":"W","m":0}"#
+        );
         assert!(launch_data("local", 199, Preset::M, true).len() <= 80);
     }
 }

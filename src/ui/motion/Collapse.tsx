@@ -14,8 +14,19 @@ export function Collapse({ open, className, children }: { open: boolean; classNa
           className={className}
           style={{ overflow: "clip", overflowClipMargin: 4 }}
           initial={{ height: 0, opacity: 0 }}
-          animate={{ height: "auto", opacity: 1, transition: { height, opacity: { ...TWEEN.fade, delay: reduced ? 0 : 0.04 } } }}
-          exit={{ height: 0, opacity: 0, transition: { height: reduced ? { duration: 0, delay: TWEEN.exit.duration } : TWEEN.exit, opacity: TWEEN.exit } }}
+          animate={{
+            height: "auto",
+            opacity: 1,
+            transition: { height, opacity: { ...TWEEN.fade, delay: reduced ? 0 : 0.04 } },
+          }}
+          exit={{
+            height: 0,
+            opacity: 0,
+            transition: {
+              height: reduced ? { duration: 0, delay: TWEEN.exit.duration } : TWEEN.exit,
+              opacity: TWEEN.exit,
+            },
+          }}
         >
           {children}
         </motion.div>

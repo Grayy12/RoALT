@@ -25,7 +25,19 @@ function movesAPixel(el: Element, from: number, to: number) {
   return !width || to === 0 || to === 100 || (Math.abs(to - from) / 100) * width * devicePixelRatio >= HALF_DEVICE_PX;
 }
 
-export function Meter({ value, max = 100, label, tone, className = "" }: { value: number | null; max?: number; label: string; tone?: Tone | "accent"; className?: string }) {
+export function Meter({
+  value,
+  max = 100,
+  label,
+  tone,
+  className = "",
+}: {
+  value: number | null;
+  max?: number;
+  label: string;
+  tone?: Tone | "accent";
+  className?: string;
+}) {
   const pct = value === null ? 0 : Math.max(0, Math.min(100, (value / max) * 100));
   const fill = useRef<HTMLSpanElement>(null);
   const [initialPct] = useState(pct);
@@ -46,12 +58,28 @@ export function Meter({ value, max = 100, label, tone, className = "" }: { value
       aria-valuenow={value ?? undefined}
       className={`meter ${className}`}
     >
-      <span ref={fill} className="meter-fill" style={{ "--pct": `${initialPct}%`, background: tone && tone !== "accent" ? TONE_COLOR[tone] : undefined } as CSSProperties} />
+      <span
+        ref={fill}
+        className="meter-fill"
+        style={
+          {
+            "--pct": `${initialPct}%`,
+            background: tone && tone !== "accent" ? TONE_COLOR[tone] : undefined,
+          } as CSSProperties
+        }
+      />
     </span>
   );
 }
 
-export function Dial({ value, label, text, tone = "neutral", size = 64, stroke = 4 }: {
+export function Dial({
+  value,
+  label,
+  text,
+  tone = "neutral",
+  size = 64,
+  stroke = 4,
+}: {
   value: number | null;
   label: string;
   text?: (n: number) => string;
@@ -64,7 +92,15 @@ export function Dial({ value, label, text, tone = "neutral", size = 64, stroke =
   const pct = value === null ? 0 : Math.max(0, Math.min(100, value));
   const color = tone === "accent" ? "var(--accent-text)" : TONE_COLOR[tone];
   return (
-    <span className="dial" style={{ width: size, height: size }} role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value ?? undefined}>
+    <span
+      className="dial"
+      style={{ width: size, height: size }}
+      role="meter"
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={value ?? undefined}
+    >
       <svg viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
         <circle className="dial-track" cx={size / 2} cy={size / 2} r={r} strokeWidth={stroke} />
         <motion.circle
@@ -80,7 +116,11 @@ export function Dial({ value, label, text, tone = "neutral", size = 64, stroke =
           transition={SPRING.size}
         />
       </svg>
-      <Num value={value} format={text ?? ((n) => t("settings.percent", { n: Math.round(n) }))} className="relative text-[13px] font-semibold" />
+      <Num
+        value={value}
+        format={text ?? ((n) => t("settings.percent", { n: Math.round(n) }))}
+        className="relative text-[13px] font-semibold"
+      />
     </span>
   );
 }

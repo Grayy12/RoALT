@@ -13,7 +13,13 @@ import "./vault.css";
 
 type Note = { ok: boolean; text: string; by?: "copy" | "save" };
 
-export function RecoveryCodeStep({ code, saved, onSaved, refused, onDone }: {
+export function RecoveryCodeStep({
+  code,
+  saved,
+  onSaved,
+  refused,
+  onDone,
+}: {
   code: string;
   saved: boolean;
   onSaved: (saved: boolean) => void;
@@ -31,10 +37,14 @@ export function RecoveryCodeStep({ code, saved, onSaved, refused, onDone }: {
     const err = asError(e);
     if (err.kind !== "cancelled") setNote({ ok: false, text: friendly(err) });
   };
-  const copy = () => api.vaultRecoveryCopy(code).then(() => setNote({ ok: true, text: t("vault.recovery.copied"), by: "copy" }), failed);
+  const copy = () =>
+    api.vaultRecoveryCopy(code).then(() => setNote({ ok: true, text: t("vault.recovery.copied"), by: "copy" }), failed);
   async function saveToFile() {
     try {
-      const path = await saveFile({ defaultPath: "RoALT-recovery-code.txt", filters: [{ name: t("vault.recovery.fileFilter"), extensions: ["txt"] }] });
+      const path = await saveFile({
+        defaultPath: "RoALT-recovery-code.txt",
+        filters: [{ name: t("vault.recovery.fileFilter"), extensions: ["txt"] }],
+      });
       if (!path) return;
       await api.vaultRecoverySave(path, code);
       setNote({ ok: true, text: t("vault.recovery.savedTo"), by: "save" });
@@ -46,7 +56,6 @@ export function RecoveryCodeStep({ code, saved, onSaved, refused, onDone }: {
   return (
     <div className="dlg-body flex flex-col gap-4">
       <p className="text-fg-2">{t("vault.recovery.showText")}</p>
-      {/* Left to right in every language: bidi would reorder its inline-block groups. */}
       <output className="vault-code selectable mono" dir="ltr" aria-label={t("vault.recovery.code")}>
         {code.split("-").map((group, i) => (
           <Fragment key={i}>
@@ -92,7 +101,9 @@ export function RecoveryCodeStep({ code, saved, onSaved, refused, onDone }: {
         <div ref={tick} className={refused ? (refused % 2 ? "shake" : "shake2") : undefined}>
           <Checkbox checked={saved} onChange={onSaved} label={t("vault.recovery.savedTick")} />
         </div>
-        <Button variant="primary" className="vault-done" disabled={!saved} onClick={onDone}>{t("common.done")}</Button>
+        <Button variant="primary" className="vault-done" disabled={!saved} onClick={onDone}>
+          {t("common.done")}
+        </Button>
       </div>
     </div>
   );
@@ -104,7 +115,16 @@ export function RecoveryCodeDialog({ code, onClose }: { code: string | null; onC
   const close = () => (gate.saved ? onClose() : setGate({ ...gate, refused: gate.refused + 1 }));
   return (
     <Dialog open={!!code} onClose={close} title={t("vault.recovery.showTitle")} width={460}>
-      {code && <RecoveryCodeStep key={code} code={code} saved={gate.saved} onSaved={(saved) => setGate({ ...gate, saved })} refused={gate.refused} onDone={close} />}
+      {code && (
+        <RecoveryCodeStep
+          key={code}
+          code={code}
+          saved={gate.saved}
+          onSaved={(saved) => setGate({ ...gate, saved })}
+          refused={gate.refused}
+          onDone={close}
+        />
+      )}
     </Dialog>
   );
 }

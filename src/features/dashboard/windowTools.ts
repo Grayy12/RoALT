@@ -12,7 +12,9 @@ export function useWindowTools() {
   const [busy, setBusy] = useState(false);
   const act = (f: () => Promise<unknown>) => {
     setBusy(true);
-    return f().catch(toastError).finally(() => setBusy(false));
+    return f()
+      .catch(toastError)
+      .finally(() => setBusy(false));
   };
   return {
     busy,
@@ -20,7 +22,9 @@ export function useWindowTools() {
       act(() =>
         api.instancesTile(micro).then((n) => {
           const layoutOn = (settings?.windowLayout ?? "off") !== "off";
-          const could = running.filter((i) => !(layoutOn && accounts?.find((a) => a.id === i.accountId)?.fullQuality)).length;
+          const could = running.filter(
+            (i) => !(layoutOn && accounts?.find((a) => a.id === i.accountId)?.fullQuality),
+          ).length;
           if (n < could) toast(t("dashboard.laidOut", { count: n }));
         }),
       ),

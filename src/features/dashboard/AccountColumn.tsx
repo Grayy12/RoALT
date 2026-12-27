@@ -11,7 +11,10 @@ import { Meter } from "../../ui/Meter";
 import { Num } from "../../ui/motion";
 import { toast } from "../../ui/Toast";
 import { DetailCookie } from "../accounts/DetailCookie";
-import { PresenceBlock, RecentServers, Section, StatusLine } from "../accounts/DetailOverview";
+import { PresenceBlock } from "../accounts/detailOverview/PresenceBlock";
+import { RecentServers } from "../accounts/detailOverview/RecentServers";
+import { StatusLine } from "../accounts/detailOverview/StatusLine";
+import { Section } from "../accounts/DetailSection";
 import { accountName, useRemoveAccounts } from "../accounts/shared";
 import { signInAgain } from "../accounts/SignInAgainDialog";
 import { mb, pct } from "../monitor/format";
@@ -65,7 +68,14 @@ export function AccountColumn({ account: a, inst }: { account: AccountSummary; i
           </Button>
         </div>
       </Section>
-      {vault && settings && <DetailCookie account={a} vaultMode={vault.mode} clipboardSeconds={settings.clipboardClearSeconds} label={t("accounts.detail.cookie")} />}
+      {vault && settings && (
+        <DetailCookie
+          account={a}
+          vaultMode={vault.mode}
+          clipboardSeconds={settings.clipboardClearSeconds}
+          label={t("accounts.detail.cookie")}
+        />
+      )}
 
       {removing.dialogs}
     </aside>

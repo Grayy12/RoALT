@@ -30,9 +30,18 @@ export function useGameDetails() {
 }
 
 function Details({ placeId, titleId, onClose }: { placeId: number; titleId: string; onClose: () => void }) {
-  const game = useQuery({ queryKey: qk.game(placeId), queryFn: () => api.gameInfo(placeId), staleTime: (q) => (q.state.data?.iconUrl ? Infinity : 0) });
+  const game = useQuery({
+    queryKey: qk.game(placeId),
+    queryFn: () => api.gameInfo(placeId),
+    staleTime: (q) => (q.state.data?.iconUrl ? Infinity : 0),
+  });
   const g = game.data;
-  const stats = useQuery({ queryKey: qk.gameStats(g?.universeId ?? 0), queryFn: () => api.gameStats(g!.universeId), enabled: !!g, staleTime: 0 });
+  const stats = useQuery({
+    queryKey: qk.gameStats(g?.universeId ?? 0),
+    queryFn: () => api.gameStats(g!.universeId),
+    enabled: !!g,
+    staleTime: 0,
+  });
   const s = stats.data;
   const genre = s?.genre && (s.subgenre ? `${s.genre} · ${s.subgenre}` : s.genre);
   return (
@@ -44,7 +53,13 @@ function Details({ placeId, titleId, onClose }: { placeId: number; titleId: stri
             {g?.name ?? t("game.detailsTip")}
             {s?.archived && <span className="tag ms-2 align-middle">{t("game.archived")}</span>}
           </h2>
-          {g && <span className="text-[13px] text-fg-2 truncate">{genre ? `${t("servers.byCreator", { creator: g.creator })} · ${genre}` : t("servers.byCreator", { creator: g.creator })}</span>}
+          {g && (
+            <span className="text-[13px] text-fg-2 truncate">
+              {genre
+                ? `${t("servers.byCreator", { creator: g.creator })} · ${genre}`
+                : t("servers.byCreator", { creator: g.creator })}
+            </span>
+          )}
         </div>
         <IconButton icon="x" label={t("common.close")} onClick={onClose} />
       </div>
@@ -71,7 +86,8 @@ function day(iso: string | null): Stat[1] {
   return d && !Number.isNaN(d.getTime()) ? fmtDate(d, { dateStyle: "medium" }) : null;
 }
 
-const avatar = (v: string) => (v === "MorphToR6" ? "R6" : v === "MorphToR15" ? "R15" : v === "PlayerChoice" ? t("game.avatarChoice") : v);
+const avatar = (v: string) =>
+  v === "MorphToR6" ? "R6" : v === "MorphToR15" ? "R15" : v === "PlayerChoice" ? t("game.avatarChoice") : v;
 
 function age(s: GameStats): Stat[1] {
   const r = s.ageRating;
@@ -118,14 +134,23 @@ function Body({ s }: { s: GameStats }) {
           ]}
         />
         <div id={panelId} role="tabpanel">
-          {tab === "passes" ? <Passes list={s.passes} more={s.morePasses} /> : <Badges list={s.badges} more={s.moreBadges} />}
+          {tab === "passes" ? (
+            <Passes list={s.passes} more={s.morePasses} />
+          ) : (
+            <Badges list={s.badges} more={s.moreBadges} />
+          )}
         </div>
       </div>
     </>
   );
 }
 
-export function Listed<T extends { id: number; name: string; iconUrl: string | null }>({ list, more, empty, side }: {
+export function Listed<T extends { id: number; name: string; iconUrl: string | null }>({
+  list,
+  more,
+  empty,
+  side,
+}: {
   list: T[] | null;
   more: boolean;
   empty: string;
@@ -138,7 +163,11 @@ export function Listed<T extends { id: number; name: string; iconUrl: string | n
       <ul className="flex flex-col">
         {list.map((i) => (
           <li key={i.id} className="flex items-center gap-3 py-2 border-b border-line last:border-b-0 min-w-0">
-            {i.iconUrl ? <img src={i.iconUrl} alt="" className="w-9 h-9 rounded-[var(--r-sm)] flex-none" loading="lazy" /> : <span aria-hidden="true" className="w-9 h-9 flex-none" />}
+            {i.iconUrl ? (
+              <img src={i.iconUrl} alt="" className="w-9 h-9 rounded-[var(--r-sm)] flex-none" loading="lazy" />
+            ) : (
+              <span aria-hidden="true" className="w-9 h-9 flex-none" />
+            )}
             <span className="flex-1 min-w-0 truncate">{i.name}</span>
             {side(i)}
           </li>
@@ -156,7 +185,11 @@ function Passes({ list, more }: { list: GamePass[] | null; more: boolean }) {
       list={sorted}
       more={more}
       empty={t("game.noPasses")}
-      side={(p) => <span className={`mono flex-none ${p.price === null ? "text-fg-3" : ""}`}>{p.price === null ? t("game.offSale") : t("game.price", { price: fmtNum(p.price) })}</span>}
+      side={(p) => (
+        <span className={`mono flex-none ${p.price === null ? "text-fg-3" : ""}`}>
+          {p.price === null ? t("game.offSale") : t("game.price", { price: fmtNum(p.price) })}
+        </span>
+      )}
     />
   );
 }
@@ -170,8 +203,13 @@ function Badges({ list, more }: { list: GameBadge[] | null; more: boolean }) {
       empty={t("game.noBadges")}
       side={(b) => (
         <span className="flex-none flex flex-col items-end text-[13px]">
-          <span className="mono">{t("game.rarity", { pct: fmtNum(b.winRate, { style: "percent", maximumSignificantDigits: 2 }) })}</span>
-          <span className="text-fg-3" title={t("game.won", { day: fmtNum(b.awardedYesterday), ever: fmtNum(b.awarded) })}>
+          <span className="mono">
+            {t("game.rarity", { pct: fmtNum(b.winRate, { style: "percent", maximumSignificantDigits: 2 }) })}
+          </span>
+          <span
+            className="text-fg-3"
+            title={t("game.won", { day: fmtNum(b.awardedYesterday), ever: fmtNum(b.awarded) })}
+          >
             {t("game.won", { day: compact(b.awardedYesterday), ever: compact(b.awarded) })}
           </span>
         </span>

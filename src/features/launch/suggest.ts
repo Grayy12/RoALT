@@ -7,7 +7,12 @@ export function isBareWord(text: string): boolean {
   return q.length >= 2 && q.length <= 50 && !/[/:]/.test(q) && !/^\d+$/.test(q) && !q.startsWith("@") && !GUID.test(q);
 }
 
-export function localMatches<F extends { name: string }, R extends { name: string }>(q: string, favourites: F[], recent: R[], limit = 5) {
+export function localMatches<F extends { name: string }, R extends { name: string }>(
+  q: string,
+  favourites: F[],
+  recent: R[],
+  limit = 5,
+) {
   const needle = fold(q.trim());
   const hit = (x: { name: string }) => fold(x.name).includes(needle);
   const favs = favourites.filter(hit).slice(0, limit);

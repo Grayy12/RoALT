@@ -1,7 +1,9 @@
 export class MeterStore {
   constructor(sql) {
     this.sql = sql;
-    sql.exec(`CREATE TABLE IF NOT EXISTS days (day TEXT PRIMARY KEY, used INTEGER NOT NULL, flushed INTEGER NOT NULL DEFAULT 0)`);
+    sql.exec(
+      `CREATE TABLE IF NOT EXISTS days (day TEXT PRIMARY KEY, used INTEGER NOT NULL, flushed INTEGER NOT NULL DEFAULT 0)`,
+    );
   }
 
   used(day) {
@@ -11,7 +13,11 @@ export class MeterStore {
   take(day, n, limit) {
     const used = this.used(day);
     if (used + n > limit) return { ok: false, used };
-    this.sql.exec(`INSERT INTO days (day, used) VALUES (?, ?) ON CONFLICT (day) DO UPDATE SET used = used + excluded.used`, day, n);
+    this.sql.exec(
+      `INSERT INTO days (day, used) VALUES (?, ?) ON CONFLICT (day) DO UPDATE SET used = used + excluded.used`,
+      day,
+      n,
+    );
     return { ok: true, used: used + n };
   }
 

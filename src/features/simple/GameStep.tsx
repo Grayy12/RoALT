@@ -4,17 +4,27 @@ import { useGame } from "../../data";
 import { fmtNum, t, tx } from "../../i18n";
 import { Button } from "../../ui/Button";
 import { Input } from "../../ui/Field";
+import { Icon } from "../../ui/Icon";
 import { toast, toastError } from "../../ui/Toast";
-import { GameArt } from "./parts";
+import { Choice, GameArt } from "./parts";
 import { gameOf, useGameSearch, usePopular, useRecents, type Play } from "./play";
 import { isLink, SEARCH_MAX, searchable, type Game } from "./rules";
 
 function Tile({ game, p }: { game: Game; p: Play }) {
   return (
-    <button type="button" className="simple-game" aria-pressed={p.placeId === game.placeId} onClick={() => p.pickGame(game)}>
+    <button
+      type="button"
+      className="simple-game"
+      aria-pressed={p.placeId === game.placeId}
+      onClick={() => p.pickGame(game)}
+    >
       <GameArt url={game.iconUrl} />
       <span className="simple-game-name">{game.name}</span>
-      {!!game.playing && <span className="simple-dim">{tx("servers.playing", { count: game.playing, num: fmtNum(game.playing) }, { dim: (s) => s })}</span>}
+      {!!game.playing && (
+        <span className="simple-dim">
+          {tx("servers.playing", { count: game.playing, num: fmtNum(game.playing) }, { dim: (s) => s })}
+        </span>
+      )}
     </button>
   );
 }
@@ -38,12 +48,24 @@ function Found({ p, text }: { p: Play; text: string }) {
   return (
     <section>
       <p role="status" className="simple-dim mb-3">
-        {found.failed ? t("simple.searchFailed") : found.games.length ? t("launch.search.games") : found.settled ? t("simple.searchNone") : t("launch.search.searching")}
+        {found.failed
+          ? t("simple.searchFailed")
+          : found.games.length
+            ? t("launch.search.games")
+            : found.settled
+              ? t("simple.searchNone")
+              : t("launch.search.searching")}
       </p>
       {found.failed ? (
-        <Button size="md" icon="refresh" onClick={found.retry}>{t("common.tryAgain")}</Button>
+        <Button size="md" icon="refresh" onClick={found.retry}>
+          {t("common.tryAgain")}
+        </Button>
       ) : (
-        <div className="simple-games">{found.games.map((g) => <Tile key={g.placeId} game={g} p={p} />)}</div>
+        <div className="simple-games">
+          {found.games.map((g) => (
+            <Tile key={g.placeId} game={g} p={p} />
+          ))}
+        </div>
       )}
     </section>
   );
@@ -91,12 +113,39 @@ export function GameStep({ p, text, setText }: { p: Play; text: string; setText:
         <Found p={p} text={text} />
       ) : (
         <>
-          {recents.length > 0 && <Shelf title={t("simple.lately")}>{recents.map((id) => <RecentTile key={id} placeId={id} p={p} />)}</Shelf>}
-          {popular.games.length > 0 && <Shelf title={t("simple.popular")}>{popular.games.map((g) => <Tile key={g.placeId} game={g} p={p} />)}</Shelf>}
+          <Choice
+            on={p.join.kind === "home"}
+            lead={
+              <span aria-hidden="true" className="simple-initial">
+                <Icon name="home" size={18} />
+              </span>
+            }
+            title={t("launch.target.home")}
+            text={t("simple.homePageText")}
+            onPick={p.pickHome}
+          />
+          {recents.length > 0 && (
+            <Shelf title={t("simple.lately")}>
+              {recents.map((id) => (
+                <RecentTile key={id} placeId={id} p={p} />
+              ))}
+            </Shelf>
+          )}
+          {popular.games.length > 0 && (
+            <Shelf title={t("simple.popular")}>
+              {popular.games.map((g) => (
+                <Tile key={g.placeId} game={g} p={p} />
+              ))}
+            </Shelf>
+          )}
           {popular.isError && (
             <div className="flex flex-col items-start gap-3">
-              <p role="status" className="simple-dim">{t("simple.searchFailed")}</p>
-              <Button size="md" icon="refresh" onClick={() => void popular.refetch()}>{t("common.tryAgain")}</Button>
+              <p role="status" className="simple-dim">
+                {t("simple.searchFailed")}
+              </p>
+              <Button size="md" icon="refresh" onClick={() => void popular.refetch()}>
+                {t("common.tryAgain")}
+              </Button>
             </div>
           )}
         </>

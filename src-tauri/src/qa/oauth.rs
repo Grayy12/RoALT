@@ -64,7 +64,9 @@ pub fn is_callback(link: &str) -> bool {
 fn answer(pending: &mut Option<Pending>, link: &str, now: i64) -> Callback {
     let Some(u) = Url::parse(link).ok().filter(|_| is_callback(link)) else { return Callback::Ignored };
     let q = |k: &str| u.query_pairs().find(|(n, _)| n == k).map(|(_, v)| v.into_owned());
-    let started = pending.as_ref().is_some_and(|p| now - p.at < PENDING_FOR_MS && q("state").as_deref() == Some(p.state.as_str()));
+    let started = pending
+        .as_ref()
+        .is_some_and(|p| now - p.at < PENDING_FOR_MS && q("state").as_deref() == Some(p.state.as_str()));
     if !started {
         log::info!("QA sign-in: ignored a callback RoALT didn't start or that came too late");
         return Callback::Ignored;
@@ -89,7 +91,10 @@ mod tests {
 
     #[test]
     fn pkce_matches_rfc_7636() {
-        assert_eq!(challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
+        assert_eq!(
+            challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
+            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+        );
         let v = random();
         assert_eq!(v.len(), 43, "a 256-bit verifier");
         assert_ne!(v, random());
@@ -97,7 +102,12 @@ mod tests {
 
     #[test]
     fn the_authorize_link_carries_pkce_state_and_nonce() {
-        let p = Pending { state: "s1".into(), verifier: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk".into(), nonce: "n1".into(), at: 0 };
+        let p = Pending {
+            state: "s1".into(),
+            verifier: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk".into(),
+            nonce: "n1".into(),
+            at: 0,
+        };
         let u = Url::parse(&authorize_url("123", &p)).unwrap();
         assert_eq!(u.host_str(), Some("apis.roblox.com"));
         let q: Vec<(String, String)> = u.query_pairs().into_owned().collect();
@@ -131,14 +141,25 @@ mod tests {
         assert_eq!(answer(&mut p, "roalt://qa/callback?code=c0de&state=abc", now + 2), Callback::Ignored, "used once");
 
         let mut late = pending(now);
-        assert_eq!(answer(&mut late, "roalt://qa/callback?code=c0de&state=abc", now + PENDING_FOR_MS), Callback::Ignored);
+        assert_eq!(
+            answer(&mut late, "roalt://qa/callback?code=c0de&state=abc", now + PENDING_FOR_MS),
+            Callback::Ignored
+        );
         let mut none = None;
-        assert_eq!(answer(&mut none, "roalt://qa/callback?code=c0de&state=abc", now), Callback::Ignored, "RoALT restarted mid-flow");
+        assert_eq!(
+            answer(&mut none, "roalt://qa/callback?code=c0de&state=abc", now),
+            Callback::Ignored,
+            "RoALT restarted mid-flow"
+        );
     }
 
     #[test]
     fn a_denied_or_empty_answer_is_cancelled() {
-        for link in ["roalt://qa/callback?error=access_denied&state=abc", "roalt://qa/callback?state=abc", "roalt://qa/callback?code=&state=abc"] {
+        for link in [
+            "roalt://qa/callback?error=access_denied&state=abc",
+            "roalt://qa/callback?state=abc",
+            "roalt://qa/callback?code=&state=abc",
+        ] {
             let mut p = pending(0);
             assert_eq!(answer(&mut p, link, 1), Callback::Cancelled, "{link}");
             assert!(p.is_none());

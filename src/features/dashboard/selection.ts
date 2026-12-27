@@ -1,4 +1,10 @@
-export function pick(sel: ReadonlySet<string>, order: readonly string[], id: string, anchor: string | null, range: boolean): Set<string> {
+export function pick(
+  sel: ReadonlySet<string>,
+  order: readonly string[],
+  id: string,
+  anchor: string | null,
+  range: boolean,
+): Set<string> {
   const next = new Set(sel);
   const [from, to] = [anchor === null ? -1 : order.indexOf(anchor), order.indexOf(id)];
   if (range && from >= 0 && to >= 0) {
@@ -7,4 +13,5 @@ export function pick(sel: ReadonlySet<string>, order: readonly string[], id: str
   return next;
 }
 
-export const pruned = (sel: ReadonlySet<string>, ids: readonly string[]): ReadonlySet<string> => new Set(ids.filter((id) => sel.has(id)));
+export const pruned = (sel: ReadonlySet<string>, ids: readonly string[]): ReadonlySet<string> =>
+  new Set(ids.filter((id) => sel.has(id)));

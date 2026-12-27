@@ -2,7 +2,4 @@
 import type { RoomLimit } from "./RoomLimit";
 import type { TunerPick } from "./TunerPick";
 
-/**
- * Lighter launch knobs the Tuner measured for new alts in the game at `place_id`. `saving_pct` is how much less of `limit` each alt used; `more` is the room with them.
- */
 export type TunerSuggestion = { id: string, placeId: number, universeId: number | null, pick: TunerPick, limit: RoomLimit, savingPct: number, more: number, };

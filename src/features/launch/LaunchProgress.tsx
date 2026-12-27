@@ -11,15 +11,30 @@ import { browseAs } from "../../app/navigation";
 import { useLaunchActivity, type LaunchRow } from "./launchQueue";
 import "./launch.css";
 
-const STEPS: Key[] = ["launch.batch.stepTicket", "launch.batch.stepRun", "launch.batch.stepJoin", "launch.batch.stepIn"];
+const STEPS: Key[] = [
+  "launch.batch.stepTicket",
+  "launch.batch.stepRun",
+  "launch.batch.stepJoin",
+  "launch.batch.stepIn",
+];
 type Kind = Exclude<BulkStage["kind"], "failed">;
-const AT: Record<Kind, number> = { queued: -1, ticket: 0, starting: 1, joining: 2, inGame: 4, done: 4, cancelled: -1 };
+const AT: Record<Kind, number> = {
+  queued: -1,
+  ticket: 0,
+  starting: 1,
+  joining: 2,
+  inGame: 4,
+  atHome: 4,
+  done: 4,
+  cancelled: -1,
+};
 const NOTE: Record<Kind, Key> = {
   queued: "launch.batch.queued",
   ticket: "launch.batch.ticket",
   starting: "launch.batch.starting",
   joining: "launch.batch.joining",
   inGame: "launch.batch.inGameNote",
+  atHome: "launch.batch.atHome",
   done: "launch.batch.doneNote",
   cancelled: "launch.batch.cancelled",
 };
@@ -31,7 +46,13 @@ function pips(r: LaunchRow, done: boolean) {
   return STEPS.map((_, i) => (i < at ? "done" : i === at ? live : undefined));
 }
 
-export function LaunchProgress({ onPick, variant = "full" }: { onPick: (ids: number[]) => void; variant?: "full" | "island" }) {
+export function LaunchProgress({
+  onPick,
+  variant = "full",
+}: {
+  onPick: (ids: number[]) => void;
+  variant?: "full" | "island";
+}) {
   const shown = useLaunchActivity();
   const last = useRef(shown);
   if (shown) last.current = shown;
@@ -50,30 +71,52 @@ export function LaunchProgress({ onPick, variant = "full" }: { onPick: (ids: num
   const open = openId === a.id;
   const stoppable = a.kind === "batch" || a.rows.some((r) => r.stage.kind === "queued");
   const words = [
-    a.rows.some((r) => r.stage.kind === "done") ? t("launch.batch.inGameDone") : t("launch.batch.inGame"),
+    a.home
+      ? t("launch.batch.atHome")
+      : a.rows.some((r) => r.stage.kind === "done")
+        ? t("launch.batch.inGameDone")
+        : t("launch.batch.inGame"),
     a.failed ? t("launch.batch.failed", { count: a.failed }) : null,
     a.done ? t("launch.batch.finished") : null,
   ]
     .filter(Boolean)
     .join(" · ");
-  const [tone, shape] = a.failed ? (["attention", "diamond"] as const) : a.ok === n ? (["ok", "dot"] as const) : (["neutral", "ring"] as const);
+  const [tone, shape] = a.failed
+    ? (["attention", "diamond"] as const)
+    : a.ok === n
+      ? (["ok", "dot"] as const)
+      : (["neutral", "ring"] as const);
   const rows = (
     <>
       <div aria-hidden="true" className="launch-row-grid pt-3 text-xs font-medium text-fg-3">
         <span />
         <span className="launch-pips">
-          {STEPS.map((s) => <span key={s} className="truncate">{t(s)}</span>)}
+          {STEPS.map((s) => (
+            <span key={s} className="truncate">
+              {t(s)}
+            </span>
+          ))}
         </span>
       </div>
       <ol ref={list} className={`scroll ${island ? "max-h-[300px]" : "max-h-[40vh]"}`}>
         {a.rows.map((r) => {
           const s = r.stage;
-          const note = s.kind === "failed" ? t("launch.batch.failedNote", { message: s.message }) : s.kind === "inGame" && r.job ? t("launch.batch.inGameJob", { job: r.job.slice(0, 8) }) : t(NOTE[s.kind]);
+          const note =
+            s.kind === "failed"
+              ? t("launch.batch.failedNote", { message: s.message })
+              : s.kind === "inGame" && r.job
+                ? t("launch.batch.inGameJob", { job: r.job.slice(0, 8) })
+                : t(NOTE[s.kind]);
           return (
-            <li key={r.accountId} className={`launch-row-grid items-center gap-y-1 py-2.5 border-b border-line last:border-b-0 ${s.kind === "cancelled" ? "opacity-55" : ""}`}>
+            <li
+              key={r.accountId}
+              className={`launch-row-grid items-center gap-y-1 py-2.5 border-b border-line last:border-b-0 ${s.kind === "cancelled" ? "opacity-55" : ""}`}
+            >
               <span className="flex items-center gap-2.5 min-w-0">
                 {r.account && <Avatar account={r.account} size={20} />}
-                <span className="truncate font-medium">{r.account ? accountName(r.account) : t("launch.accountN", { id: r.accountId })}</span>
+                <span className="truncate font-medium">
+                  {r.account ? accountName(r.account) : t("launch.accountN", { id: r.accountId })}
+                </span>
               </span>
               <span aria-hidden="true" className="launch-pips">
                 {pips(r, a.done).map((p, i) => (
@@ -82,10 +125,16 @@ export function LaunchProgress({ onPick, variant = "full" }: { onPick: (ids: num
                   </span>
                 ))}
               </span>
-              <span className={`mono col-span-2 ps-[30px] text-xs ${s.kind === "failed" ? "text-attention" : s.kind === "inGame" ? "text-fg" : "text-fg-3"}`}>{note}</span>
+              <span
+                className={`mono col-span-2 ps-[30px] text-xs ${s.kind === "failed" ? "text-attention" : s.kind === "inGame" || s.kind === "atHome" ? "text-fg" : "text-fg-3"}`}
+              >
+                {note}
+              </span>
               {r.account?.status === "challenged" && (
                 <span className="col-span-2 ps-[30px]">
-                  <Button size="sm" icon="globe" onClick={() => browseAs(r.accountId)}>{t("accounts.detail.unlock")}</Button>
+                  <Button size="sm" icon="globe" onClick={() => browseAs(r.accountId)}>
+                    {t("accounts.detail.unlock")}
+                  </Button>
                 </span>
               )}
             </li>
@@ -97,30 +146,60 @@ export function LaunchProgress({ onPick, variant = "full" }: { onPick: (ids: num
 
   return (
     <Collapse open={!!shown}>
-      <section aria-label={a.title} className={`launch-progress ${island ? "p-1.5" : "well px-4 py-2.5"} flex flex-col`}>
+      <section
+        aria-label={a.title}
+        className={`launch-progress ${island ? "p-1.5" : "well px-4 py-2.5"} flex flex-col`}
+      >
         <div className="flex items-center gap-2.5 min-w-0 min-h-8">
           <Swap k={fold ? "fold" : "run"} className="flex-1 min-w-0">
             {fold ? (
-              <button type="button" className="launch-fold flex items-center gap-2 min-w-0 text-start" aria-expanded={open} onClick={() => setOpenId(open ? null : a.id)}>
-                <span aria-hidden="true" className="status-mark" data-shape={shape} style={{ color: TONE_COLOR[tone] }} />
+              <button
+                type="button"
+                className="launch-fold flex items-center gap-2 min-w-0 text-start"
+                aria-expanded={open}
+                onClick={() => setOpenId(open ? null : a.id)}
+              >
+                <span
+                  aria-hidden="true"
+                  className="status-mark"
+                  data-shape={shape}
+                  style={{ color: TONE_COLOR[tone] }}
+                />
                 <span className="font-medium flex-none">{a.title}</span>
-                <span className="mono flex-none">{a.ok}/{n}</span>
+                <span className="mono flex-none">
+                  {a.ok}/{n}
+                </span>
                 <span className="text-fg-2 truncate">{words}</span>
                 <Icon name="chevron" size={12} className="launch-chevron flex-none" />
               </button>
             ) : (
               <>
                 <span className="font-medium flex-none">{a.title}</span>
-                {a.summary && <span className="mono text-xs text-fg-3 truncate" title={a.summary}>{a.summary}</span>}
+                {a.summary && (
+                  <span className="mono text-xs text-fg-3 truncate" title={a.summary}>
+                    {a.summary}
+                  </span>
+                )}
               </>
             )}
           </Swap>
           <Swap k={a.done ? "done" : stoppable ? "run" : "none"}>
             {a.done ? (
-              <IconButton icon="x" size="sm" label={a.kind === "batch" ? t("launch.batch.dismiss") : t("common.dismiss")} onClick={a.dismiss} />
+              <IconButton
+                icon="x"
+                size="sm"
+                label={a.kind === "batch" ? t("launch.batch.dismiss") : t("common.dismiss")}
+                onClick={a.dismiss}
+              />
             ) : (
               stoppable && (
-                <Button size="sm" className="flex-none launch-cancel" busy={a.cancelling} aria-disabled={a.cancelling || undefined} onClick={() => !a.cancelling && a.cancel()}>
+                <Button
+                  size="sm"
+                  className="flex-none launch-cancel"
+                  busy={a.cancelling}
+                  aria-disabled={a.cancelling || undefined}
+                  onClick={() => !a.cancelling && a.cancel()}
+                >
                   {a.cancelling ? t("launch.batch.cancelling") : t("common.cancel")}
                 </Button>
               )
@@ -141,9 +220,15 @@ export function LaunchProgress({ onPick, variant = "full" }: { onPick: (ids: num
         <span className="sr-only" role="status">{`${a.title}: ${a.ok}/${n} · ${words}`}</span>
         <Collapse open={!!a.stopped || (a.done && a.rest.length > 0)}>
           <div className="flex flex-col items-start gap-2 pt-2.5">
-            {a.stopped && <p role="alert" className="alert">{a.stopped}</p>}
+            {a.stopped && (
+              <p role="alert" className="alert">
+                {a.stopped}
+              </p>
+            )}
             {a.done && a.rest.length > 0 && (
-              <Button size="sm" onClick={() => onPick(a.rest)}>{t("launch.batch.pickRest", { count: a.rest.length })}</Button>
+              <Button size="sm" onClick={() => onPick(a.rest)}>
+                {t("launch.batch.pickRest", { count: a.rest.length })}
+              </Button>
             )}
           </div>
         </Collapse>

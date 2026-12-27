@@ -14,7 +14,15 @@ export const ACCENT_KEY = "roalt.accent";
 export const LOOK_KEY = "roalt.look";
 export const ROUND_KEY = "roalt.round";
 
-const SEE_THROUGH: Record<string, number> = { "--ground": 50, "--surface-1": 72, "--surface-2": 84, "--surface-3": 88, "--island": 86, "--titlebar": 86, "--float": 92 };
+const SEE_THROUGH: Record<string, number> = {
+  "--ground": 50,
+  "--surface-1": 72,
+  "--surface-2": 84,
+  "--surface-3": 88,
+  "--island": 86,
+  "--titlebar": 86,
+  "--float": 92,
+};
 
 export function applyAccent(hex: string, g: Grounds) {
   const root = document.documentElement;
@@ -26,7 +34,6 @@ export function applyAccent(hex: string, g: Grounds) {
   root.style.setProperty("--user-accent-ring", a.ring);
 }
 
-// The built app's CSP carries hashes, so 'unsafe-inline' is ignored and a runtime <style> is blocked; a constructed sheet isn't.
 let lookSheet: CSSStyleSheet | null = null;
 let lookText: string | null = null;
 
@@ -42,11 +49,11 @@ export function applyLook(css: string | null) {
     lookSheet.replaceSync(css);
     lookText = css;
   }
-  if (!document.adoptedStyleSheets.includes(lookSheet)) document.adoptedStyleSheets = [...document.adoptedStyleSheets, lookSheet];
+  if (!document.adoptedStyleSheets.includes(lookSheet))
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, lookSheet];
   root.dataset.look = "";
 }
 
-/** The window's focus, not the page's: Browse's roblox.com pane is a webview of its own. */
 export function useFocused() {
   const [focused, setFocused] = useState(() => document.hasFocus());
   useEffect(() => {
@@ -71,6 +78,7 @@ export function useTheme(s: Settings | undefined) {
   const still = useBackgroundStill(!!s);
   const motion = s?.backgroundMotion ?? "focused";
   const focused = useFocused();
+  useEffect(() => void document.documentElement.toggleAttribute("data-away", !focused), [focused]);
   const motionOff = useMotionOff();
   const plays = !!still && !motionOff && (motion === "always" || (motion === "focused" && focused));
   const image = still && !plays ? still : moving;
@@ -92,8 +100,12 @@ export function useTheme(s: Settings | undefined) {
       for (const v of Object.keys(SEE_THROUGH)) root.style.removeProperty(v);
       if (image) {
         const style = getComputedStyle(root);
-        root.style.setProperty("--bg-dim", `color-mix(in srgb, ${style.getPropertyValue("--ground").trim()} ${dim}%, transparent)`);
-        for (const [v, keep] of Object.entries(SEE_THROUGH)) root.style.setProperty(v, `color-mix(in srgb, ${style.getPropertyValue(v).trim()} ${keep}%, transparent)`);
+        root.style.setProperty(
+          "--bg-dim",
+          `color-mix(in srgb, ${style.getPropertyValue("--ground").trim()} ${dim}%, transparent)`,
+        );
+        for (const [v, keep] of Object.entries(SEE_THROUGH))
+          root.style.setProperty(v, `color-mix(in srgb, ${style.getPropertyValue(v).trim()} ${keep}%, transparent)`);
         root.style.setProperty("--bg-image", `url("${image}")`);
         root.dataset.bg = "";
       } else {

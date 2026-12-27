@@ -1,9 +1,18 @@
 import { useId, useState, type Dispatch, type SetStateAction } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import type { AccountSummary } from "../../api";
+import type { AccountSummary, LaunchTarget } from "../../api";
 import { requestNavigation } from "../../app/navigation";
-import { publicBlock, useBulk, useInstances, useMultiStatus, useNetwork, useRobloxClient, useSettings } from "../../data";
+import {
+  publicBlock,
+  useBulk,
+  useInstances,
+  useMultiStatus,
+  useNetwork,
+  useRobloxClient,
+  useSettings,
+} from "../../data";
 import { t } from "../../i18n";
+import { announce } from "../../ui/a11y";
 import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import { Collapse, Morph, SPRING, Swap, TWEEN } from "../../ui/motion";
@@ -11,13 +20,20 @@ import { MenuLabel, MenuRadioItem, MenuSeparator, Popover, useAnchor } from "../
 import { accountName } from "../accounts/shared";
 import { AccountPicker } from "../launch/AccountPicker";
 import { LaunchButton } from "../launch/LaunchButton";
-import { launchBlocked, launchOne, launchSame } from "../launch/launchQueue";
+import { launchBlocked, launchOne, launchSame, useLaunchStep } from "../launch/launchQueue";
 import { useMoveConfirm } from "../launch/MoveDialog";
 import { MultiNotice } from "../launch/MultiNotice";
 import { isLive, isRunning } from "../launch/Running";
+import { useEmptiest } from "./emptiest";
 import { ServerBrowser, type ServerChoice } from "./ServerBrowser";
 
-export function ServersView({ accounts, picked, setPicked, place, setPlace }: {
+export function ServersView({
+  accounts,
+  picked,
+  setPicked,
+  place,
+  setPlace,
+}: {
   accounts: AccountSummary[];
   picked: number[];
   setPicked: Dispatch<SetStateAction<number[]>>;
@@ -30,7 +46,12 @@ export function ServersView({ accounts, picked, setPicked, place, setPlace }: {
   const client = useRobloxClient().data;
   const network = useNetwork().data;
   const settings = useSettings().data;
-  const [choice, setChoice] = useState<ServerChoice>(() => ({ target: null, free: null, summary: t("servers.noServerPicked"), restricted: false }));
+  const [choice, setChoice] = useState<ServerChoice>(() => ({
+    target: null,
+    free: null,
+    summary: t("servers.noServerPicked"),
+    restricted: false,
+  }));
   const [asId, setAsId] = useState<number | null>(null);
   const { target, free, summary, restricted } = choice;
 
@@ -44,7 +65,6 @@ export function ServersView({ accounts, picked, setPicked, place, setPlace }: {
   const askerName = asker ? accountName(asker) : "";
   const noJoin = t("servers.noJoin", { name: askerName });
   const others = mine.some((a) => a.id !== asker?.id);
-  // Without multi-instance, Roblox ends the running client when another starts.
   const replaces = n === 1 && instances.some((i) => isRunning(i) && i.accountId !== mine[0].id);
   const refused = restricted && n > 0 && !others;
   const pub = publicBlock(network, settings);
@@ -58,12 +78,25 @@ export function ServersView({ accounts, picked, setPicked, place, setPlace }: {
   const warnings = [
     restricted && others ? noJoin : null,
     target?.kind === "privateAccess" && others ? t("servers.accessCheckedFor", { name: askerName }) : null,
-    free !== null && n > free ? t("servers.onlyFreeSlots", { count: free, accounts: t("servers.nAccounts", { count: n }) }) : null,
+    free !== null && n > free
+      ? t("servers.onlyFreeSlots", { count: free, accounts: t("servers.nAccounts", { count: n }) })
+      : null,
     n > 1 && client?.outdated ? t("servers.outdated") : null,
   ];
 
-  const join = () => {
-    if (!target) return;
+  const emptiest = useEmptiest(
+    place,
+    mine.map((a) => a.id),
+  );
+  const launching = useLaunchStep();
+  const emptiestBlock =
+    place === null ? t("servers.pastePrompt") : !n ? t("play.pickFirst") : (pub ?? multiBlock ?? launching);
+  const joinEmptiest = () => {
+    if (emptiestBlock !== null) announce(emptiestBlock, "assertive");
+    else void emptiest.find(join);
+  };
+
+  const join = (target: LaunchTarget) => {
     const one = mine[0];
     if (n > 1) void launchSame(mine, target);
     else if (one && move.liveOf(one)) move.ask(one, (from) => void launchOne(one, target, undefined, from));
@@ -85,12 +118,20 @@ export function ServersView({ accounts, picked, setPicked, place, setPlace }: {
               <p className="relative flex items-center gap-2.5 flex-[0_1_13rem] min-w-0 text-[13px] font-medium">
                 <span aria-hidden="true" className="srv-send-mark" data-on={target ? "" : undefined} />
                 <Swap k={summary} variant="rise" className="min-w-0">
-                  <span className={`truncate ${target?.kind === "server" ? "mono" : target ? "" : "text-fg-3"}`}>{summary}</span>
+                  <span className={`truncate ${target?.kind === "server" ? "mono" : target ? "" : "text-fg-3"}`}>
+                    {summary}
+                  </span>
                 </Swap>
               </p>
               <AnimatePresence initial={false}>
                 {mine.length > 1 && asker && (
-                  <motion.span key="as" className="flex min-w-0" initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1, transition: SPRING.snappy }} exit={{ opacity: 0, transition: TWEEN.exit }}>
+                  <motion.span
+                    key="as"
+                    className="flex min-w-0"
+                    initial={{ opacity: 0, scale: 0.94 }}
+                    animate={{ opacity: 1, scale: 1, transition: SPRING.snappy }}
+                    exit={{ opacity: 0, transition: TWEEN.exit }}
+                  >
                     <AsMenu accounts={mine} asker={asker} live={live} onPick={setAsId} />
                   </motion.span>
                 )}
@@ -98,15 +139,47 @@ export function ServersView({ accounts, picked, setPicked, place, setPlace }: {
             </div>
             <div className="srv-send-who min-w-0">
               {valid.length ? (
-                <AccountPicker variant="chips" accounts={accounts} picked={picked} onPicked={setPicked} label={t("servers.accountsToSend")} />
+                <AccountPicker
+                  variant="chips"
+                  accounts={accounts}
+                  picked={picked}
+                  onPicked={setPicked}
+                  label={t("servers.accountsToSend")}
+                />
               ) : (
                 <p className="flex flex-wrap items-center gap-x-3 gap-y-2 min-h-7 text-[13px] text-fg-2">
                   {t("servers.noValidAccount")}
-                  <Button size="sm" onClick={() => requestNavigation("accounts")}>{t("app.nav.accounts")}</Button>
+                  <Button size="sm" onClick={() => requestNavigation("accounts")}>
+                    {t("app.nav.accounts")}
+                  </Button>
                 </p>
               )}
             </div>
-            <LaunchButton label={!n ? t("play.pickFirst") : !target ? t("servers.pickServerFirst") : t("servers.joinWith", { count: n })} disabled={blocked} reason={reason} noted={noted} shortcut onLaunch={join} className="srv-send-go" />
+            <div className="srv-send-go">
+              <Button
+                size="md"
+                busy={emptiest.finding}
+                aria-disabled={emptiest.finding || emptiestBlock !== null || undefined}
+                data-tip={emptiestBlock ?? t("servers.joinEmptiestHint")}
+                onClick={joinEmptiest}
+              >
+                {t("servers.joinEmptiest")}
+              </Button>
+              <LaunchButton
+                label={
+                  !n
+                    ? t("play.pickFirst")
+                    : !target
+                      ? t("servers.pickServerFirst")
+                      : t("servers.joinWith", { count: n })
+                }
+                disabled={blocked}
+                reason={reason}
+                noted={noted}
+                shortcut
+                onLaunch={() => target && join(target)}
+              />
+            </div>
           </div>
           <div aria-live="polite">
             {warnings.map((w, i) => (
@@ -122,7 +195,17 @@ export function ServersView({ accounts, picked, setPicked, place, setPlace }: {
   );
 }
 
-function AsMenu({ accounts, asker, live, onPick }: { accounts: AccountSummary[]; asker: AccountSummary; live: Set<number>; onPick: (id: number) => void }) {
+function AsMenu({
+  accounts,
+  asker,
+  live,
+  onPick,
+}: {
+  accounts: AccountSummary[];
+  asker: AccountSummary;
+  live: Set<number>;
+  onPick: (id: number) => void;
+}) {
   const menu = `${useId()}as`;
   const anchor = useAnchor();
   const hint = t("servers.asHint");
@@ -134,15 +217,13 @@ function AsMenu({ accounts, asker, live, onPick }: { accounts: AccountSummary[];
         </Swap>
         <Icon name="chevron" size={12} />
       </button>
-      <Popover
-        id={menu}
-        anchor={anchor.name}
-        placement="above-start"
-        role="menu"
-        label={hint}
-      >
+      <Popover id={menu} anchor={anchor.name} placement="above-start" role="menu" label={hint}>
         {accounts.map((a) => (
-          <MenuRadioItem key={a.id} checked={a.id === asker.id} onSelect={() => (onPick(a.id), document.getElementById(menu)?.hidePopover())}>
+          <MenuRadioItem
+            key={a.id}
+            checked={a.id === asker.id}
+            onSelect={() => (onPick(a.id), document.getElementById(menu)?.hidePopover())}
+          >
             {accountName(a)}
             {live.has(a.id) && <span className="text-fg-3"> · {t("play.already")}</span>}
           </MenuRadioItem>

@@ -1,8 +1,32 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
-import { focusManager, MutationCache, QueryClient, type FetchQueryOptions, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, type AccountInfo, type AccountPatch, type AccountPresence, type AccountSummary, type AccountValue, type Favourite, type Group, type Headshot, type PlatformCaps, type Settings, type SettingsPatch } from "./api";
+import {
+  focusManager,
+  MutationCache,
+  QueryClient,
+  type FetchQueryOptions,
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import {
+  api,
+  type AccountInfo,
+  type AccountPatch,
+  type AccountPresence,
+  type AccountSummary,
+  type AccountValue,
+  type Favourite,
+  type Group,
+  type Headshot,
+  type PlatformCaps,
+  type Settings,
+  type SettingsPatch,
+  type TimetableRule,
+} from "./api";
 import { getCachedCaps, setCachedCaps } from "./app/platform";
 import type { Online } from "./bindings/Online";
+import type { TunerPhase } from "./bindings/TunerPhase";
 import type { TunerStatus } from "./bindings/TunerStatus";
 import type { View } from "./app/navigation";
 import { maskAccount } from "./features/accounts/mask";
@@ -20,6 +44,7 @@ export const qk = {
   info: (id: number) => ["info", id],
   favourites: ["favourites"],
   gameRules: ["gameRules"],
+  timetable: ["timetable"],
   osChecks: ["osChecks"],
   join: ["join"],
   instances: ["instances"],
@@ -139,17 +164,24 @@ export function useAccounts() {
   );
   return useQuery({ queryKey: qk.accounts, queryFn: api.accountsList, select });
 }
-export const useGroups = () => useQuery({ queryKey: qk.groups, queryFn: api.groupsList, select: useShown<Group>("groups") });
+export const useGroups = () =>
+  useQuery({ queryKey: qk.groups, queryFn: api.groupsList, select: useShown<Group>("groups") });
 
-export function withGroupDefaults(a: AccountSummary, groups: Group[]): AccountSummary {
+function groupDefault(a: AccountSummary, groups: Group[]) {
   const mine = groups.filter((g) => a.groupIds.includes(g.id)).sort((x, y) => x.sortOrder - y.sortOrder || x.id - y.id);
-  const first = <T,>(of: (d: Group["defaults"]) => T | null): T | null => {
+  return <T>(of: (d: Group["defaults"]) => T | null): T | null => {
     for (const g of mine) {
       const v = of(g.defaults);
       if (v !== null) return v;
     }
     return null;
   };
+}
+
+export const groupMute = (a: AccountSummary, groups: Group[]) => groupDefault(a, groups)((d) => d.muteOnLaunch);
+
+export function withGroupDefaults(a: AccountSummary, groups: Group[]): AccountSummary {
+  const first = groupDefault(a, groups);
   return {
     ...a,
     fullQuality: a.fullQuality || first((x) => x.fullQuality) === true,
@@ -171,7 +203,12 @@ const favouritesQuery = queryOptions({ queryKey: qk.favourites, queryFn: api.fav
 export const useFavourites = () => useQuery({ ...favouritesQuery, select: useShown<Favourite>("favourites") });
 
 export const useInstances = () =>
-  useQuery({ queryKey: qk.instances, queryFn: api.instancesList, refetchInterval: 5_000, refetchIntervalInBackground: false });
+  useQuery({
+    queryKey: qk.instances,
+    queryFn: api.instancesList,
+    refetchInterval: 5_000,
+    refetchIntervalInBackground: false,
+  });
 const outageQuery = queryOptions({ queryKey: qk.outage, queryFn: api.relaunchOutage });
 export const useOutage = () => useQuery(outageQuery);
 const awayQuery = queryOptions({ queryKey: qk.away, queryFn: api.awayReport });
@@ -185,7 +222,8 @@ let usagePollers = 0;
 let usageTimer = 0;
 function pollUsage() {
   if (!focusManager.isFocused()) return;
-  for (const queryKey of usageKeys) void queryClient.refetchQueries({ queryKey, type: "active", exact: true }, { cancelRefetch: false });
+  for (const queryKey of usageKeys)
+    void queryClient.refetchQueries({ queryKey, type: "active", exact: true }, { cancelRefetch: false });
 }
 function useUsagePoll(enabled: boolean) {
   useEffect(() => {
@@ -208,20 +246,22 @@ export function useOwnUsage(enabled: boolean) {
   useUsagePoll(enabled);
   return useQuery({ queryKey: qk.own, queryFn: api.ownUsage, enabled, staleTime: 0 });
 }
+const RESTING: ReadonlySet<TunerPhase> = new Set(["off", "noMain"]);
 const tunerQuery = queryOptions({
   queryKey: qk.tuner,
   queryFn: api.tunerStatus,
   staleTime: 0,
-  refetchInterval: 2000,
+  refetchInterval: (q) => (q.state.data && RESTING.has(q.state.data.phase) ? false : 2000),
   refetchIntervalInBackground: false,
   refetchOnWindowFocus: true,
 });
 export const useTuner = () => useQuery(tunerQuery);
-export const useTunerPick = <T,>(select: (s: TunerStatus) => T) => useQuery({ ...tunerQuery, select });
+export const useTunerPick = <T>(select: (s: TunerStatus) => T) => useQuery({ ...tunerQuery, select });
 const multiQuery = queryOptions({
   queryKey: qk.multi,
   queryFn: api.multiInstanceStatus,
-  refetchInterval: (q) => (q.state.status === "error" || (q.state.data?.enabled && !q.state.data.active) ? 5000 : false),
+  refetchInterval: (q) =>
+    q.state.status === "error" || (q.state.data?.enabled && !q.state.data.active) ? 5000 : false,
   refetchIntervalInBackground: false,
 });
 export const useMultiStatus = () => useQuery(multiQuery);
@@ -229,26 +269,46 @@ export const useMultiStatus = () => useQuery(multiQuery);
 const networkQuery = queryOptions({ queryKey: qk.network, queryFn: api.networkStatus });
 export const useNetwork = () => useQuery(networkQuery);
 
-export function publicBlock(network: { public: boolean } | undefined, settings: { allowPublicNetworks: boolean } | undefined) {
+export function publicBlock(
+  network: { public: boolean } | undefined,
+  settings: { allowPublicNetworks: boolean } | undefined,
+) {
   if (!network?.public || settings?.allowPublicNetworks !== false) return null;
   return t("app.publicBlocked");
 }
 
 export const useGame = (placeId: number | null) =>
-  useQuery({ queryKey: qk.game(placeId ?? 0), queryFn: () => api.gameInfo(placeId!), enabled: placeId !== null, staleTime: 10 * 60_000, retry: false });
+  useQuery({
+    queryKey: qk.game(placeId ?? 0),
+    queryFn: () => api.gameInfo(placeId!),
+    enabled: placeId !== null,
+    staleTime: 10 * 60_000,
+    retry: false,
+  });
 
-export const useNews = (enabled: boolean) => useQuery({ queryKey: qk.news, queryFn: api.news, enabled, staleTime: 30 * 60_000, refetchInterval: 30 * 60_000 });
+export const useNews = (enabled: boolean) =>
+  useQuery({ queryKey: qk.news, queryFn: api.news, enabled, staleTime: 30 * 60_000, refetchInterval: 30 * 60_000 });
 
-export const useExtras = (enabled: boolean) => useQuery({ queryKey: qk.extras, queryFn: api.extras, enabled, staleTime: 6 * 3_600_000 });
+export const useExtras = (enabled: boolean) =>
+  useQuery({ queryKey: qk.extras, queryFn: api.extras, enabled, staleTime: 6 * 3_600_000 });
 
-const pingGap = (q: { state: { data: Online | null | undefined } }) => Math.min(3600, Math.max(60, q.state.data?.every ?? 300)) * 1000;
+const pingGap = (q: { state: { data: Online | null | undefined } }) =>
+  Math.min(3600, Math.max(60, q.state.data?.every ?? 300)) * 1000;
 
 export const useOnline = (enabled: boolean) =>
-  useQuery({ queryKey: qk.online, queryFn: api.onlinePing, enabled, staleTime: pingGap, refetchInterval: pingGap, refetchIntervalInBackground: true });
+  useQuery({
+    queryKey: qk.online,
+    queryFn: api.onlinePing,
+    enabled,
+    staleTime: pingGap,
+    refetchInterval: pingGap,
+    refetchIntervalInBackground: true,
+  });
 
 const clientQuery = queryOptions({ queryKey: qk.client, queryFn: api.robloxClient });
 export const useRobloxClient = () => useQuery(clientQuery);
-export const useSecurityEvents = () => useQuery({ queryKey: qk.securityEvents, queryFn: api.securityEvents, staleTime: 0 });
+export const useSecurityEvents = () =>
+  useQuery({ queryKey: qk.securityEvents, queryFn: api.securityEvents, staleTime: 0 });
 export const useGpuAdapters = () => useQuery({ queryKey: qk.gpuAdapters, queryFn: api.gpuAdapters });
 export const useMonitors = () => useQuery({ queryKey: qk.monitors, queryFn: api.monitors, staleTime: 0 });
 
@@ -257,10 +317,17 @@ export function dismissBulk(qc: QueryClient, batchId: string) {
   dismissedBulk = batchId;
   qc.setQueryData(qk.bulk, null);
 }
-const bulkQuery = queryOptions({ queryKey: qk.bulk, queryFn: () => api.bulkCurrent().then((p) => (p && p.batchId === dismissedBulk ? null : p)) });
+const bulkQuery = queryOptions({
+  queryKey: qk.bulk,
+  queryFn: () => api.bulkCurrent().then((p) => (p && p.batchId === dismissedBulk ? null : p)),
+});
 export const useBulk = () => useQuery(bulkQuery);
 
-const headshots = queryOptions({ queryKey: qk.headshots, queryFn: () => api.accountsHeadshots(), staleTime: 6 * 3_600_000 });
+const headshots = queryOptions({
+  queryKey: qk.headshots,
+  queryFn: () => api.accountsHeadshots(),
+  staleTime: 6 * 3_600_000,
+});
 const headshotMapCache = new WeakMap<Headshot[], Map<number, string>>();
 function headshotMap(list: Headshot[]): Map<number, string> {
   let map = headshotMapCache.get(list);
@@ -272,12 +339,21 @@ function headshotMap(list: Headshot[]): Map<number, string> {
   return map;
 }
 export const useHeadshot = (accountId: number) =>
-  useQuery({ ...headshots, select: useCallback((list: Headshot[]) => headshotMap(list).get(accountId), [accountId]) }).data;
+  useQuery({ ...headshots, select: useCallback((list: Headshot[]) => headshotMap(list).get(accountId), [accountId]) })
+    .data;
 
 let bgUrl: string | null = null;
 let bgStill: string | null = null;
 const mayMove = (b: Uint8Array) =>
-  (b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46) || (b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50);
+  (b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46) ||
+  (b[0] === 0x52 &&
+    b[1] === 0x49 &&
+    b[2] === 0x46 &&
+    b[3] === 0x46 &&
+    b[8] === 0x57 &&
+    b[9] === 0x45 &&
+    b[10] === 0x42 &&
+    b[11] === 0x50);
 async function stillOf(blob: Blob) {
   try {
     const frame = await createImageBitmap(blob);
@@ -322,7 +398,10 @@ export function useAccountInfo(id: number) {
   const streamer = s?.streamerMode ?? false;
   const lang = s?.language;
   const alias = useAccounts().data?.find((a) => a.id === id)?.alias ?? "";
-  const select = useCallback((d: AccountInfo) => (streamer ? maskAccount(d, alias, accountLabel(id)) : d), [streamer, alias, id, lang]);
+  const select = useCallback(
+    (d: AccountInfo) => (streamer ? maskAccount(d, alias, accountLabel(id)) : d),
+    [streamer, alias, id, lang],
+  );
   const lastCached = useQuery({
     queryKey: [...qk.info(id), "cached"],
     queryFn: () => api.accountInfoCached(id),
@@ -340,7 +419,8 @@ export function useAccountInfo(id: number) {
   });
 }
 
-export const accountValueQuery = (id: number) => queryOptions({ queryKey: qk.value(id), queryFn: () => batchedValue(id) });
+export const accountValueQuery = (id: number) =>
+  queryOptions({ queryKey: qk.value(id), queryFn: () => batchedValue(id) });
 
 type ValueAnswer = (v: Promise<AccountValue | null>) => void;
 let valuesAsked: Map<number, ValueAnswer[]> | null = null;
@@ -375,13 +455,7 @@ export function useUpdateAccount(opts: { quiet?: boolean } = {}) {
     mutationFn: ({ id, patch }: { id: number; patch: AccountPatch }) => api.accountUpdate(id, patch),
     onMutate: ({ id, patch }) =>
       setAccounts(qc, (list) =>
-        list.map((a) =>
-          a.id === id
-            ? { ...a, ...patch }
-            : patch.main && a.main
-              ? { ...a, main: false }
-              : a,
-        ),
+        list.map((a) => (a.id === id ? { ...a, ...patch } : patch.main && a.main ? { ...a, main: false } : a)),
       ),
     onSuccess: (acc) => setAccounts(qc, (list) => list.map((a) => (a.id === acc.id ? acc : a))),
     onError: () => qc.invalidateQueries({ queryKey: qk.accounts }),
@@ -418,10 +492,30 @@ const discordQuery = queryOptions({ queryKey: qk.discord, queryFn: api.discordGe
 const dataDirQuery = queryOptions({ queryKey: qk.dataDir, queryFn: api.dataDirInfo });
 const autoBackupQuery = queryOptions({ queryKey: qk.autoBackup, queryFn: api.autoBackupStatus });
 const gameRulesQuery = queryOptions({ queryKey: qk.gameRules, queryFn: api.gameRules });
-const selfHashQuery = queryOptions({ queryKey: qk.selfHash, queryFn: () => api.selfVerify(false), staleTime: Infinity });
+const timetableQuery = queryOptions({ queryKey: qk.timetable, queryFn: api.timetableList });
+export function useTimetable() {
+  const hidden = useHidden("timetable");
+  const select = useCallback((rules: TimetableRule[]) => rules.filter((r) => !hidden.has(r.id)), [hidden]);
+  return useQuery({ ...timetableQuery, select, staleTime: 0, refetchInterval: 60_000 });
+}
+const selfHashQuery = queryOptions({
+  queryKey: qk.selfHash,
+  queryFn: () => api.selfVerify(false),
+  staleTime: Infinity,
+});
 
 const VIEW_QUERIES: Record<View, readonly FetchQueryOptions<any, any, any, any>[]> = {
-  dashboard: [multiQuery, bulkQuery, networkQuery, outageQuery, awayQuery, crashesQuery, favouritesQuery, clientQuery, headshots],
+  dashboard: [
+    multiQuery,
+    bulkQuery,
+    networkQuery,
+    outageQuery,
+    awayQuery,
+    crashesQuery,
+    favouritesQuery,
+    clientQuery,
+    headshots,
+  ],
   accounts: [headshots, multiQuery, bulkQuery],
   launch: [favouritesQuery, multiQuery, bulkQuery, clientQuery, networkQuery, headshots],
   browse: [],
@@ -431,7 +525,7 @@ const VIEW_QUERIES: Record<View, readonly FetchQueryOptions<any, any, any, any>[
   mods: [],
   crashes: [crashesQuery],
   debug: [],
-  settings: [remoteQuery, dataDirQuery, autoBackupQuery, gameRulesQuery, selfHashQuery],
+  settings: [remoteQuery, dataDirQuery, autoBackupQuery, gameRulesQuery, timetableQuery, selfHashQuery],
 };
 
 export function prefetchView(qc: QueryClient, view: View): void {

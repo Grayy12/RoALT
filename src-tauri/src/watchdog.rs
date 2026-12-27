@@ -8,14 +8,19 @@ use tauri::{AppHandle, Manager};
 #[cfg(windows)]
 use windows::Win32::Foundation::{CloseHandle, HMODULE};
 #[cfg(windows)]
-use windows::Win32::System::LibraryLoader::{GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, GetModuleFileNameW, GetModuleHandleExW};
-#[cfg(windows)]
-use windows::Win32::System::Threading::{
-    GetCurrentProcess, GetCurrentThreadId, OpenProcess, OpenThread, PROCESS_SYNCHRONIZE, ResumeThread, SuspendThread, THREAD_GET_CONTEXT, THREAD_SUSPEND_RESUME, TerminateProcess,
-    WaitForSingleObject,
+use windows::Win32::System::LibraryLoader::{
+    GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, GetModuleFileNameW,
+    GetModuleHandleExW,
 };
 #[cfg(windows)]
-use windows::Win32::UI::WindowsAndMessaging::{GUI_INMENUMODE, GUI_INMOVESIZE, GUI_POPUPMENUMODE, GUI_SYSTEMMENUMODE, GUITHREADINFO, GetGUIThreadInfo};
+use windows::Win32::System::Threading::{
+    GetCurrentProcess, GetCurrentThreadId, OpenProcess, OpenThread, PROCESS_SYNCHRONIZE, ResumeThread, SuspendThread,
+    THREAD_GET_CONTEXT, THREAD_SUSPEND_RESUME, TerminateProcess, WaitForSingleObject,
+};
+#[cfg(windows)]
+use windows::Win32::UI::WindowsAndMessaging::{
+    GUI_INMENUMODE, GUI_INMOVESIZE, GUI_POPUPMENUMODE, GUI_SYSTEMMENUMODE, GUITHREADINFO, GetGUIThreadInfo,
+};
 #[cfg(windows)]
 use windows::core::PCWSTR;
 
@@ -39,7 +44,6 @@ pub fn exiting() {
 
 pub fn spawn(app: AppHandle) {
     #[cfg(windows)]
-    // SAFETY: no arguments.
     MAIN_THREAD.store(unsafe { GetCurrentThreadId() }, Ordering::Relaxed);
     let started = std::thread::Builder::new().name("watchdog".into()).spawn(move || {
         let answered = Arc::new(AtomicU64::new(0));
@@ -66,9 +70,18 @@ pub fn spawn(app: AppHandle) {
             }
             stuck += 1;
             if stuck == LOG_AFTER {
-                log::warn!("watchdog: the main thread hasn't answered for {} s; RoALT {} is stuck in: {}", stuck * 5, env!("CARGO_PKG_VERSION"), main_stack());
+                log::warn!(
+                    "watchdog: the main thread hasn't answered for {} s; RoALT {} is stuck in: {}",
+                    stuck * 5,
+                    env!("CARGO_PKG_VERSION"),
+                    main_stack()
+                );
             } else if stuck == RESTART_AFTER {
-                log::error!("watchdog: the main thread hasn't answered for {} s; restarting in the tray (still in: {})", stuck * 5, main_stack());
+                log::error!(
+                    "watchdog: the main thread hasn't answered for {} s; restarting in the tray (still in: {})",
+                    stuck * 5,
+                    main_stack()
+                );
                 if !restart(&app) {
                     return;
                 }
@@ -80,11 +93,9 @@ pub fn spawn(app: AppHandle) {
     }
 }
 
-// A menu or a move/size drag runs a modal loop on the main thread, which then pumps only that.
 #[cfg(windows)]
 fn user_holds_it() -> bool {
     let mut gui = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
-    // SAFETY: fills a local with cbSize set.
     unsafe { GetGUIThreadInfo(MAIN_THREAD.load(Ordering::Relaxed), &mut gui) }.is_ok()
         && gui.flags.0 & (GUI_INMENUMODE.0 | GUI_POPUPMENUMODE.0 | GUI_SYSTEMMENUMODE.0 | GUI_INMOVESIZE.0) != 0
 }
@@ -94,7 +105,6 @@ fn user_holds_it() -> bool {
     false
 }
 
-// Read on its own thread with a 2 s limit: the unwinder takes a lock the stuck thread could hold.
 #[cfg(windows)]
 fn main_stack() -> String {
     let tid = MAIN_THREAD.load(Ordering::Relaxed);
@@ -109,7 +119,6 @@ fn main_stack() -> String {
         Ok(_) => "(stack unreadable)".into(),
         Err(_) => {
             if suspended.swap(false, Ordering::AcqRel) {
-                // SAFETY: `read_stack` suspended `tid` and has not resumed it; resume it once.
                 unsafe {
                     if let Ok(h) = OpenThread(THREAD_SUSPEND_RESUME, false, tid) {
                         ResumeThread(h);
@@ -130,14 +139,13 @@ fn main_stack() -> String {
 #[cfg(all(windows, target_arch = "x86_64"))]
 fn is_readable_stack_ptr(addr: u64) -> bool {
     use windows::Win32::System::Memory::{
-        MEM_COMMIT, MEMORY_BASIC_INFORMATION, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, PAGE_EXECUTE_WRITECOPY, PAGE_GUARD, PAGE_NOACCESS, PAGE_READONLY, PAGE_READWRITE,
-        PAGE_WRITECOPY, VirtualQuery,
+        MEM_COMMIT, MEMORY_BASIC_INFORMATION, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, PAGE_EXECUTE_WRITECOPY,
+        PAGE_GUARD, PAGE_NOACCESS, PAGE_READONLY, PAGE_READWRITE, PAGE_WRITECOPY, VirtualQuery,
     };
     if addr == 0 || !addr.is_multiple_of(8) {
         return false;
     }
     let mut mbi = MEMORY_BASIC_INFORMATION::default();
-    // SAFETY: queries virtual memory metadata for `addr` into a local struct.
     let n = unsafe { VirtualQuery(Some(addr as *const _), &mut mbi, size_of::<MEMORY_BASIC_INFORMATION>()) };
     if n == 0 || mbi.State != MEM_COMMIT {
         return false;
@@ -146,7 +154,12 @@ fn is_readable_stack_ptr(addr: u64) -> bool {
     if prot & (PAGE_GUARD.0 | PAGE_NOACCESS.0) != 0 {
         return false;
     }
-    const READABLE: u32 = PAGE_READONLY.0 | PAGE_READWRITE.0 | PAGE_WRITECOPY.0 | PAGE_EXECUTE_READ.0 | PAGE_EXECUTE_READWRITE.0 | PAGE_EXECUTE_WRITECOPY.0;
+    const READABLE: u32 = PAGE_READONLY.0
+        | PAGE_READWRITE.0
+        | PAGE_WRITECOPY.0
+        | PAGE_EXECUTE_READ.0
+        | PAGE_EXECUTE_READWRITE.0
+        | PAGE_EXECUTE_WRITECOPY.0;
     if prot & READABLE == 0 {
         return false;
     }
@@ -154,16 +167,15 @@ fn is_readable_stack_ptr(addr: u64) -> bool {
     addr.saturating_add(8) <= region_end
 }
 
-// Nothing is allocated while the thread is suspended: it may hold the heap's lock.
 #[cfg(all(windows, target_arch = "x86_64"))]
 fn read_stack(tid: u32, suspended: &AtomicBool) -> Vec<u64> {
-    use windows::Win32::System::Diagnostics::Debug::{CONTEXT, CONTEXT_FULL_AMD64, GetThreadContext, RtlLookupFunctionEntry, RtlVirtualUnwind, UNW_FLAG_NHANDLER};
-    // GetThreadContext wants it 16-byte aligned.
+    use windows::Win32::System::Diagnostics::Debug::{
+        CONTEXT, CONTEXT_FULL_AMD64, GetThreadContext, RtlLookupFunctionEntry, RtlVirtualUnwind, UNW_FLAG_NHANDLER,
+    };
     #[repr(C, align(16))]
     struct Aligned(CONTEXT);
     let mut frames = [0u64; 48];
     let mut n = 0;
-    // SAFETY: a thread of this process, resumed before its handle closes; the unwind reads only its checked stack and the modules' unwind tables.
     unsafe {
         let Ok(h) = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT, false, tid) else { return Vec::new() };
         if SuspendThread(h) != u32::MAX {
@@ -178,7 +190,6 @@ fn read_stack(tid: u32, suspended: &AtomicBool) -> Vec<u64> {
                     let mut base = 0u64;
                     let f = RtlLookupFunctionEntry(c.Rip, &mut base, None);
                     if f.is_null() {
-                        // A leaf function: its return address is on top of the stack.
                         if !is_readable_stack_ptr(c.Rsp) {
                             break;
                         }
@@ -207,9 +218,14 @@ fn read_stack(_: u32, _: &AtomicBool) -> Vec<u64> {
 #[cfg(windows)]
 fn module_offset(addr: u64) -> String {
     let mut m = HMODULE::default();
-    // SAFETY: looks up the module holding an address without keeping it loaded, into a local buffer.
     unsafe {
-        if GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, PCWSTR(addr as *const u16), &mut m).is_err() {
+        if GetModuleHandleExW(
+            GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+            PCWSTR(addr as *const u16),
+            &mut m,
+        )
+        .is_err()
+        {
             return format!("0x{addr:x}");
         }
         let mut buf = [0u16; 260];
@@ -231,7 +247,8 @@ fn record_restart_in_window(times: &[u64], now_secs: u64, window_secs: u64, max_
 
 fn allow_restart(data_dir: &std::path::Path) -> bool {
     let path = data_dir.join(RESTART_LOG);
-    let prev: Vec<u64> = std::fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    let prev: Vec<u64> =
+        std::fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
     let now = crate::commands::now_secs();
     let Some(updated) = record_restart_in_window(&prev, now, RESTART_WINDOW_SECS, MAX_RESTARTS) else {
         return false;
@@ -246,7 +263,10 @@ fn restart(app: &AppHandle) -> bool {
     if let Some(state) = app.try_state::<crate::App>()
         && !allow_restart(&state.data_dir)
     {
-        log::error!("watchdog: already restarted {MAX_RESTARTS} times in {} minutes; not restarting again", RESTART_WINDOW_SECS / 60);
+        log::error!(
+            "watchdog: already restarted {MAX_RESTARTS} times in {} minutes; not restarting again",
+            RESTART_WINDOW_SECS / 60
+        );
         log::logger().flush();
         return false;
     }
@@ -255,7 +275,7 @@ fn restart(app: &AppHandle) -> bool {
     let (tx, rx) = std::sync::mpsc::channel();
     let handle = app.clone();
     std::thread::spawn(move || {
-        crate::commands::clear_copied_cookie(&handle);
+        crate::commands::vault::clear_copied_cookie(&handle);
         crate::exit_cleanup(&handle);
         let _ = tx.send(());
     });
@@ -273,29 +293,32 @@ fn restart(app: &AppHandle) -> bool {
     remove_tray_icon();
     log::logger().flush();
     #[cfg(windows)]
-    // SAFETY: ends this process. Not `exit`: its DLL clean-up could wait on the stuck thread.
     let _ = unsafe { TerminateProcess(GetCurrentProcess(), 1) };
     #[cfg(unix)]
-    // SAFETY: immediate termination without running atexit handlers that might wait on the stuck thread.
-    unsafe { libc::_exit(1) };
+    unsafe {
+        libc::_exit(1)
+    };
     #[allow(unreachable_code)]
     std::process::abort()
 }
 
-// A killed process's tray icon stays until the pointer passes over it; the shell knows it by tray-icon's window and an id counted from 1 per process.
 #[cfg(windows)]
 fn remove_tray_icon() {
     use windows::Win32::UI::Shell::{NIM_DELETE, NOTIFYICONDATAW, Shell_NotifyIconW};
     use windows::Win32::UI::WindowsAndMessaging::{FindWindowExW, GetWindowThreadProcessId};
     let mut after = None;
-    // SAFETY: finds windows by class and asks the shell to drop icons of the ones in this process.
     unsafe {
         while let Ok(hwnd) = FindWindowExW(None, after, windows::core::w!("tray_icon_app"), None) {
             let mut pid = 0;
             GetWindowThreadProcessId(hwnd, Some(&mut pid));
             if pid == std::process::id() {
                 for id in 1..=8 {
-                    let nid = NOTIFYICONDATAW { cbSize: size_of::<NOTIFYICONDATAW>() as u32, hWnd: hwnd, uID: id, ..Default::default() };
+                    let nid = NOTIFYICONDATAW {
+                        cbSize: size_of::<NOTIFYICONDATAW>() as u32,
+                        hWnd: hwnd,
+                        uID: id,
+                        ..Default::default()
+                    };
                     let _ = Shell_NotifyIconW(NIM_DELETE, &nid);
                 }
             }
@@ -315,7 +338,6 @@ pub fn wait_for_previous() {
     let mut args = std::env::args().skip_while(|a| a != AFTER_ARG).skip(1);
     let Some(pid) = args.next().and_then(|p| p.parse::<u32>().ok()) else { return };
     #[cfg(windows)]
-    // SAFETY: waits on a process handle, closed after.
     unsafe {
         if let Ok(h) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
             WaitForSingleObject(h, 10_000);
@@ -326,7 +348,6 @@ pub fn wait_for_previous() {
     {
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
         while std::time::Instant::now() < deadline {
-            // SAFETY: signal 0 only checks whether `pid` is still alive.
             if unsafe { libc::kill(pid as libc::pid_t, 0) } != 0
                 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
             {
@@ -347,7 +368,6 @@ mod tests {
         let (tid_tx, tid_rx) = std::sync::mpsc::channel();
         let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();
         let t = std::thread::spawn(move || {
-            // SAFETY: no arguments.
             tid_tx.send(unsafe { GetCurrentThreadId() }).unwrap();
             let _ = go_rx.recv();
         });

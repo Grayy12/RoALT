@@ -46,8 +46,9 @@ Your cookies stay encrypted on your PC and never leave it.
 | [Install](#-install) | [Build from source](#-build-from-source) |
 | [Quick start](#-quick-start) | [Project layout](#-project-layout) |
 | [Safety and privacy](#-safety-and-privacy) | [Testing](#-testing) |
-| [FAQ](#-faq) | [Contributing](#-contributing) |
-| [Community](#-community) | [Cut a release](#-cut-a-release) |
+| [Code signing policy](#-code-signing-policy) | [Contributing](#-contributing) |
+| [FAQ](#-faq) | [Cut a release](#-cut-a-release) |
+| [Community](#-community) | |
 
 <br>
 
@@ -118,6 +119,7 @@ inside RoALT and send one to Play, or go back to a server your accounts were in 
 ### 🪟 Multi-instance
 Run several clients side by side. Launch a batch one after another, all into **the same server**
 or spread over **different servers** (your own private ones, random or the closest), with live progress per account.
+A **timetable** moves accounts between your favourites at set times.
 
 </td>
 </tr>
@@ -133,7 +135,7 @@ clients restart too. A crash breaker gives up on an account after too many tries
 
 ### 🗺️ Server browser
 Browse public servers by players or ping, see your private servers, and send any accounts into
-the one you pick. **Details** shows a game's likes, visits, favourites, passes with prices and badges with how rare they are.
+the one you pick, or let **Join emptiest** find the one with the fewest players. **Details** shows a game's likes, visits, favourites, passes with prices and badges with how rare they are.
 
 </td>
 </tr>
@@ -274,7 +276,7 @@ holds still while RoALT isn't in front, so the clients you're playing don't pay 
 ### 📱 Remote
 Off by default. Turn it on and pair your phone with a QR code to watch your clients, their live previews and the
 monitor from [remote.roalt.dev](https://remote.roalt.dev/). Give a device **Control** and it can also launch, close
-and play. You approve every device on the PC, and it's end-to-end encrypted. [What the relay sees](#-safety-and-privacy).
+and play, or limit it to some of your accounts. Get an alert when the PC goes offline. You approve every device on the PC, and it's end-to-end encrypted. [What the relay sees](#-safety-and-privacy).
 
 </td>
 </tr>
@@ -287,18 +289,19 @@ and play. You approve every device on the PC, and it's end-to-end encrypted. [Wh
 | Area | What you get |
 |---|---|
 | 🔐 **Vault** | DPAPI by default (opens silently). Optional master password with auto-lock after idle, and an optional one-use recovery code for it. Encrypted `.roalt` backups you can export and import: accounts, groups, favourites, and your settings and Discord webhook (restored only when you tick it on import). Optional automatic backups (Settings › Data) write the same file daily or weekly to a folder you pick and keep the newest few. Copied cookies are kept out of clipboard history and cleared after 30 s. |
-| 👥 **Accounts** | Add through Roblox's sign-in page (passkeys and security keys work), by pasting a cookie, by pasting many cookies at once, by pasting `username:password` lines (Roblox's sign-in opens filled in for each; passwords are never saved), or by importing from Roblox Account Manager (an unlocked `AccountData.json`; its groups come along). A new account goes into the group you have open, or the one you pick. Groups, alias, notes, favourite, drag to reorder; the filter box also searches notes, and **Overrides** lists the accounts with settings of their own. A group can carry **defaults** for its accounts (FPS cap, Full quality, launch arguments, Mute Discord, Bring back, and a new client's limits and anti-AFK): an account's own setting wins, then the first group in the list that sets it, then your settings. **Columns** adds Added, Checked, FPS cap, Playtime, Robux and limiteds value to the list; click a heading to sort by it, **My order** goes back to yours. **Edit…** on a selection changes Full quality, Bring back, Mute Discord, the FPS cap, launch arguments or the group of all of them at once. Presence, Robux, Plus / Premium (legacy), friend and follower counts, join date, email and 2-step status. **Limiteds**: count an account's limited items for their total RAP and the most valuable ones (only when you press Count; with opt-in **Rolimons values**, also their value, demand and trend). "Open on roblox.com" opens Browse as that account. **MAIN** stays out of select-all (a setting). **Export cookies** of the accounts you pick as `username:cookie` lines; the file is deleted after 10 minutes or when RoALT closes. |
+| 👥 **Accounts** | Add through Roblox's sign-in page (passkeys and security keys work), by pasting a cookie, by pasting many cookies at once, by pasting `username:password` lines (Roblox's sign-in opens filled in for each; passwords are never saved), or by importing from Roblox Account Manager (an unlocked `AccountData.json`; its groups come along). A new account goes into the group you have open, or the one you pick. Groups, alias, notes, favourite, drag to reorder; the filter box also searches notes, and **Overrides** lists the accounts with settings of their own. A group can carry **defaults** for its accounts (FPS cap, Full quality, Mute on launch, launch arguments, Mute Discord, Bring back, and a new client's limits and anti-AFK): an account's own setting wins, then the first group in the list that sets it, then your settings. **Columns** adds Added, Checked, FPS cap, Playtime, Robux and limiteds value to the list; click a heading to sort by it, **My order** goes back to yours. **Edit…** on a selection changes Full quality, Bring back, Mute Discord, the FPS cap, launch arguments or the group of all of them at once. Presence, Robux, Plus / Premium (legacy), friend and follower counts, join date, email and 2-step status. **Limiteds**: count an account's limited items for their total RAP and the most valuable ones (only when you press Count; with opt-in **Rolimons values**, also their value, demand and trend). "Open on roblox.com" opens Browse as that account. **MAIN** stays out of select-all (a setting). **Export cookies** of the accounts you pick as `username:cookie` lines; the file is deleted after 10 minutes or when RoALT closes. |
 | 🚀 **Play** | Game links, place IDs, `roblox://` links, job IDs, private server links, `roblox.com/share` links (both formats), universes, profiles, `@username`. Join a friend or one of your other accounts. Favourites on the Play page and in the tray; each keeps its accounts and groups (whoever is in a group when it launches), its server mode and FPS cap, and can have a global key of its own. **Recent** offers the games your accounts played last, and **Last played…** the exact servers they were in (a public one rejoins as it was). **Browse games** opens roblox.com as the first picked account; Play or Join there fills in Play instead of launching. `Ctrl+Enter` to launch. An account that's already playing can be picked too: RoALT asks, then moves its client (into the same game, to the emptiest other server). |
+| ⏰ **Timetable** | In Settings › Launching: pick accounts, favourites in order, a time, and every how many days (1 to 30). Each time the accounts go to the next favourite; a missed day doesn't shift the order. Accounts that aren't running can be started too. An account under Take control, signed out or waiting for a human check is skipped and named in the notice. If something is in the way, RoALT tries again for a while. RoALT must be open and unlocked. |
 | 🌐 **Browse** | roblox.com inside RoALT, signed in as any account: games, the Marketplace, people search, friends, editing each account's avatar. Play on a game page launches through RoALT (opened from Play's **Browse games**, it fills in Play instead); **Play…** takes the game to the Play page for more accounts, and **Save as favourite** keeps it. **Popular** lists Roblox's charts without the ads; **Limiteds** lists every limited with its RAP, Rolimons value, demand and trend, to search and sort (only with Rolimons values on); **Playtime** shows how long each account spent in each game, and per day for the last 90 days (as bars, and as a CSV file). **Details** on a game (in Popular, Playtime, on a game's page and in Servers) shows its players, visits, favourites, likes, about how many servers run, its age rating, avatar type, places, the owning group's members, passes with their prices and badges with how many players won them. **Player details** on a profile page shows when they joined, where they are now, friends, followers, groups with their role, Roblox badges, the games they made, and their limiteds (RAP, the most valuable, or that the inventory is private). Create isn't there, and **Lock purchases** (on by default) stops spending Robux and buying Robux or Premium while free items still work. |
 | 🪟 **Batches** | Accounts launch strictly one after another with a stagger (default 6 s). **Same server**: *Pick a server* finds one with room for everyone first; *Follow the first* sends the rest to wherever the first account landed. **Different servers**: your own private servers, random public ones, the closest, the most full or the most empty; servers your accounts are in, or joined in the last hour, are handed out last. Cancel at any time; one click re-picks the accounts that didn't launch. |
 | 🔁 **Recovery** | Auto-rejoin after kicks, shutdowns and lost connections (not after you leave on purpose). Opt-in auto-restart for crashes, frozen windows (30 s) and a memory limit. Crash breaker: default 3 relaunches in 10 minutes, with growing backoff. Per-account "Allow disconnect". Every end is kept in **Crash history** with the log's reason. **Timers** (off by default): restart each client every N hours, since long runs use more and more memory, and close each client once its run has lasted N hours; neither touches a Full quality account's client or the one in front. Limits you set on a running client (CPU limit, efficiency mode, trimming, cores, anti-AFK off) are **kept for that account's next client**, also after a rejoin or restart. |
-| ↔️ **Free resizing** | Drag a client's edge to any size, past the minimum Roblox holds its window to, and move a small window by its title bar without it growing back. RoALT sizes the window itself (a mouse hook in RoALT's own process); nothing goes into the client. **Start clients tiny** opens every new client at a size you choose. |
+| ↔️ **Free resizing** | Drag a client's edge to any size, past the minimum Roblox holds its window to, and move a small window by its title bar without it growing back. RoALT sizes the window itself (a mouse hook in RoALT's own process); nothing goes into the client. **Start clients tiny** opens every new client at a size you choose. **Remember window place and size** (off by default) puts each account's window back where you left it. |
 | 🖥️ **Home** | Live preview for every client at 5, 15, 30 or 60 FPS, even hidden ones, with one status pill, game, uptime, CPU and RAM, and only the limits that differ from your defaults. Click a picture to show that client. Drag cards to sort them and resize them from the corner; **Compact** shows only the preview, with its actions on hover or focus. The bar above them says what your PC can take (it opens dials for CPU, memory and GPU), switches Anti-AFK, and holds Tile windows, Minimize all and **⋯** (Restore all, Tile tiny windows, Refresh, Close all). Browser-style **account tabs** give each account its own game and options, and launch one or all of them. **Layout** (Settings or the title bar) moves your accounts to a rail on the side. Drag accounts and sections to sort them, or use `Alt` and the arrow keys; the order is saved, and a launch of all tabs follows it. The **⋯** key, right-click, the menu key or `Shift+F10` for show, minimize, restore, tiny window (any size, 320×240 by default) and back, CPU limit, efficiency mode, anti-AFK, close. Recently closed clients come back with **Play again**, or **Play all again**. |
 | 🛑 **Stop all** | Hold one button (in the app menu, or the running clients' sheet in the island), use the tray, or press a global **panic hotkey** you choose (off by default) to end every Roblox process and stop pending launches and rejoins. |
-| ⌨️ **Global keys** | Optional keys that work in any app (all unset by default): show or hide RoALT, tile the clients, minimize them all, and one per favourite to launch it. |
+| ⌨️ **Global keys** | Optional keys that work in any app (all unset by default): show or hide RoALT, tile the clients, tile them as tiny windows, minimize or restore them all, and one per favourite to launch it. |
 | 🌍 **Languages** | English, Arabic (right to left), Bosnian, Chinese (Simplified), Filipino, French, German, Indonesian, Japanese, Korean, Polish, Portuguese (Brazil), Russian, Spanish, Swedish, Thai, Turkish, Vietnamese. |
 | ⏲️ **Automation** | Minimize each new client on launch. Auto-shutdown timer: close the clients and shut the PC down at a set time (survives a RoALT restart, can be cancelled). Hourly Roblox log cleaner (logs older than a day or over 50 MB). Open logs button; RoALT's own logs rotate at 5 MB. |
-| 🔗 **Default Roblox launcher** | Pick what opens `roblox://` and `roblox-player:` links on this PC: Roblox, a bootstrapper RoALT finds (Bloxstrap, Fishstrap, Froststrap, Voidstrap, or any other holding the links), or RoALT. RoALT launches your accounts through the one picked. With RoALT, Play on roblox.com starts the game at once (multi-instance keeps working) and Roblox links fill in Play so you pick the account. RoALT takes the links back after a Roblox update; uninstalling RoALT gives them back to the program they came from. |
+| 🔗 **Default Roblox launcher** | Pick what opens `roblox://` and `roblox-player:` links on this PC: Roblox, a bootstrapper RoALT finds (Bloxstrap, Fishstrap, Froststrap, Voidstrap, or any other holding the links), or RoALT. RoALT launches your accounts through the one picked, or through another one you choose in Settings › Launching › **Roblox bootstrapper**. With RoALT, Play on roblox.com starts the game at once (multi-instance keeps working) and Roblox links fill in Play so you pick the account. RoALT takes the links back after a Roblox update; uninstalling RoALT gives them back to the program they came from. |
 | ⚙️ **Launch control** | Custom launch arguments (default and per account, checked before use and never logged), a cooldown between launches, a configurable close grace (1–60 s). |
 | 🎛️ **Tuner** | Keeps your **MAIN** account's game smooth while alts run (Settings › Performance › Tuner). **Watch** (the default) measures MAIN's real frame times and logs what it would do; **Auto** also boosts MAIN, keeps alts off MAIN's best cores and, when MAIN gets choppy, holds the alts back step by step and eases them off again. Aim: Strict, Balanced or Relaxed. **Tune now**: a one-minute **Quick check** of what your running alts cost MAIN, or **Find my limit**, which launches accounts one at a time until MAIN, memory, CPU or GPU hits a limit. It learns what each alt costs on your PC, and the presets use that instead of estimates. It may suggest a lighter FPS cap or graphics card for new alts in a game, only for settings you left unset. With a MAIN marked, Home puts MAIN on a stage with its FPS, 1% low and frame-time graph, and the Tuner in a side panel. |
 | ⏱️ **Frame timing** | Real FPS and 1% low per client on Home and in Monitor, from the frame events Windows already logs (the data PresentMon uses), without touching the client. Needs one-time access: **Allow** in Settings › Performance › Frame timing, then sign out of Windows and in. Vulkan and OpenGL clients send no frame data. |
@@ -320,7 +323,7 @@ and play. You approve every device on the PC, and it's end-to-end encrypted. [Wh
 | 🔔 **Discord** | Crash, disconnect, restart and batch alerts, with the game's name and why a client was disconnected. Also when an account's sign-in stops working or Roblox wants a human check, and when a newer RoALT is out. Opt-in alerts when a client gets into a game or is slowed down for its memory, and when the PC's memory or the clients' GPU use stays nearly full. Mute alerts per account. **Rich presence** (on by default, a switch on the Discord page): your profile shows "Playing RoALT", idling or with the game and how many alts run. |
 | 📰 **News** | A tab on Home with RoALT's releases (GitHub), the DevForum's announcements and release notes, the Roblox Newsroom and Roblox client updates. Filter by source, unread counts, mark all read. |
 | 🔄 **RoALT updates** | Looks for a new RoALT on GitHub Releases at start and every 6 hours (can be turned off; *Check now* in Settings). The island offers it; *Update now* downloads it, checks its release signature, installs it silently and restarts RoALT. Never installs on its own. Older installers stay on GitHub Releases, but they get no fixes or support, and an older RoALT won't open data saved by a newer one (it says so and changes nothing). |
-| 📱 **Remote** | Off by default (Settings › Remote). **Pair device** shows a QR code and an 8-character code for [remote.roalt.dev](https://remote.roalt.dev/), valid 120 s; a code pairing also shows a 6-digit code on both screens to compare. Every device needs **Approve** on the PC and starts as **View only**: clients, live previews, the monitor and crashes. **Control** adds launching accounts and favourites, closing, arranging and limiting clients, stopping them all, a shutdown timer, and taps, a joystick, camera drag and keys inside a client. Held keys and touches are let go when the device goes quiet. A title-bar pill shows who is connected; **Revoke** removes a device. Up to 64 devices; one dashboard can follow several PCs. Optional pause on Public networks. While Windows is locked, previews and input stop and management still works. |
+| 📱 **Remote** | Off by default (Settings › Remote). **Pair device** shows a QR code and an 8-character code for [remote.roalt.dev](https://remote.roalt.dev/), valid 120 s; a code pairing also shows a 6-digit code on both screens to compare. Every device needs **Approve** on the PC and starts as **View only**: clients, live previews, the monitor and crashes. **Control** adds launching accounts and favourites, closing, arranging and limiting clients, stopping them all, a shutdown timer, and taps, a joystick, camera drag and keys inside a client. Held keys and touches are let go when the device goes quiet. A title-bar pill shows who is connected; **Revoke** removes a device. **Accounts** limits a device to account groups: it sees only those accounts, gets only their alerts, and can't use what affects the whole PC. The dashboard also has **History** (14 days of activity, playtime per day), planned launches, everyday account settings, full-size screenshots and crash details with the end of the client's log. **Alert when this PC goes offline** tells your devices about a crash, restart, sleep, or lost power or internet. Up to 64 devices; one dashboard can follow several PCs, with **All PCs** showing what needs attention. Everything here is free in RoALT 1.9; some of it may become part of a paid plan in 2.0. Optional pause on Public networks. While Windows is locked, previews and input stop and management still works. |
 | 🧰 **Comfort** | Tray menu with favourites, the window tools (Tile, Minimize all, Restore all), Play all again and the Anti-AFK switch, and a tooltip that counts the running clients; close to tray, relaunch an ended client in one click, movable data folder, keyboard shortcuts (`?` lists them). One search (`Ctrl+F`) finds any setting, in Settings or Discord, and takes you to it. Dark, light or system theme, white by default or any accent colour, and your own background image or animated GIF (it holds still while you play in Roblox), with a choice of how much the theme covers it. **Custom themes**: recolour the window, title bar, navigation bar, panels, tabs, buttons, menus and text, start from a built-in theme (Midnight, Sakura, Terminal, Ocean, Frost, Paper), make corners square or round, and share a theme as a code. Text stays readable whatever you pick. **Motion**: follow Windows' animation setting, or always full or reduced. Optional skip of the splash screen. **Seasonal touches** from November 30 to January 6: a snowflake logo, a snowy start-up and light snow behind the app (it holds still while RoALT isn't in front; can be turned off). |
 
 </details>
@@ -360,16 +363,27 @@ uninstaller leaves that folder alone: delete it yourself.
 
 ### Linux (Beta)
 
-For 64-bit Intel/AMD PCs with Ubuntu 22.04, Debian 13, Fedora, openSUSE or newer.
+For 64-bit Intel/AMD PCs with Ubuntu 22.04, Debian 13, Fedora, openSUSE or newer, Arch, and [Bazzite](#bazzite).
 
 1. Install [Sober](https://sober.vinegarhq.org/), which runs Roblox on Linux, open it once and let it download Roblox:
    `flatpak install flathub org.vinegarhq.Sober`
 2. Install the `passt` package to run several accounts at once. Without it, one Roblox window runs at a time (Ubuntu 22.04 doesn't have it).
+   If RoALT says `/dev/net/tun` can't be opened, restart the PC: a system update often needs that.
 3. From the [latest release](https://github.com/inspectsoftware/RoALT/releases/latest), install the `.deb` (Debian, Ubuntu) or
-   `.rpm` (Fedora, openSUSE), or make the `.AppImage` executable and start it.
+   `.rpm` (Fedora, openSUSE), or make the `linux-x64.AppImage` executable and start it (Arch and others).
+   On an older system such as Ubuntu 22.04 or Debian 12, take the `linux-x86_64.AppImage` instead.
 
 Only the AppImage updates itself; for the others, RoALT tells you when there's a new package. Your data is in `~/.local/share/roalt`.
 Sober isn't made or supported by Roblox.
+
+#### Bazzite
+
+1. Open **Bazaar**, install **Sober** and **Gear Lever**, then open Sober once and let it download Roblox.
+2. Download the `linux-x64.AppImage` from the [latest release](https://github.com/inspectsoftware/RoALT/releases/latest).
+3. Open it with Gear Lever, choose to move it to the app menu, then start RoALT from there.
+
+Everything else RoALT needs, `passt` included, is already part of Bazzite. Use Desktop Mode: Game Mode shows one window at a time.
+Don't add RoALT with `rpm-ostree`.
 
 ### macOS (Beta)
 
@@ -593,7 +607,7 @@ too slow for fast games. **Roblox's rules ban bots**: accounts an agent plays on
   end-to-end encrypted: P-256 keys made on each side, AES-256-GCM, and a pairing you approve on the PC. The relay
   can't read it, but it does see the IP addresses of your PC and devices, a fixed ID for the PC and its RoALT
   version, when the PC is online, how many devices connect and which PCs a browser follows, and how much traffic
-  passes and when. It has no database: rooms and connections live in memory. Relay connections are not in the web
+  passes and when. It has no database: rooms, connections and offline alerts live in memory. Relay connections are not in the web
   server's access log. The dashboard page's access log (IP addresses, user agents) rolls over at 10 MB; the old files
   are deleted 72 hours after that, so on a quiet day the current one can hold older lines. The relay's own logs (no
   addresses or IDs) rotate at 3 × 10 MB. On Windows 10, a client a device is watching gets Windows' yellow
@@ -611,6 +625,10 @@ too slow for fast games. **Roblox's rules ban bots**: accounts an agent plays on
   alerts are sent. One browser uses one push address for all your PCs, so PCs you paired could tell they reach the same
   device. The dashboard keeps the last 50 alerts in the browser. On iPhone and iPad, alerts work only from the
   dashboard added to the Home Screen.
+- **Offline alerts (on once alerts to paired devices are on; can be turned off).** A PC that is gone can't send an
+  alert, so it leaves ready-made, encrypted ones with the relay, which posts them when the connection drops. The relay
+  can't read them, but it sees each device's push address and whether the PC said it was closing, restarting or going to
+  sleep. It keeps them in memory only.
 - **Rolimons values (opt-in, off by default).** While counting or with Browse › Limiteds open, RoALT downloads Rolimons' public item list from
   `api.rolimons.com` (at most every 30 minutes) with only `RoALT/<version>` as its user agent, and keeps it in the
   database. Nothing about you or your accounts is sent. Rolimons isn't part of Roblox, and its terms don't allow
@@ -622,6 +640,20 @@ too slow for fast games. **Roblox's rules ban bots**: accounts an agent plays on
 > Your `.ROBLOSECURITY` cookie is the key to your account. RoALT keeps it encrypted, but never share a cookie,
 > a `.roalt` backup or its password, or a Remote pairing QR code or code, with anyone, including people who say
 > they are helping you.
+
+<br>
+
+## 🔏 Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+Signing is being set up: releases up to now don't carry this signature. Once they do, Windows names
+**SignPath Foundation** as the publisher of RoALT's installer and `RoALT.exe`. Only files that GitHub Actions
+builds from this repository are signed, and each release is approved by hand.
+
+- **Committers and reviewers:** [inspectsoftware](https://github.com/inspectsoftware)
+- **Approvers:** [inspectsoftware](https://github.com/inspectsoftware)
+- **Privacy policy:** [Safety and privacy](#-safety-and-privacy) lists every server RoALT talks to, what it sends and how to turn it off.
 
 <br>
 
@@ -742,7 +774,7 @@ React UI that talks to it over typed IPC. The UI never sees a cookie unless you 
 
 ```mermaid
 flowchart LR
-    UI["React UI<br/>src/features/*"] -- "invoke / events<br/>(src/api.ts, ts-rs types)" --> CMD["commands.rs"]
+    UI["React UI<br/>src/features/*"] -- "invoke / events<br/>(src/api.ts, ts-rs types)" --> CMD["commands/*"]
     CMD --> VAULT["vault<br/>DPAPI · Argon2id · AES-GCM"]
     CMD --> API["roblox_api<br/>CSRF · rate limits · cookie rotation"]
     CMD --> LAUNCH["launcher<br/>target · uri · bulk · update"]
@@ -769,7 +801,7 @@ flowchart LR
 | [`browse.rs`](src-tauri/src/browse.rs) | Browse: roblox.com as a child webview inside the RoALT window, one account at a time; Play links handed to the launcher, the purchase lock, rotated cookies kept. |
 | [`rolimons.rs`](src-tauri/src/rolimons.rs) | Rolimons values (opt-in): its public item list, downloaded while counting limiteds or for Browse › Limiteds, at most every 30 minutes, parsed and kept. |
 | [`mods/`](src-tauri/src/mods) | Modpacks. `pack.rs` what a modpack may hold (paths, file types by their first bytes) and its zip; `library.rs` the imported ones; `runtime.rs` RoALT's own copy of the version folder that modded clients start from, never pruned while a client runs from it. |
-| [`remote/`](src-tauri/src/remote) | Remote: `crypto.rs` pairing and session crypto (P-256, HKDF, AES-GCM); `protocol.rs` the wire types; `dispatch.rs` the allowlist of what a device may do, by role; `preview.rs` preview JPEGs; `mod.rs` the relay connection and pairing. Input goes through `instances/remote_input.rs`. The dashboard is [`web/remote/`](web/remote), the relay [`server/remote-relay/`](server/remote-relay). |
+| [`remote/`](src-tauri/src/remote) | Remote: `crypto.rs` pairing and session crypto (P-256, HKDF, AES-GCM); `protocol.rs` the wire types; `dispatch.rs` the allowlist of what a device may do, by role; `scope.rs` which accounts a limited device may use; `preview.rs` preview JPEGs; `connection.rs` and `pairing.rs` the relay connection and pairing; `offline.rs` offline alerts. Input goes through `instances/remote_input.rs`. The dashboard is [`web/remote/`](web/remote), the relay [`server/remote-relay/`](server/remote-relay). |
 | [`storage/`](src-tauri/src/storage) | SQLite through `rusqlite` with numbered migrations. Running clients live in memory only. |
 
 <details>
@@ -828,7 +860,7 @@ npm run tauri dev        # run the app with hot reload
 | Command | What it does |
 |---|---|
 | `npm run tauri dev` | Runs the full app. |
-| `npm run dev` | Runs the UI alone in a browser, against a built-in mock of the backend (`src/dev/mockIpc.ts`). |
+| `npm run dev` | Runs the UI alone in a browser, against a built-in mock of the backend (`src/dev/mockIpc.ts`, one file per area in `src/dev/mock/`). |
 | `npm run build` | Type-checks and builds the UI into `dist/`. |
 | `npm run bindings` | Regenerates the TypeScript types in `src/bindings/` from the Rust types. Run it after changing a `#[ts(export)]` type. |
 | `powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1` | Release build plus installer: `dist-installer\RoALT-Setup-<version>.exe` and its SHA-256. |
@@ -856,8 +888,9 @@ npm run tauri dev        # run the app with hot reload
 ├─ src-tauri/              Rust backend
 │  ├─ src/
 │  │  ├─ main.rs           builder, plugins, managed state
-│  │  ├─ commands.rs       IPC layer
-│  │  ├─ model.rs          shared types (exported to TS)
+│  │  ├─ startup.rs  app_window.rs  data_location.rs
+│  │  ├─ commands/         IPC layer, one file per area (accounts, launching, limits, …)
+│  │  ├─ model/            shared types (exported to TS), one file per area
 │  │  ├─ vault/  roblox_api/  launcher/  instances/  mods/  remote/  storage/
 │  │  ├─ browse.rs  discord.rs  news.rs  online.rs  rolimons.rs  rpc.rs  session.rs  watchdog.rs  webview.rs  tray.rs  error.rs
 │  └─ tauri.conf.json
@@ -868,6 +901,11 @@ npm run tauri dev        # run the app with hot reload
 ├─ docs/                   images/ · research/fixtures/ (recorded Roblox responses the tests read, no real cookies)
 └─ .github/workflows/      ci.yml · bundles.yml (Linux and macOS packages) · release.yml · winget.yml · sober.yml · roblox-mac.yml
 ```
+
+A Rust file with a folder of the same name is one module: `tracker.rs` holds the main types and `tracker/` its parts,
+with `linux.rs` and `mac.rs` for the other systems and `tests.rs` for long tests. The React side works the same way:
+`LaunchView.tsx` is the page and `launch/options/`, `launch/picker/` its pieces. Rust is formatted with `cargo fmt`,
+the rest with Prettier (`npx prettier@3 --write .`).
 
 <br>
 
@@ -924,6 +962,10 @@ For a minor or major version:
 1. Set the same version in `src-tauri/tauri.conf.json`, `package.json` and `src-tauri/Cargo.toml`,
    then run `cargo update -p roalt --offline` in `src-tauri` so `Cargo.lock` matches (CI builds `--locked`).
 2. Commit all four files and push to `main`. That push publishes it.
+
+With the repository variable `SIGNPATH_POLICY` set to `release-signing`, a release waits for two approvals in SignPath,
+first `RoALT.exe` and then the installer, each for up to 90 minutes. Running the workflow by hand with **test_signing** tries
+SignPath's test certificate and makes no release.
 
 To roll back, push a revert commit. A run of a commit older than the latest release is refused.
 

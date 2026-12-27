@@ -7,7 +7,12 @@ import { PillLabel, PillSeparator, PillToolbar } from "../../ui/PillToolbar";
 import { toastError } from "../../ui/Toast";
 import { Counted } from "../accounts/AccountsToolbar";
 
-export function SelectionBar({ picked, onLimits, onClose, onClear }: {
+export function SelectionBar({
+  picked,
+  onLimits,
+  onClose,
+  onClear,
+}: {
   picked: Instance[];
   onLimits: () => void;
   onClose: (i: Instance) => void;

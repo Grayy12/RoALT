@@ -10,11 +10,12 @@ use std::time::SystemTime;
 
 #[cfg(windows)]
 use windows::Win32::System::Registry::{
-    HKEY, HKEY_CLASSES_ROOT, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, REG_DWORD, REG_ROUTINE_FLAGS, REG_SZ, RRF_RT_REG_DWORD, RRF_RT_REG_MULTI_SZ, RRF_RT_REG_SZ,
-    RegCloseKey, RegDeleteKeyValueW, RegGetValueW, RegOpenKeyExW, RegSetKeyValueW,
+    HKEY, HKEY_CLASSES_ROOT, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, REG_DWORD, REG_ROUTINE_FLAGS, REG_SZ,
+    RRF_RT_REG_DWORD, RRF_RT_REG_MULTI_SZ, RRF_RT_REG_SZ, RegCloseKey, RegDeleteKeyValueW, RegEnumKeyExW, RegGetValueW,
+    RegOpenKeyExW, RegSetKeyValueW,
 };
 #[cfg(windows)]
-use windows::core::{HSTRING, PCWSTR};
+use windows::core::{HSTRING, PCWSTR, PWSTR};
 
 #[cfg(not(target_os = "linux"))]
 use crate::error::{AppError, Result};
@@ -32,6 +33,7 @@ pub struct ClientExe {
 
 #[cfg(windows)]
 mod win_impl {
+    use super::super::bootstrappers;
     use super::*;
 
     const ENVIRONMENTS: [(HKEY, &str); 3] = [
@@ -40,21 +42,22 @@ mod win_impl {
         (HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\ROBLOX Corporation\Environments\roblox-player"),
     ];
 
-    // Roblox's registry can still name a version folder its updater deleted.
     pub fn find() -> Result<ClientExe> {
-        let own = ENVIRONMENTS.into_iter().filter_map(|(root, key)| reg_string(root, key, Some("clientExe")).map(unquote));
+        if let Some(path) = bootstrappers::chosen() {
+            return Ok(ClientExe { path, bootstrapper: true });
+        }
+        let own =
+            ENVIRONMENTS.into_iter().filter_map(|(root, key)| reg_string(root, key, Some("clientExe")).map(unquote));
         let named = ENVIRONMENTS
             .into_iter()
             .filter_map(|(root, key)| reg_string(root, key, Some("version")))
             .flat_map(|v| versions_dirs().into_iter().map(move |d| d.join(&v).join(PLAYER)));
         let path = handlers()
             .filter(|p| !is_roblox(p))
-            // Bootstrappers point clientExe at their own copy.
             .chain(roblox_own())
             .chain(own)
             .chain(handlers())
             .chain(named)
-            // Roblox may record the path a client ran from, which can be our modded copy.
             .find(|p| p.is_file() && !in_store(p) && !crate::mods::is_ours(p))
             .or_else(|| newest(versions_dirs().iter().flat_map(|d| players_in(d)).filter(|(p, _)| !in_store(p))));
         let path = path.ok_or_else(|| {
@@ -82,7 +85,7 @@ mod win_impl {
         })
     }
 
-    fn handlers() -> impl Iterator<Item = PathBuf> {
+    pub(crate) fn handlers() -> impl Iterator<Item = PathBuf> {
         all_handlers().filter(|p| !is_roalt(p))
     }
 
@@ -92,7 +95,9 @@ mod win_impl {
 
     fn handler_args(exe: &Path) -> Vec<String> {
         handler_commands()
-            .filter_map(|c| split_command(&c).filter(|(e, _)| same_path(e, exe)).map(|(_, rest)| args_before_link(&rest)))
+            .filter_map(|c| {
+                split_command(&c).filter(|(e, _)| same_path(e, exe)).map(|(_, rest)| args_before_link(&rest))
+            })
             .next()
             .unwrap_or_default()
     }
@@ -106,8 +111,9 @@ mod win_impl {
     }
 
     pub(super) fn is_roblox_launcher(path: &Path) -> bool {
-        path.file_name()
-            .is_some_and(|n| ["RobloxPlayerLauncher.exe", "RobloxPlayerInstaller.exe"].iter().any(|r| n.eq_ignore_ascii_case(r)))
+        path.file_name().is_some_and(|n| {
+            ["RobloxPlayerLauncher.exe", "RobloxPlayerInstaller.exe"].iter().any(|r| n.eq_ignore_ascii_case(r))
+        })
     }
 
     pub fn is_roblox(path: &Path) -> bool {
@@ -123,7 +129,9 @@ mod win_impl {
     }
 
     pub fn roblox_own() -> Option<PathBuf> {
-        let own = |p: &Path| p.is_file() && is_player(p) && !in_store(p) && !in_bootstrapper_folder(p) && !crate::mods::is_ours(p);
+        let own = |p: &Path| {
+            p.is_file() && is_player(p) && !in_store(p) && !in_bootstrapper_folder(p) && !crate::mods::is_ours(p)
+        };
         ENVIRONMENTS
             .into_iter()
             .filter_map(|(root, key)| reg_string(root, key, Some("clientExe")).map(unquote))
@@ -131,17 +139,16 @@ mod win_impl {
             .or_else(|| newest(versions_dirs().iter().flat_map(|d| players_in(d)).filter(|(p, _)| own(p))))
     }
 
-    // The Microsoft Store build can't be started with a launch URI.
-    pub(super) fn in_store(path: &Path) -> bool {
+    pub(crate) fn in_store(path: &Path) -> bool {
         path.components().any(|c| c.as_os_str().eq_ignore_ascii_case("WindowsApps"))
     }
 
-    const BOOTSTRAPPERS: [&str; 4] = ["Bloxstrap", "Fishstrap", "Froststrap", "Voidstrap"];
-
     pub(crate) fn versions_dirs() -> Vec<PathBuf> {
-        let roblox = ["LOCALAPPDATA", "ProgramFiles(x86)", "ProgramFiles"].iter().filter_map(std::env::var_os).map(|d| PathBuf::from(d).join("Roblox"));
-        let strap = std::env::var_os("LOCALAPPDATA").into_iter().flat_map(|d| BOOTSTRAPPERS.map(|b| PathBuf::from(&d).join(b)));
-        roblox.chain(strap).map(|d| d.join("Versions")).collect()
+        let roblox = ["LOCALAPPDATA", "ProgramFiles(x86)", "ProgramFiles"]
+            .iter()
+            .filter_map(std::env::var_os)
+            .map(|d| PathBuf::from(d).join(r"Roblox\Versions"));
+        roblox.chain(bootstrappers::launchable_build_dirs()).collect()
     }
 
     pub fn installed_build(version: &str) -> Option<PathBuf> {
@@ -159,7 +166,7 @@ mod win_impl {
         dirs.iter().map(|d| d.join(version).join(PLAYER)).find(|p| p.is_file())
     }
 
-    pub(super) fn players_in(dir: &Path) -> Vec<(PathBuf, SystemTime)> {
+    pub(crate) fn players_in(dir: &Path) -> Vec<(PathBuf, SystemTime)> {
         let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
         entries
             .filter_map(|e| {
@@ -174,7 +181,7 @@ mod win_impl {
         found.into_iter().max_by_key(|(_, t)| *t).map(|(p, _)| p)
     }
 
-    pub(super) fn unquote(s: String) -> PathBuf {
+    pub(crate) fn unquote(s: String) -> PathBuf {
         PathBuf::from(s.trim().trim_matches('"'))
     }
 
@@ -184,11 +191,12 @@ mod win_impl {
         extra: &[String],
         turbo: Option<&aerozine::TurboConfig>,
         eco_alt: bool,
+        near: Option<u16>,
     ) -> Result<(u32, u64)> {
         if let Some(turbo) = turbo
             && !exe.bootstrapper
         {
-            let spawned = aerozine::spawn::launch(&exe.path, uri.expose(), extra, turbo, eco_alt)
+            let spawned = aerozine::spawn::launch_near(&exe.path, uri.expose(), extra, turbo, eco_alt, near)
                 .map_err(|why| AppError::Internal(tr!("Could not start Roblox: {why}", why = why)))?;
             let started = if spawned.start_time > 0 {
                 spawned.start_time.saturating_sub(116_444_736_000_000_000) / 10_000_000
@@ -240,12 +248,15 @@ mod win_impl {
     }
 
     pub fn channel() -> Option<String> {
-        let c = reg_string(HKEY_CURRENT_USER, r"SOFTWARE\ROBLOX Corporation\Environments\RobloxPlayer\Channel", Some("www.roblox.com"))?;
+        let c = reg_string(
+            HKEY_CURRENT_USER,
+            r"SOFTWARE\ROBLOX Corporation\Environments\RobloxPlayer\Channel",
+            Some("www.roblox.com"),
+        )?;
         let usable = !c.is_empty() && !c.eq_ignore_ascii_case("production") && !c.eq_ignore_ascii_case("live");
         (usable && c.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')).then_some(c)
     }
 
-    // Bloxstrap's PlayerState.json has the version at the top, Fishstrap's RobloxState.json under Player.
     pub(super) fn state_version(json: &str) -> Option<String> {
         let v: serde_json::Value = serde_json::from_str(json.trim_start_matches('\u{feff}')).ok()?;
         let version = v.get("VersionGuid").or_else(|| v.get("Player")?.get("VersionGuid"))?;
@@ -257,11 +268,14 @@ mod win_impl {
             return None;
         }
         let dir = exe.path.parent()?;
-        ["PlayerState.json", "RobloxState.json"].iter().find_map(|f| state_version(&std::fs::read_to_string(dir.join(f)).ok()?))
+        ["PlayerState.json", "RobloxState.json"]
+            .iter()
+            .find_map(|f| state_version(&std::fs::read_to_string(dir.join(f)).ok()?))
     }
 
     pub(super) fn in_bootstrapper_folder(path: &Path) -> bool {
-        path.components().any(|c| BOOTSTRAPPERS.iter().any(|b| c.as_os_str().eq_ignore_ascii_case(b)))
+        path.components().any(|c| bootstrappers::is_known(c.as_os_str()))
+            || bootstrappers::build_dirs().iter().any(|d| crate::mods::inside(path, d))
     }
 
     pub(super) fn is_player(path: &Path) -> bool {
@@ -274,18 +288,22 @@ mod win_impl {
     }
 
     pub(crate) fn reg_multi(root: HKEY, key: &str, value: &str) -> Option<Vec<String>> {
-        Some(reg_text(root, key, Some(value), RRF_RT_REG_MULTI_SZ)?.split('\0').filter(|s| !s.is_empty()).map(str::to_owned).collect())
+        Some(
+            reg_text(root, key, Some(value), RRF_RT_REG_MULTI_SZ)?
+                .split('\0')
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .collect(),
+        )
     }
 
     fn reg_text(root: HKEY, key: &str, value: Option<&str>, kind: REG_ROUTINE_FLAGS) -> Option<String> {
         let (key, value) = (HSTRING::from(key), value.map(HSTRING::from));
         let name = value.as_ref().map_or(PCWSTR::null(), |v| PCWSTR(v.as_ptr()));
         let mut len = 0u32;
-        // SAFETY: `key` and `name` are live NUL-terminated strings; this call only writes `len`.
         unsafe { RegGetValueW(root, &key, name, kind, None, None, Some(&mut len)) }.ok().ok()?;
         let mut buf = vec![0u16; (len as usize).div_ceil(2) + 1];
         let mut len = (buf.len() * 2) as u32;
-        // SAFETY: `buf` holds at least `len` bytes, the most the call writes.
         unsafe { RegGetValueW(root, &key, name, kind, None, Some(buf.as_mut_ptr().cast()), Some(&mut len)) }
             .ok()
             .ok()?;
@@ -295,34 +313,80 @@ mod win_impl {
 
     pub(crate) fn reg_dword(root: HKEY, key: &str, value: &str) -> Option<u32> {
         let (mut data, mut len) = (0u32, 4u32);
-        unsafe { RegGetValueW(root, &HSTRING::from(key), &HSTRING::from(value), RRF_RT_REG_DWORD, None, Some((&raw mut data).cast()), Some(&mut len)) }
-            .ok()
-            .ok()?;
+        unsafe {
+            RegGetValueW(
+                root,
+                &HSTRING::from(key),
+                &HSTRING::from(value),
+                RRF_RT_REG_DWORD,
+                None,
+                Some((&raw mut data).cast()),
+                Some(&mut len),
+            )
+        }
+        .ok()
+        .ok()?;
         Some(data)
     }
 
     pub(crate) fn set_dword(key: &str, value: &str, data: u32) -> windows::core::Result<()> {
-        unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, &HSTRING::from(key), &HSTRING::from(value), REG_DWORD.0, Some((&raw const data).cast()), 4) }.ok()
+        unsafe {
+            RegSetKeyValueW(
+                HKEY_CURRENT_USER,
+                &HSTRING::from(key),
+                &HSTRING::from(value),
+                REG_DWORD.0,
+                Some((&raw const data).cast()),
+                4,
+            )
+        }
+        .ok()
     }
 
     pub(crate) fn set_string(key: &str, value: &str, data: &str) -> windows::core::Result<()> {
         let data: Vec<u16> = data.encode_utf16().chain([0]).collect();
-        // SAFETY: `key`, `value` and `data` are live NUL-terminated wide strings; `data` is `data.len() * 2` bytes.
-        unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, &HSTRING::from(key), &HSTRING::from(value), REG_SZ.0, Some(data.as_ptr().cast()), (data.len() * 2) as u32) }.ok()
+        unsafe {
+            RegSetKeyValueW(
+                HKEY_CURRENT_USER,
+                &HSTRING::from(key),
+                &HSTRING::from(value),
+                REG_SZ.0,
+                Some(data.as_ptr().cast()),
+                (data.len() * 2) as u32,
+            )
+        }
+        .ok()
     }
 
     pub(crate) fn delete_value(key: &str, value: &str) -> windows::core::Result<()> {
-        // SAFETY: `key` and `value` are live NUL-terminated wide strings.
         unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, &HSTRING::from(key), &HSTRING::from(value)) }.ok()
+    }
+
+    pub(crate) fn reg_subkeys(root: HKEY, key: &str) -> Vec<String> {
+        const LONGEST_KEY_NAME: usize = 256;
+        let mut h = HKEY::default();
+        if unsafe { RegOpenKeyExW(root, &HSTRING::from(key), None, KEY_READ, &mut h) }.is_err() {
+            return Vec::new();
+        }
+        let names = (0..)
+            .map_while(|i| {
+                let mut name = [0u16; LONGEST_KEY_NAME];
+                let mut len = LONGEST_KEY_NAME as u32;
+                unsafe { RegEnumKeyExW(h, i, Some(PWSTR(name.as_mut_ptr())), &mut len, None, None, None, None) }
+                    .ok()
+                    .ok()?;
+                Some(String::from_utf16_lossy(&name[..len as usize]))
+            })
+            .collect();
+        let _ = unsafe { RegCloseKey(h) };
+        names
     }
 
     pub(crate) fn reg_key_exists(root: HKEY, key: &str) -> bool {
         let mut h = HKEY::default();
-        // SAFETY: `key` is a live NUL-terminated string; the call only writes `h`.
         if unsafe { RegOpenKeyExW(root, &HSTRING::from(key), None, KEY_READ, &mut h) }.is_err() {
             return false;
         }
-        // SAFETY: `h` was just opened above and is closed once.
         let _ = unsafe { RegCloseKey(h) };
         true
     }
@@ -424,7 +488,6 @@ mod mac_impl {
     }
 
     pub fn start(exe: &ClientExe, uri: &Secret, extra: &[String]) -> Result<(u32, u64)> {
-        // Unlink Roblox's POSIX singleton semaphore before spawning when multi-instance is active.
         crate::instances::multi::prepare_macos_launch();
         let dir = exe.path.parent().ok_or_else(|| AppError::Internal(tr!("Roblox's folder is unknown.")))?;
         let mut child = Command::new(&exe.path)
@@ -452,6 +515,7 @@ mod mac_impl {
         extra: &[String],
         _turbo: Option<&aerozine::TurboConfig>,
         _eco_alt: bool,
+        _near: Option<u16>,
     ) -> Result<(u32, u64)> {
         start(exe, uri, extra)
     }
@@ -482,7 +546,6 @@ mod mac_impl {
 pub use mac_impl::*;
 
 #[cfg(target_os = "linux")]
-#[path = "client_linux.rs"]
 mod linux_impl;
 #[cfg(target_os = "linux")]
 pub use linux_impl::*;
@@ -496,7 +559,11 @@ mod tests {
     #[test]
     fn reads_a_bootstrappers_version() {
         assert_eq!(state_version(r#"{"VersionGuid":"version-abc"}"#).as_deref(), Some("version-abc"), "Bloxstrap");
-        assert_eq!(state_version(r#"{"Player":{"VersionGuid":"version-abc"},"Studio":{}}"#).as_deref(), Some("version-abc"), "Fishstrap");
+        assert_eq!(
+            state_version(r#"{"Player":{"VersionGuid":"version-abc"},"Studio":{}}"#).as_deref(),
+            Some("version-abc"),
+            "Fishstrap"
+        );
         assert_eq!(state_version(r#"{"VersionGuid":""}"#), None);
         assert_eq!(state_version("not json"), None);
     }
@@ -517,10 +584,17 @@ mod tests {
         assert!(is_player(Path::new(roblox)) && is_player(Path::new(r"D:\robloxplayerbeta.EXE")));
         assert!(!is_player(Path::new(bloxstrap)) && !is_player(Path::new(r"C:\RobloxPlayerInstaller.exe")));
 
-        assert!(in_bootstrapper_folder(Path::new(r"C:\Users\you\AppData\Local\Bloxstrap\Versions\version-9ac8595712b447a7\RobloxPlayerBeta.exe")));
+        assert!(in_bootstrapper_folder(Path::new(
+            r"C:\Users\you\AppData\Local\Bloxstrap\Versions\version-9ac8595712b447a7\RobloxPlayerBeta.exe"
+        )));
         assert!(in_bootstrapper_folder(Path::new(r"D:\FISHSTRAP\Versions\x\RobloxPlayerBeta.exe")));
-        assert!(in_bootstrapper_folder(Path::new(r"C:\Users\you\AppData\Local\Froststrap\Versions\x\RobloxPlayerBeta.exe")));
-        assert!(in_bootstrapper_folder(Path::new(r"C:\Users\you\AppData\Local\Voidstrap\Versions\x\RobloxPlayerBeta.exe")));
+        assert!(in_bootstrapper_folder(Path::new(
+            r"C:\Users\you\AppData\Local\Froststrap\Versions\x\RobloxPlayerBeta.exe"
+        )));
+        assert!(in_bootstrapper_folder(Path::new(
+            r"C:\Users\you\AppData\Local\Voidstrap\Versions\x\RobloxPlayerBeta.exe"
+        )));
+        assert!(in_bootstrapper_folder(Path::new(r"D:\Corestrap\Versions\x\RobloxPlayerBeta.exe")));
         assert!(!in_bootstrapper_folder(Path::new(roblox)));
     }
 
@@ -534,7 +608,11 @@ mod tests {
 
         let roalt = Path::new(r"C:\Users\you\AppData\Local\Programs\RoALT\RoALT.exe");
         assert!(is_roalt(roalt) && is_roalt(Path::new(r"D:\target\release\roalt.exe")));
-        assert!(!is_roblox(roalt) && is_roblox(Path::new(r"C:\R\RobloxPlayerBeta.exe")) && is_roblox(Path::new(r"C:\R\RobloxPlayerLauncher.exe")));
+        assert!(
+            !is_roblox(roalt)
+                && is_roblox(Path::new(r"C:\R\RobloxPlayerBeta.exe"))
+                && is_roblox(Path::new(r"C:\R\RobloxPlayerLauncher.exe"))
+        );
         assert!(!is_roalt(Path::new(r"C:\B\Bloxstrap.exe")) && !is_roblox(Path::new(r"C:\B\Bloxstrap.exe")));
         assert!(same_path(Path::new(r"C:\B\BLOXSTRAP.exe"), Path::new(r"c:\b\Bloxstrap.EXE")));
     }
@@ -552,7 +630,9 @@ mod tests {
         assert!(is_roblox_launcher(Path::new(r"C:\R\Versions\v\RobloxPlayerLauncher.exe")));
         assert!(is_roblox_launcher(Path::new(r"C:\R\Versions\v\robloxplayerinstaller.EXE")));
         assert!(!is_roblox_launcher(Path::new(r"C:\B\Bloxstrap.exe")) && !is_roblox_launcher(Path::new(exe)));
-        assert!(in_store(Path::new(r"C:\Program Files\WindowsApps\ROBLOXCORPORATION.ROBLOX_2.6_x64\Windows10Universal.exe")));
+        assert!(in_store(Path::new(
+            r"C:\Program Files\WindowsApps\ROBLOXCORPORATION.ROBLOX_2.6_x64\Windows10Universal.exe"
+        )));
         assert!(!in_store(Path::new(exe)));
     }
 
@@ -581,6 +661,10 @@ mod tests {
         assert_eq!(reg_string(HKEY_CURRENT_USER, r"Software\RoALT-test-no-such-key", None), None);
         assert!(reg_key_exists(HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows\CurrentVersion"));
         assert!(!reg_key_exists(HKEY_LOCAL_MACHINE, r"SOFTWARE\RoALT-test-no-such-key"));
+        assert!(
+            reg_subkeys(HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft").iter().any(|k| k.eq_ignore_ascii_case("Windows"))
+        );
+        assert!(reg_subkeys(HKEY_LOCAL_MACHINE, r"SOFTWARE\RoALT-test-no-such-key").is_empty());
         assert_eq!(reg_string(HKEY_CURRENT_USER, r"Software\Classes", Some("RoALT-test-no-such-value")), None);
     }
 
@@ -591,7 +675,8 @@ mod tests {
         let out = std::env::temp_dir().join(format!("roalt-test-{}.txt", uuid::Uuid::new_v4()));
         let arg = Secret::new(format!("/c cd > \"{}\" & ping -n", out.display()));
 
-        let (pid, started) = start_with_turbo(&exe, &arg, &["2".into(), "127.0.0.1".into(), ">nul".into()], None, false).unwrap();
+        let (pid, started) =
+            start_with_turbo(&exe, &arg, &["2".into(), "127.0.0.1".into(), ">nul".into()], None, false, None).unwrap();
         assert!(pid > 0 && started > 0);
         let deadline = Instant::now() + Duration::from_secs(10);
         let written = loop {
@@ -605,6 +690,6 @@ mod tests {
         assert!(written.trim().eq_ignore_ascii_case(&system.join("System32").to_string_lossy()), "{written}");
 
         let missing = ClientExe { path: system.join(r"System32\roalt-no-such.exe"), bootstrapper: false };
-        assert!(matches!(start_with_turbo(&missing, &arg, &[], None, false), Err(AppError::Internal(_))));
+        assert!(matches!(start_with_turbo(&missing, &arg, &[], None, false, None), Err(AppError::Internal(_))));
     }
 }

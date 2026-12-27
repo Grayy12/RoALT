@@ -10,7 +10,12 @@ import { Step } from "./AddAccountDialog";
 
 type Stage = "confirm" | "password" | "done";
 
-export function ExportCookies({ ids, accounts, vaultMode, onClose }: {
+export function ExportCookies({
+  ids,
+  accounts,
+  vaultMode,
+  onClose,
+}: {
   ids: number[] | null | undefined;
   accounts: AccountSummary[];
   vaultMode: VaultMode;
@@ -32,11 +37,17 @@ export function ExportCookies({ ids, accounts, vaultMode, onClose }: {
     setCopied(false);
   }
   const descId = useId();
-  const title = stage === "done" && result ? t("accounts.exportDone", { count: result.count }) : t("accounts.exportTitle");
-  // A live region in the dialog: screen readers skip the app's announcer behind a modal.
+  const title =
+    stage === "done" && result ? t("accounts.exportDone", { count: result.count }) : t("accounts.exportTitle");
   const said =
     stage === "done" && result
-      ? [title, result.skipped > 0 && t("accounts.exportSkipped", { count: result.skipped }), copied && t("accounts.exportPathCopied")].filter(Boolean).join(". ")
+      ? [
+          title,
+          result.skipped > 0 && t("accounts.exportSkipped", { count: result.skipped }),
+          copied && t("accounts.exportPathCopied"),
+        ]
+          .filter(Boolean)
+          .join(". ")
       : "";
   const chosen = ids ? accounts.filter((a) => ids.includes(a.id)) : accounts;
   const main = chosen.find((a) => a.main);
@@ -74,13 +85,27 @@ export function ExportCookies({ ids, accounts, vaultMode, onClose }: {
   );
 
   return (
-    <Dialog open={open} onClose={() => !busy && onClose()} title={title} width={480} describedBy={stage === "confirm" ? `${descId}-text ${descId}-warn ${descId}-main` : undefined}>
+    <Dialog
+      open={open}
+      onClose={() => !busy && onClose()}
+      title={title}
+      width={480}
+      describedBy={stage === "confirm" ? `${descId}-text ${descId}-warn ${descId}-main` : undefined}
+    >
       <DialogSteps step={stage} direction={direction}>
         {stage === "confirm" ? (
           <Step>
-            <p id={`${descId}-text`} className="text-fg-2">{t("accounts.exportText", { count: chosen.length })}</p>
-            <p id={`${descId}-warn`} className="alert">{t("accounts.exportWarning")}</p>
-            {main && <p id={`${descId}-main`} className="alert">{t("accounts.removeMainWarning", { name: `@${main.username}` })}</p>}
+            <p id={`${descId}-text`} className="text-fg-2">
+              {t("accounts.exportText", { count: chosen.length })}
+            </p>
+            <p id={`${descId}-warn`} className="alert">
+              {t("accounts.exportWarning")}
+            </p>
+            {main && (
+              <p id={`${descId}-main`} className="alert">
+                {t("accounts.removeMainWarning", { name: `@${main.username}` })}
+              </p>
+            )}
             {alert}
             <div className="flex justify-end gap-2 pt-1">
               <Button data-first disabled={busy} onClick={onClose}>
@@ -109,7 +134,13 @@ export function ExportCookies({ ids, accounts, vaultMode, onClose }: {
             <Step>
               {result.skipped > 0 && <p className="alert">{t("accounts.exportSkipped", { count: result.skipped })}</p>}
               <div className="flex items-center gap-2">
-                <input className="field mono flex-1 min-w-0" readOnly value={result.path} onFocus={(e) => e.currentTarget.select()} aria-label={t("accounts.exportPath")} />
+                <input
+                  className="field mono flex-1 min-w-0"
+                  readOnly
+                  value={result.path}
+                  onFocus={(e) => e.currentTarget.select()}
+                  aria-label={t("accounts.exportPath")}
+                />
                 <Button
                   icon={copied ? "check" : "copy"}
                   onClick={() =>
@@ -123,7 +154,9 @@ export function ExportCookies({ ids, accounts, vaultMode, onClose }: {
                 </Button>
               </div>
               <p className="text-[13px] text-fg-3">
-                {t("accounts.exportDeletesAt", { time: new Date(result.deletesAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) })}
+                {t("accounts.exportDeletesAt", {
+                  time: new Date(result.deletesAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+                })}
               </p>
               {alert}
               <div className="flex flex-wrap justify-end gap-2 pt-1">

@@ -4,4 +4,4 @@ import type { Limits } from "./Limits";
 import type { NextAction } from "./NextAction";
 import type { RemoteTarget } from "./RemoteTarget";
 
-export type RemoteInstance = { id: string, accountId: number, state: InstanceState, target: RemoteTarget, placeId: number | null, startedAt: number, endedAt: number | null, note: string | null, limits: Limits, antiAfk: boolean, fpsCap: number | null, relaunching: boolean, next: Array<NextAction>, };
+export type RemoteInstance = { id: string, accountId: number, state: InstanceState, atHome: boolean, target: RemoteTarget, placeId: number | null, startedAt: number, endedAt: number | null, note: string | null, limits: Limits, antiAfk: boolean, fpsCap: number | null, relaunching: boolean, fallen: boolean, next: Array<NextAction>, };

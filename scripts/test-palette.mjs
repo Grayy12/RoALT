@@ -7,15 +7,25 @@ const ids = (list) => list.map((i) => i.id);
 const mixed = [item("Close at"), item("Recent cast"), item("Cast spell"), item("Lucas Tim")];
 assert.deepEqual(ids(rank(mixed, "cast")), ["Cast spell", "Recent cast", "Lucas Tim"]);
 assert.deepEqual(ids(rank(mixed, "cst")), ["Close at", "Recent cast", "Cast spell", "Lucas Tim"]);
-assert.deepEqual(ids(rank([item("Lucas Tim"), item("Broadcast"), item("Old cast")], "cast")), ["Old cast", "Broadcast", "Lucas Tim"]);
+assert.deepEqual(ids(rank([item("Lucas Tim"), item("Broadcast"), item("Old cast")], "cast")), [
+  "Old cast",
+  "Broadcast",
+  "Lucas Tim",
+]);
 
-assert.deepEqual(ids(rank([item("Monitor"), item("Minimize all"), item("Home monitor")], "mon")), ["Monitor", "Home monitor"]);
+assert.deepEqual(ids(rank([item("Monitor"), item("Minimize all"), item("Home monitor")], "mon")), [
+  "Monitor",
+  "Home monitor",
+]);
 
 const words = [item("Anti-AFK", "idle kick"), item("Tile windows"), item("Kick list")];
 assert.deepEqual(ids(rank(words, "anti kick")), ["Anti-AFK"]);
 assert.deepEqual(ids(rank(words, "kick")), ["Kick list", "Anti-AFK"]);
 assert.deepEqual(ids(rank(words, "anti win")), []);
-assert.deepEqual(ids(rank([item("Idle timer", "farm"), item("Bee Swarm AutoFarm")], "farm")), ["Bee Swarm AutoFarm", "Idle timer"]);
+assert.deepEqual(ids(rank([item("Idle timer", "farm"), item("Bee Swarm AutoFarm")], "farm")), [
+  "Bee Swarm AutoFarm",
+  "Idle timer",
+]);
 
 assert.deepEqual(ids(rank([item("Élan Vital"), item("Other")], "elan")), ["Élan Vital"]);
 assert.deepEqual(ids(rank([item("Elan")], "ÉLAN")), ["Elan"]);

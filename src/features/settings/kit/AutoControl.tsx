@@ -69,11 +69,37 @@ export function AutoControl() {
       );
     }
     case "offOrValue":
-      return <OffOrNumberField label={label} value={value as number} range={c} unit={say(c.unit)} short={say(c.short)} onCommit={(n) => void put(n)} describedBy={describedBy} />;
+      return (
+        <OffOrNumberField
+          label={label}
+          value={value as number}
+          range={c}
+          unit={say(c.unit)}
+          short={say(c.short)}
+          onCommit={(n) => void put(n)}
+          describedBy={describedBy}
+        />
+      );
     case "text":
-      return <TextField label={label} value={value as string} placeholder={t(c.placeholder)} className={WIDTH[c.size]} describedBy={describedBy} onCommit={(v) => put(v).then((s) => s ?? Promise.reject())} />;
+      return (
+        <TextField
+          label={label}
+          value={value as string}
+          placeholder={t(c.placeholder)}
+          className={WIDTH[c.size]}
+          describedBy={describedBy}
+          onCommit={(v) => put(v).then((s) => s ?? Promise.reject())}
+        />
+      );
     case "hotkey":
-      return <HotkeyField label={label} value={value as string} describedBy={describedBy} onCommit={(v) => put(v).then((s) => s ?? Promise.reject())} />;
+      return (
+        <HotkeyField
+          label={label}
+          value={value as string}
+          describedBy={describedBy}
+          onCommit={(v) => put(v).then((s) => s ?? Promise.reject())}
+        />
+      );
     case "shortcut":
       return <Kbd keys={c.combo} />;
     default:

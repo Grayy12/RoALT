@@ -1,16 +1,4 @@
 <!doctype html>
-<!-- Source of the README banners, in roalt.dev's style (assets/og-source.html on the site).
-     Open with a hash for the layout, at the CSS size below and 2x scale:
-       #banner  1280x720 -> banner.png (2560x1440)
-       #wide    1600x400 -> banner-wide.png (3200x800)
-       #logo    1280x720 -> banner-logo.png (2560x1440)
-       #social  1280x640 at 1x -> social.png (GitHub's social preview, under 1 MB)
-       #dbanner 960x540 -> discord-banner.png (1920x1080, the server banner; Discord draws the
-                server name over its top-left, so that corner stays empty)
-       #dbanner-anim 960x540 at 1x, frame(t) for t in [0, LOOP) -> frames, then ffmpeg -> discord-banner.gif
-       #dinvite 1920x1080 at 1x -> discord-invite.png (the invite background; the invite card
-                covers the middle, so the content sits on both sides)
-     It reads home.webp beside it, the app icon and Geist from the repo: render it from a checkout after npm ci. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -34,7 +22,6 @@ h1 { position: absolute; font-weight: 600; line-height: .98; letter-spacing: -.0
 .sub { position: absolute; line-height: 1.3; letter-spacing: -.01em; }
 .url { position: absolute; font-weight: 600; letter-spacing: -.01em; }
 .url span { font-weight: 400; color: #55554f; }
-/* The real app window running off the edge, with its island under it, as on the site. */
 .win { position: absolute; overflow: hidden; border-radius: 16px; background: #0a0a0a; }
 .win img { width: 100%; display: block; }
 .island { position: absolute; display: flex; white-space: nowrap; align-items: center; gap: 4px; height: 56px; padding: 6px; border-radius: 999px; background: #141414; color: #b0b0b0; }
@@ -46,7 +33,6 @@ h1 { position: absolute; font-weight: 600; line-height: .98; letter-spacing: -.0
 .cap { display: flex; align-items: center; gap: 9px; height: 44px; padding: 0 17px; margin-left: 6px; border-radius: 999px; background: #222; color: #ededed; font-size: 18px; font-weight: 500; }
 .cap i { width: 8px; height: 8px; border-radius: 50%; background: #4ade80; }
 
-/* 16:9 and 2:1 */
 .l-hero .brand { left: 64px; top: 56px; }
 .l-hero h1 { left: 64px; top: 168px; width: 560px; font-size: 82px; }
 .l-hero .sub { left: 64px; top: 452px; width: 500px; font-size: 27px; }
@@ -60,7 +46,6 @@ h1 { position: absolute; font-weight: 600; line-height: .98; letter-spacing: -.0
 .social .l-hero .win { top: 52px; width: 780px; height: 488px; }
 .social .l-hero .island { top: 558px; }
 
-/* Discord invite background: 1920x1080, nothing in the middle third. */
 .dinvite .l-hero .brand { left: 112px; top: 104px; font-size: 46px; gap: 22px; }
 .dinvite .l-hero .brand img { width: 80px; height: 80px; }
 .dinvite .l-hero h1 { left: 112px; top: 260px; width: 640px; font-size: 92px; }
@@ -69,17 +54,14 @@ h1 { position: absolute; font-weight: 600; line-height: .98; letter-spacing: -.0
 .dinvite .l-hero .win { left: 1260px; top: 150px; width: 1040px; height: 650px; border-radius: 22px; }
 .dinvite .l-hero .island { left: 1310px; top: 836px; transform: scale(1.4); transform-origin: left top; }
 
-/* Discord server banner: shown small, so big type; the top-left corner is left for the server name. */
 .l-dbanner h1 { left: 48px; top: 150px; width: 470px; font-size: 68px; }
 .l-dbanner .sub { left: 48px; top: 400px; width: 420px; font-size: 24px; color: #33332f; }
 .l-dbanner .win { left: 540px; top: 72px; width: 600px; height: 375px; }
 .l-dbanner .island { left: 572px; top: 466px; transform: scale(.82); transform-origin: left top; }
-/* #dbanner-anim: the same banner, driven frame by frame by frame(t) for discord-banner.gif. */
 .anim .tile .lbl { display: block; }
 .anim .l-dbanner .island { transform: scale(.74); }
 .anim .win img { position: absolute; left: 0; top: 0; }
 
-/* 4:1 */
 .l-wide .brand { left: 72px; top: 52px; font-size: 28px; gap: 14px; }
 .l-wide .brand img { width: 48px; height: 48px; }
 .l-wide h1 { left: 72px; top: 132px; width: 760px; font-size: 68px; }
@@ -87,7 +69,6 @@ h1 { position: absolute; font-weight: 600; line-height: .98; letter-spacing: -.0
 .l-wide .win { left: 960px; top: 36px; width: 760px; height: 278px; }
 .l-wide .island { left: 1000px; top: 330px; }
 
-/* Centered mark */
 .l-logo .mark { position: absolute; left: 0; right: 0; top: 112px; display: flex; flex-direction: column; align-items: center; }
 .l-logo .mark img { width: 168px; height: 168px; }
 .l-logo .name { margin-top: 28px; font-size: 120px; font-weight: 600; line-height: 1; letter-spacing: -.05em; }
@@ -144,8 +125,6 @@ addEventListener("hashchange", layout);
 const island = document.getElementById("island").innerHTML;
 document.querySelectorAll(".island").forEach((el) => (el.innerHTML = island));
 
-// #dbanner-anim: frame(t) draws second t of an 8 s loop. Each section holds 1.5 s, then the island
-// moves to the next one in 0.5 s while the window cross-fades; after Performance it wraps to Home.
 const SHOTS = ["home", "play", "accounts", "performance"];
 const win = document.querySelector(".l-dbanner .win");
 win.innerHTML = SHOTS.map((s) => `<img src="${s}.webp" alt="">`).join("");
@@ -170,7 +149,6 @@ window.frame = (t) => {
     l.style.marginLeft = `${8 * o}px`;
     l.style.opacity = o;
   });
-  // The next screen fades in over the current one, so the window never looks see-through.
   imgs.forEach((im, i) => {
     im.style.opacity = i === seg ? 1 : i === next ? p : 0;
     im.style.zIndex = i === next ? 2 : 1;

@@ -40,10 +40,22 @@ export function SuggestionCard({ suggestion: g }: { suggestion: TunerSuggestion 
       <p>{say(pickLines(g.pick))}</p>
       <p className="text-fg-2">{say(suggestionWhy(g))}</p>
       <span className="tuner-suggest-actions">
-        <Button variant="primary" size="sm" busy={busy === "useNew"} disabled={busy !== null} onClick={() => answer("useNew")}>
+        <Button
+          variant="primary"
+          size="sm"
+          busy={busy === "useNew"}
+          disabled={busy !== null}
+          onClick={() => answer("useNew")}
+        >
           {t("tuner.suggest.use")}
         </Button>
-        <Button variant="ghost" size="sm" busy={busy === "dismiss"} disabled={busy !== null} onClick={() => answer("dismiss")}>
+        <Button
+          variant="ghost"
+          size="sm"
+          busy={busy === "dismiss"}
+          disabled={busy !== null}
+          onClick={() => answer("dismiss")}
+        >
           {t("tuner.suggest.notNow")}
         </Button>
       </span>
@@ -68,14 +80,27 @@ function PickRow({ pick, onError }: { pick: LaunchPick; onError: (e: unknown) =>
         <span className="truncate block">{game}</span>
         <span className="text-fg-2">{say(pickLines(pick))}</span>
       </span>
-      <Button variant="ghost" size="sm" busy={busy} disabled={busy} aria-label={t("tuner.pick.removeFor", { game })} onClick={remove}>
+      <Button
+        variant="ghost"
+        size="sm"
+        busy={busy}
+        disabled={busy}
+        aria-label={t("tuner.pick.removeFor", { game })}
+        onClick={remove}
+      >
         {t("common.remove")}
       </Button>
     </li>
   );
 }
 
-export function PickList({ picks, onError = toastError }: { picks: readonly LaunchPick[]; onError?: (e: unknown) => void }) {
+export function PickList({
+  picks,
+  onError = toastError,
+}: {
+  picks: readonly LaunchPick[];
+  onError?: (e: unknown) => void;
+}) {
   if (picks.length === 0) return null;
   return (
     <ul className="tuner-picks" aria-label={t("tuner.pick.title")}>

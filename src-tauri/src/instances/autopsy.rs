@@ -1,5 +1,3 @@
-// No exit code: reading it means holding a handle on the client, which Roblox's anti-cheat has flagged.
-
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::path::Path;
@@ -13,8 +11,10 @@ use crate::model::CrashKind;
 const CLIENT_LINES: usize = 30;
 const HANDLER_LINES: usize = 5;
 const MAX_LINE: usize = 300;
-// Roblox's crash handler names the client's log in its first lines.
 const HANDLER_HEAD: u64 = 64 * 1024;
+const LATE_REPORT_TRIES: u32 = if cfg!(target_os = "macos") { 15 } else { 0 };
+const LATE_REPORT_PAUSE: Duration = Duration::from_secs(1);
+const CRASH_LINE_SEARCH: usize = 500;
 #[cfg(any(windows, test))]
 const CLIENT_EXE: &str = "RobloxPlayerBeta.exe";
 
@@ -46,30 +46,65 @@ pub fn report(c: &Ended) -> Verdict {
     let launched = UNIX_EPOCH + Duration::from_millis(c.started_at.max(0) as u64);
     let logs = logwatch::logs_dir();
     let died = c.died_after_ms.map_or(c.at - 120_000, |ms| c.started_at + ms - 30_000).max(c.started_at).max(0);
-    let dumps = logs.as_deref().map_or_else(Vec::new, |d| dumps_since(d, UNIX_EPOCH + Duration::from_millis(died as u64)));
-    let faults = if c.kind == CrashKind::Disconnect { Vec::new() } else { windows_faults(c) };
-    let found = judge(c, c.log.is_some(), !dumps.is_empty(), !faults.is_empty());
+    let handler = logs
+        .as_deref()
+        .zip(c.log.as_deref().and_then(Path::file_name).and_then(|n| n.to_str()))
+        .and_then(|(dir, name)| handler_log(dir, name, launched));
+    let tries = if c.kind == CrashKind::Crash { LATE_REPORT_TRIES } else { 0 };
+    let (dumps, faults, crash_lines) = look_again(
+        tries,
+        LATE_REPORT_PAUSE,
+        || {
+            let since = UNIX_EPOCH + Duration::from_millis(died as u64);
+            let dumps = logs.as_deref().map_or_else(Vec::new, |d| dumps_since(d, since));
+            let faults = if c.kind == CrashKind::Disconnect { Vec::new() } else { windows_faults(c) };
+            let crash_lines = if cfg!(target_os = "macos") {
+                let logs = [c.log.as_deref(), handler.as_deref()];
+                logs.into_iter().flatten().flat_map(|p| crash_lines(p, c.pid)).collect()
+            } else {
+                Vec::new()
+            };
+            (dumps, faults, crash_lines)
+        },
+        |(dumps, faults, lines)| !(dumps.is_empty() && faults.is_empty() && lines.is_empty()),
+    );
+    let dumped = !dumps.is_empty() || !crash_lines.is_empty();
+    let found = judge(c, c.log.is_some(), dumped, !faults.is_empty());
     log::warn!("autopsy {id}: {}", words(found, c));
     let lived = c.died_after_ms.map_or_else(|| "unknown".to_owned(), |ms| format!("{} s", ms / 1000));
-    log::info!("autopsy {id}: {:?} of account {}, lived {lived}, seen as ended after {} s; {}", c.kind, c.account_id, c.uptime_ms / 1000, c.clues);
+    log::info!(
+        "autopsy {id}: {:?} of account {}, lived {lived}, seen as ended after {} s; {}",
+        c.kind,
+        c.account_id,
+        c.uptime_ms / 1000,
+        c.clues
+    );
     let others = process::roblox_processes().len();
-    let memory = metrics::memory().map_or_else(|| "unknown".to_owned(), |(used, all)| format!("{} of {} MB", used >> 20, all >> 20));
-    log::info!("autopsy {id}: now {others} Roblox client(s) running, Roblox's installer running: {}, memory in use {memory}", process::installer_running());
+    let memory = metrics::memory()
+        .map_or_else(|| "unknown".to_owned(), |(used, all)| format!("{} of {} MB", used >> 20, all >> 20));
+    log::info!(
+        "autopsy {id}: now {others} Roblox client(s) running, Roblox's installer running: {}, memory in use {memory}",
+        process::installer_running()
+    );
     for dump in &dumps {
         log::info!("autopsy {id}: crash dump {dump}");
     }
     for fault in &faults {
         log::info!("autopsy {id}: Windows recorded {fault}");
     }
+    for line in &crash_lines {
+        log::info!("autopsy {id}: Crashpad said {}", shortened(line));
+    }
     match &c.log {
         Some(path) => log_tail(id, "client log", path, CLIENT_LINES),
         None => log::info!("autopsy {id}: no client log names this launch"),
     }
-    if let (Some(dir), Some(name)) = (&logs, c.log.as_deref().and_then(Path::file_name).and_then(|n| n.to_str())) {
-        match handler_log(dir, name, launched) {
-            Some(path) => log_tail(id, "crash handler log", &path, HANDLER_LINES),
-            None => log::info!("autopsy {id}: no crash handler log names this client's"),
+    match &handler {
+        Some(path) => log_tail(id, "crash handler log", path, HANDLER_LINES),
+        None if logs.is_some() && c.log.is_some() => {
+            log::info!("autopsy {id}: no crash handler log names this client's");
         }
+        None => {}
     }
     found
 }
@@ -109,17 +144,57 @@ fn shortened(line: &str) -> &str {
     &line[..line.char_indices().nth(MAX_LINE).map_or(line.len(), |(i, _)| i)]
 }
 
+fn look_again<T>(tries: u32, pause: Duration, mut look: impl FnMut() -> T, found_something: impl Fn(&T) -> bool) -> T {
+    let mut seen = look();
+    for _ in 0..tries {
+        if found_something(&seen) {
+            break;
+        }
+        std::thread::sleep(pause);
+        seen = look();
+    }
+    seen
+}
+
 fn dumps_since(logs: &Path, since: SystemTime) -> Vec<String> {
-    let Ok(entries) = std::fs::read_dir(logs.join("crashes").join("reports")) else { return Vec::new() };
+    let crashes = logs.join("crashes");
+    if cfg!(target_os = "macos") { dumps_in(&crashes, since, 2) } else { dumps_in(&crashes.join("reports"), since, 0) }
+}
+
+fn dumps_in(dir: &Path, since: SystemTime, depth: u32) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
     entries
         .flatten()
-        .filter_map(|e| {
-            let m = e.metadata().ok()?;
-            let new = m.modified().ok()? >= since;
+        .flat_map(|e| {
+            let Ok(m) = e.metadata() else { return Vec::new() };
+            if m.is_dir() && depth > 0 {
+                return dumps_in(&e.path(), since, depth - 1);
+            }
+            let new = m.modified().is_ok_and(|t| t >= since);
             let dump = e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("dmp"));
-            (new && dump).then(|| format!("{}, {} KB", e.file_name().to_string_lossy(), m.len() >> 10))
+            (new && dump)
+                .then(|| format!("{}, {} KB", e.file_name().to_string_lossy(), m.len() >> 10))
+                .into_iter()
+                .collect()
         })
         .collect()
+}
+
+fn crash_lines(log: &Path, pid: u32) -> Vec<String> {
+    let pid = pid.to_string();
+    clean_tail(log, CRASH_LINE_SEARCH, &[]).into_iter().filter(|l| is_crash_line(l, &pid)).collect()
+}
+
+fn is_crash_line(line: &str, pid: &str) -> bool {
+    let lower = line.to_ascii_lowercase();
+    lower.contains("crashpad")
+        && (lower.contains("exception") || lower.contains("dump"))
+        && !lower.contains("--")
+        && lower
+            .split_once("] ")
+            .map_or(lower.as_str(), |(_, said)| said)
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|w| w == pid)
 }
 
 fn handler_log(logs: &Path, player_log: &str, since: SystemTime) -> Option<std::path::PathBuf> {
@@ -128,7 +203,10 @@ fn handler_log(logs: &Path, player_log: &str, since: SystemTime) -> Option<std::
         let handler = p.file_name().is_some_and(|n| n.to_string_lossy().contains("_CrashHandler_"));
         let new = std::fs::metadata(p).and_then(|m| m.modified()).is_ok_and(|t| t >= since);
         let mut head = Vec::new();
-        handler && new && std::fs::File::open(p).and_then(|f| f.take(HANDLER_HEAD).read_to_end(&mut head)).is_ok() && String::from_utf8_lossy(&head).contains(player_log)
+        handler
+            && new
+            && std::fs::File::open(p).and_then(|f| f.take(HANDLER_HEAD).read_to_end(&mut head)).is_ok()
+            && String::from_utf8_lossy(&head).contains(player_log)
     })
 }
 
@@ -175,7 +253,9 @@ fn fault_events(ms: i64) -> String {
     let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
     let out = std::process::Command::new(Path::new(&root).join(r"System32\wevtutil.exe"))
         .args(["qe", "Application", "/f:xml", "/rd:true", "/c:50"])
-        .arg(format!("/q:*[System[Provider[@Name='Application Error'] and TimeCreated[timediff(@SystemTime) <= {ms}]]]"))
+        .arg(format!(
+            "/q:*[System[Provider[@Name='Application Error'] and TimeCreated[timediff(@SystemTime) <= {ms}]]]"
+        ))
         .creation_flags(0x0800_0000)
         .output();
     match out {
@@ -200,7 +280,9 @@ fn faults_of(xml: &str, pid: u32) -> Vec<String> {
     };
     xml.split("<Event ")
         .filter(|ev| field(ev, "AppName").is_some_and(|n| n.eq_ignore_ascii_case(CLIENT_EXE)))
-        .filter(|ev| field(ev, "ProcessId").and_then(|p| u32::from_str_radix(p.trim_start_matches("0x"), 16).ok()) == Some(pid))
+        .filter(|ev| {
+            field(ev, "ProcessId").and_then(|p| u32::from_str_radix(p.trim_start_matches("0x"), 16).ok()) == Some(pid)
+        })
         .map(|ev| {
             let get = |name| field(ev, name).unwrap_or_else(|| "?".to_owned());
             format!(
@@ -256,8 +338,16 @@ mod tests {
                 "<Event xmlns='x'><System><Provider Name='Application Error'/></System><EventData><Data Name='AppName'>{app}</Data><Data Name='AppVersion'>0.745</Data><Data Name='ModuleName'>d3d11.dll</Data><Data Name='ModuleVersion'>10.0</Data><Data Name='ExceptionCode'>c0000005</Data><Data Name='FaultingOffset'>00ff</Data><Data Name='ProcessId'>{pid}</Data></EventData></Event>"
             )
         };
-        let xml = [event("RobloxPlayerBeta.exe", "0x988"), event("RobloxPlayerBeta.exe", "0x10"), event("other.exe", "0x988")].concat();
-        assert_eq!(faults_of(&xml, 0x988), ["a fault: exception c0000005 in d3d11.dll 10.0 at offset 00ff, client version 0.745"]);
+        let xml = [
+            event("RobloxPlayerBeta.exe", "0x988"),
+            event("RobloxPlayerBeta.exe", "0x10"),
+            event("other.exe", "0x988"),
+        ]
+        .concat();
+        assert_eq!(
+            faults_of(&xml, 0x988),
+            ["a fault: exception c0000005 in d3d11.dll 10.0 at offset 00ff, client version 0.745"]
+        );
         assert!(faults_of("", 1).is_empty());
     }
 
@@ -268,6 +358,41 @@ mod tests {
         let xml = fault_events(90 * 24 * 60 * 60 * 1000);
         println!("{} bytes", xml.len());
         assert!(xml.contains("<Data Name='AppName'>") && xml.contains("<Data Name='ProcessId'>"));
+    }
+
+    #[test]
+    fn dumps_are_found_as_deep_as_asked() {
+        let root = std::env::temp_dir().join(format!("roalt-test-autopsy-{}", std::process::id()));
+        let completed = root.join("crashes").join("completed");
+        std::fs::create_dir_all(&completed).unwrap();
+        std::fs::write(completed.join("a.dmp"), [0; 2048]).unwrap();
+        std::fs::write(completed.join("a.txt"), "x").unwrap();
+        let before = SystemTime::now() - Duration::from_secs(60);
+        assert_eq!(dumps_in(&root.join("crashes"), before, 2), ["a.dmp, 2 KB"]);
+        assert!(dumps_in(&root.join("crashes"), before, 0).is_empty());
+        assert!(dumps_in(&root.join("crashes"), SystemTime::now() + Duration::from_secs(60), 2).is_empty());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_late_report_is_waited_for_only_while_nothing_is_there() {
+        let mut looks = 0;
+        let mut look = || {
+            looks += 1;
+            looks
+        };
+        assert_eq!(look_again(15, Duration::ZERO, &mut look, |&n| n == 3), 3);
+        assert_eq!(look_again(0, Duration::ZERO, &mut look, |_| false), 4);
+        assert_eq!(look_again(2, Duration::ZERO, &mut look, |_| false), 7);
+    }
+
+    #[test]
+    fn a_crash_line_has_to_name_this_client() {
+        assert!(is_crash_line("[FLog::CrashpadHandlerLog] writing minidump for pid 4242", "4242"));
+        assert!(is_crash_line("Crashpad: exception in process 4242", "4242"));
+        assert!(!is_crash_line("Crashpad: exception in process 14242", "4242"));
+        assert!(!is_crash_line("[FLog::CrashpadHandlerLog] [4242:1:INFO x.cpp] Will not add to session state", "4242"));
+        assert!(!is_crash_line("Crashpad --annotation=Format=minidump 4242", "4242"));
     }
 
     #[test]

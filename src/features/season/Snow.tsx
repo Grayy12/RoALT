@@ -1,4 +1,5 @@
 import { useEffect, useRef, type CSSProperties } from "react";
+import { drawsWithoutGpu } from "../../app/platform";
 import { useFocused } from "../../app/theme";
 import { useReducedMotionFlag } from "../../ui/motion/reduced";
 import { useSeasonal } from "./season";
@@ -19,7 +20,13 @@ const FLAKES = Array.from({ length: 22 }, (_, i) => {
     animationDelay: `${delay}ms`,
   };
   const swayKeyframes: Keyframe[] = [{ transform: `translateX(${-sway}px)` }, { transform: `translateX(${sway}px)` }];
-  const swing: KeyframeAnimationOptions = { duration: fallMs / 3, delay, iterations: Infinity, direction: "alternate", easing: "ease-in-out" };
+  const swing: KeyframeAnimationOptions = {
+    duration: fallMs / 3,
+    delay,
+    iterations: Infinity,
+    direction: "alternate",
+    easing: "ease-in-out",
+  };
   return { style, swayKeyframes, swing };
 });
 
@@ -27,7 +34,7 @@ export function SeasonSnow() {
   const seasonal = useSeasonal();
   const focused = useFocused();
   const reduced = useReducedMotionFlag();
-  if (!seasonal || reduced) return null;
+  if (!seasonal || reduced || drawsWithoutGpu()) return null;
   return <Snowfall moving={focused} />;
 }
 
@@ -39,7 +46,9 @@ function Snowfall({ moving }: { moving: boolean }) {
 
   useEffect(() => {
     const flakes = [...box.current!.children] as HTMLElement[];
-    animations.current = flakes.map((flake, i) => flake.firstElementChild!.animate(FLAKES[i].swayKeyframes, FLAKES[i].swing));
+    animations.current = flakes.map((flake, i) =>
+      flake.firstElementChild!.animate(FLAKES[i].swayKeyframes, FLAKES[i].swing),
+    );
     return () => animations.current.forEach((a) => a.cancel());
   }, []);
 

@@ -13,7 +13,12 @@ const T0 = Date.UTC(2026, 11, 15, 12);
 
 const roblox = await crypto.subtle.generateKey(ECDSA, true, ["sign", "verify"]);
 const impostor = await crypto.subtle.generateKey(ECDSA, true, ["sign", "verify"]);
-const robloxJwk = { ...(await crypto.subtle.exportKey("jwk", roblox.publicKey)), kid: "kid-1", use: "sig", alg: "ES256" };
+const robloxJwk = {
+  ...(await crypto.subtle.exportKey("jwk", roblox.publicKey)),
+  kid: "kid-1",
+  use: "sig",
+  alg: "ES256",
+};
 const rotated = await crypto.subtle.generateKey(ECDSA, true, ["sign", "verify"]);
 const rotatedJwk = { ...(await crypto.subtle.exportKey("jwk", rotated.publicKey)), kid: "kid-2" };
 let servedKeys = [robloxJwk];
@@ -56,7 +61,10 @@ function bucket(files) {
       if (header) {
         const m = /^bytes=(\d*)-(\d*)$/.exec(header);
         if (!m || (m[1] === "" && m[2] === "")) throw new Error("bad range");
-        range = m[1] === "" ? { suffix: Number(m[2]) } : { offset: Number(m[1]), ...(m[2] === "" ? {} : { length: Number(m[2]) - Number(m[1]) + 1 }) };
+        range =
+          m[1] === ""
+            ? { suffix: Number(m[2]) }
+            : { offset: Number(m[1]), ...(m[2] === "" ? {} : { length: Number(m[2]) - Number(m[1]) + 1 }) };
         if ((range.offset ?? 0) >= all.length) throw new Error("unsatisfiable");
       }
       const start = range ? ("suffix" in range ? all.length - range.suffix : range.offset) : 0;
@@ -79,7 +87,7 @@ let store, calls, roles, bios, tokenAnswer, membershipStatus, cloudStatus;
 beforeEach(() => {
   store = new Store(sqlite());
   calls = [];
-  roles = { "111": [QA, MEMBER], "222": [MEMBER], "333": [STAFF, QA, MEMBER] };
+  roles = { 111: [QA, MEMBER], 222: [MEMBER], 333: [STAFF, QA, MEMBER] };
   bios = {};
   tokenAnswer = null;
   membershipStatus = 200;
@@ -97,7 +105,9 @@ globalThis.fetch = async (url, init = {}) => {
   if (url === "https://apis.roblox.com/oauth/v1/certs") return Response.json({ keys: servedKeys });
   if (url === "https://apis.roblox.com/oauth/v1/token") return tokenAnswer();
   if (url === "https://apis.roblox.com/oauth/v1/token/revoke") return new Response(null, { status: 200 });
-  const m = /^https:\/\/apis\.roblox\.com\/cloud\/v2\/groups\/32843330\/memberships\?maxPageSize=10&filter=(.+)$/.exec(url);
+  const m = /^https:\/\/apis\.roblox\.com\/cloud\/v2\/groups\/32843330\/memberships\?maxPageSize=10&filter=(.+)$/.exec(
+    url,
+  );
   if (m) {
     assert.equal(init.headers["x-api-key"], "api-key-1");
     if (membershipStatus === "down") throw new TypeError("network down");
@@ -136,11 +146,21 @@ const VERIFIER = "v".repeat(43);
 const INSTALL = "9b2f6c1e-3d4a-4b5c-8d6e-7f8091a2b3c4";
 
 function claimsFor(user, over = {}) {
-  return { iss: "https://apis.roblox.com/oauth/", aud: "client-1", sub: user, nonce: NONCE, exp: T0 / 1000 + 3600, iat: T0 / 1000, preferred_username: `user${user}`, ...over };
+  return {
+    iss: "https://apis.roblox.com/oauth/",
+    aud: "client-1",
+    sub: user,
+    nonce: NONCE,
+    exp: T0 / 1000 + 3600,
+    iat: T0 / 1000,
+    preferred_username: `user${user}`,
+    ...over,
+  };
 }
 
 function robloxIssues(claims, opts) {
-  tokenAnswer = async () => Response.json({ access_token: "at", refresh_token: "rt", id_token: await idToken(claims, opts) });
+  tokenAnswer = async () =>
+    Response.json({ access_token: "at", refresh_token: "rt", id_token: await idToken(claims, opts) });
 }
 
 async function call(method, path, { body, token, headers = {}, now = T0 } = {}) {
@@ -149,7 +169,11 @@ async function call(method, path, { body, token, headers = {}, now = T0 } = {}) 
   if (body !== undefined) h.set("content-type", "application/json");
   const pending = [];
   const res = await handle(
-    new Request(`https://qa.test${path}`, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) }),
+    new Request(`https://qa.test${path}`, {
+      method,
+      headers: h,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }),
     env,
     store,
     { waitUntil: (p) => pending.push(p) },
@@ -163,7 +187,11 @@ const loginBody = (over = {}) => ({ code: "code-1", verifier: VERIFIER, nonce: N
 
 async function signIn(user, now = T0) {
   robloxIssues(claimsFor(user, { exp: now / 1000 + 3600 }));
-  const res = await call("POST", "/v1/login", { body: loginBody(), now, headers: { "cf-connecting-ip": `ip-${user}-${now}` } });
+  const res = await call("POST", "/v1/login", {
+    body: loginBody(),
+    now,
+    headers: { "cf-connecting-ip": `ip-${user}-${now}` },
+  });
   assert.equal(res.status, 200);
   return (await res.json()).token;
 }
@@ -221,10 +249,23 @@ test("forged or mismatched id_tokens are refused", async () => {
 });
 
 test("malformed login bodies are refused before Roblox is asked", async () => {
-  for (const body of [{}, loginBody({ code: undefined }), loginBody({ verifier: "short" }), loginBody({ nonce: "x" }), loginBody({ install: "not-a-uuid" }), loginBody({ code: "has space" })]) {
+  for (const body of [
+    {},
+    loginBody({ code: undefined }),
+    loginBody({ verifier: "short" }),
+    loginBody({ nonce: "x" }),
+    loginBody({ install: "not-a-uuid" }),
+    loginBody({ code: "has space" }),
+  ]) {
     assert.equal((await call("POST", "/v1/login", { body })).status, 400, JSON.stringify(body));
   }
-  const raw = await handle(new Request("https://qa.test/v1/login", { method: "POST", body: "{" }), env, store, { waitUntil() {} }, T0);
+  const raw = await handle(
+    new Request("https://qa.test/v1/login", { method: "POST", body: "{" }),
+    env,
+    store,
+    { waitUntil() {} },
+    T0,
+  );
   assert.equal(raw.status, 400);
   assert.ok(!calls.some((c) => c.url.endsWith("/oauth/v1/token")));
 });
@@ -239,9 +280,13 @@ test("a code Roblox rejects is a bad_code, a Roblox outage is roblox_unavailable
 test("logins are limited to 10 per IP per 10 minutes", async () => {
   robloxIssues(claimsFor("111"));
   const from = { "cf-connecting-ip": "1.2.3.4" };
-  for (let i = 0; i < 10; i++) assert.equal((await call("POST", "/v1/login", { body: loginBody(), headers: from })).status, 200);
+  for (let i = 0; i < 10; i++)
+    assert.equal((await call("POST", "/v1/login", { body: loginBody(), headers: from })).status, 200);
   assert.equal((await call("POST", "/v1/login", { body: loginBody(), headers: from })).status, 429);
-  assert.equal((await call("POST", "/v1/login", { body: loginBody(), headers: { "cf-connecting-ip": "5.6.7.8" } })).status, 200);
+  assert.equal(
+    (await call("POST", "/v1/login", { body: loginBody(), headers: { "cf-connecting-ip": "5.6.7.8" } })).status,
+    200,
+  );
   robloxIssues(claimsFor("111", { exp: (T0 + 11 * MIN) / 1000 + 3600 }));
   assert.equal((await call("POST", "/v1/login", { body: loginBody(), headers: from, now: T0 + 11 * MIN })).status, 200);
 });
@@ -253,15 +298,33 @@ test("IPv6 logins count per /64, and all logins share a cap", async () => {
   assert.equal(limitKey("::1"), "0:0:0:0::/64");
   assert.equal(limitKey("1.2.3.4"), "1.2.3.4");
   robloxIssues(claimsFor("111"));
-  for (let i = 0; i < 10; i++) assert.equal((await call("POST", "/v1/login", { body: loginBody(), headers: { "cf-connecting-ip": `2001:db8:1:2::${i}` } })).status, 200);
-  assert.equal((await call("POST", "/v1/login", { body: loginBody(), headers: { "cf-connecting-ip": "2001:db8:1:2::ff" } })).status, 429);
-  for (let i = 0; i < 49; i++) await call("POST", "/v1/login", { body: loginBody(), headers: { "cf-connecting-ip": `10.0.0.${i}` } });
-  assert.equal((await call("POST", "/v1/login", { body: loginBody(), headers: { "cf-connecting-ip": "10.0.1.1" } })).status, 429, "61st login in the window");
+  for (let i = 0; i < 10; i++)
+    assert.equal(
+      (await call("POST", "/v1/login", { body: loginBody(), headers: { "cf-connecting-ip": `2001:db8:1:2::${i}` } }))
+        .status,
+      200,
+    );
+  assert.equal(
+    (await call("POST", "/v1/login", { body: loginBody(), headers: { "cf-connecting-ip": "2001:db8:1:2::ff" } }))
+      .status,
+    429,
+  );
+  for (let i = 0; i < 49; i++)
+    await call("POST", "/v1/login", { body: loginBody(), headers: { "cf-connecting-ip": `10.0.0.${i}` } });
+  assert.equal(
+    (await call("POST", "/v1/login", { body: loginBody(), headers: { "cf-connecting-ip": "10.0.1.1" } })).status,
+    429,
+    "61st login in the window",
+  );
 });
 
 test("the gateway's client IP counts only with the gateway key", async () => {
   robloxIssues(claimsFor("111"));
-  const via = (key, ip) => ({ "cf-connecting-ip": "141.0.0.1", ...(key && { "x-roalt-gateway": key }), ...(ip && { "x-roalt-client-ip": ip }) });
+  const via = (key, ip) => ({
+    "cf-connecting-ip": "141.0.0.1",
+    ...(key && { "x-roalt-gateway": key }),
+    ...(ip && { "x-roalt-client-ip": ip }),
+  });
   const status = async (headers) => (await call("POST", "/v1/login", { body: loginBody(), headers })).status;
   try {
     env.GATEWAY_KEY = "gateway-key-1";
@@ -298,12 +361,23 @@ test("status signs a 72-hour lease the app can check, and names the latest QA bu
   const [body, sig] = l.split(".");
   assert.ok(await crypto.subtle.verify(ES256, lease.publicKey, fromB64url(sig), utf8.encode(body)));
   const payload = JSON.parse(new TextDecoder().decode(fromB64url(body)));
-  assert.deepEqual(payload, { v: 1, sub: "111", name: "user111", install: INSTALL, iat: T0 / 1000, exp: T0 / 1000 + 72 * 3600 });
+  assert.deepEqual(payload, {
+    v: 1,
+    sub: "111",
+    name: "user111",
+    install: INSTALL,
+    iat: T0 / 1000,
+    exp: T0 / 1000 + 72 * 3600,
+  });
 });
 
 test("a broken latest.json is reported as no build", async () => {
   const token = await signIn("111");
-  for (const latest of ["{", JSON.stringify({ version: "1.8.0", size: 1, sha256: "a".repeat(64) }), JSON.stringify({ version: "1.8.0-qa.1", size: -1, sha256: "a".repeat(64) })]) {
+  for (const latest of [
+    "{",
+    JSON.stringify({ version: "1.8.0", size: 1, sha256: "a".repeat(64) }),
+    JSON.stringify({ version: "1.8.0-qa.1", size: -1, sha256: "a".repeat(64) }),
+  ]) {
     env.BUCKET = bucket({ "qa/latest.json": latest });
     assert.equal((await (await call("GET", "/v1/status", { token })).json()).latest, null);
   }
@@ -361,7 +435,10 @@ test("downloads need a QA session, stream the bytes, resume with Range, and log 
   assert.equal((await call("GET", path, { token, headers: { range: "bytes=999-" } })).status, 416);
   assert.equal((await call("GET", `${path}.sig`, { token })).status, 200);
   const logged = store.rows("SELECT user, version FROM downloads");
-  assert.deepEqual(logged.map((r) => ({ ...r })), [{ user: "111", version: "1.8.0-qa.1" }]);
+  assert.deepEqual(
+    logged.map((r) => ({ ...r })),
+    [{ user: "111", version: "1.8.0-qa.1" }],
+  );
 });
 
 test("only QA installer names can be fetched", async () => {
@@ -383,7 +460,10 @@ test("only QA installer names can be fetched", async () => {
 test("a demoted user's download is refused", async () => {
   const token = await signIn("111");
   roles["111"] = [MEMBER];
-  assert.equal((await call("GET", "/v1/download/RoALT-Setup-1.8.0-qa.1.exe", { token, now: T0 + 11 * MIN })).status, 403);
+  assert.equal(
+    (await call("GET", "/v1/download/RoALT-Setup-1.8.0-qa.1.exe", { token, now: T0 + 11 * MIN })).status,
+    403,
+  );
 });
 
 test("a rotated Roblox signing key is fetched once the cached set is a minute old", async () => {
@@ -479,7 +559,8 @@ test("a code ends after 15 minutes and only starts for QA members", async () => 
   bios["111"] = code;
   assert.equal((await finishCode(ticket, { now: T0 + 15 * MIN })).status, 410);
   assert.equal(await errorOf(await startCode("222")), "not_qa");
-  for (const user of ["", "0111", 111, "111/../1", undefined]) assert.equal((await startCode(user)).status, 400, String(user));
+  for (const user of ["", "0111", 111, "111/../1", undefined])
+    assert.equal((await startCode(user)).status, 400, String(user));
   assert.equal((await finishCode("short")).status, 400);
 });
 

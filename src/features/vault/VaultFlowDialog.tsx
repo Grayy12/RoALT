@@ -50,10 +50,13 @@ function Flow({ flow, onClose }: { flow: VaultFlow | null; onClose: () => void }
   };
 
   const title =
-    step === "code" ? t("vault.recovery.showTitle")
-    : step === "offer" ? t("vault.recovery.offerTitle")
-    : flow === "setMaster" ? t("settings.setMasterTitle")
-    : t(replacing ? "vault.recovery.replaceTitle" : "vault.recovery.createTitle");
+    step === "code"
+      ? t("vault.recovery.showTitle")
+      : step === "offer"
+        ? t("vault.recovery.offerTitle")
+        : flow === "setMaster"
+          ? t("settings.setMasterTitle")
+          : t(replacing ? "vault.recovery.replaceTitle" : "vault.recovery.createTitle");
   const shared = { onCancel: close, onBusy: setBusy };
 
   return (

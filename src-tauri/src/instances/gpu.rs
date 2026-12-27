@@ -1,5 +1,3 @@
-// English counter names work on any Windows language. Utilization is a rate: it has values from the second collection on.
-
 use std::collections::HashMap;
 use std::time::Duration;
 #[cfg(windows)]
@@ -7,8 +5,8 @@ use std::time::Instant;
 
 #[cfg(windows)]
 use windows::Win32::System::Performance::{
-    PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY, PDH_MORE_DATA, PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData,
-    PdhGetFormattedCounterArrayW, PdhOpenQueryW,
+    PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY, PDH_MORE_DATA, PdhAddEnglishCounterW,
+    PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW, PdhOpenQueryW,
 };
 #[cfg(windows)]
 use windows::core::{PCWSTR, w};
@@ -48,8 +46,6 @@ fn by_pid<'a>(items: impl Iterator<Item = (&'a str, f64)>) -> HashMap<u32, f64> 
     out
 }
 
-// Task Manager's rule as Microsoft states it: the busiest engine of any type. An engine can be listed
-// more than once under one name: those add up first.
 #[cfg(any(windows, test))]
 fn busiest_engine<'a>(items: impl Iterator<Item = (&'a str, f64)>) -> HashMap<u32, f64> {
     let mut engines = HashMap::new();
@@ -66,7 +62,6 @@ fn busiest_engine<'a>(items: impl Iterator<Item = (&'a str, f64)>) -> HashMap<u3
     out
 }
 
-/// One adapter's use: `pct` is its busiest engine summed over every process, as Task Manager shows it; `by_pid` is each process's busiest engine on it.
 #[derive(Debug, Default, PartialEq)]
 pub struct AdapterUse {
     pub pct: f64,
@@ -95,7 +90,6 @@ fn by_adapter<'a>(items: impl Iterator<Item = (&'a str, f64)>) -> HashMap<u64, A
     out
 }
 
-/// GPU use from one collection. `adapters` is keyed by adapter LUID; `collect` is how long the collection itself took.
 #[derive(Debug, Default)]
 pub struct Usage {
     pub pct: Option<HashMap<u32, f64>>,
@@ -112,13 +106,11 @@ pub struct Gpu {
 }
 
 #[cfg(windows)]
-// SAFETY: PDH handles aren't tied to a thread; `Sampler` keeps this behind a mutex.
 unsafe impl Send for Gpu {}
 
 #[cfg(windows)]
 impl Drop for Gpu {
     fn drop(&mut self) {
-        // SAFETY: the query is ours; closing it closes its counters.
         unsafe { PdhCloseQuery(self.query) };
     }
 }
@@ -126,8 +118,8 @@ impl Drop for Gpu {
 #[cfg(windows)]
 impl Gpu {
     pub fn open() -> Option<Gpu> {
-        let (mut query, mut engine, mut memory) = (PDH_HQUERY::default(), PDH_HCOUNTER::default(), PDH_HCOUNTER::default());
-        // SAFETY: the out-pointers are locals; the paths are NUL-terminated literals.
+        let (mut query, mut engine, mut memory) =
+            (PDH_HQUERY::default(), PDH_HCOUNTER::default(), PDH_HCOUNTER::default());
         let status = unsafe {
             let mut s = PdhOpenQueryW(PCWSTR::null(), 0, &mut query);
             if s == OK {
@@ -141,7 +133,6 @@ impl Gpu {
         if status != OK {
             log::info!("GPU use per client isn't available here (PDH {status:#x})");
             if !query.is_invalid() {
-                // SAFETY: opened above.
                 unsafe { PdhCloseQuery(query) };
             }
             return None;
@@ -151,7 +142,6 @@ impl Gpu {
 
     pub fn read(&self) -> Usage {
         let began = Instant::now();
-        // SAFETY: the query is ours and open.
         let collected = unsafe { PdhCollectQueryData(self.query) };
         let collect = began.elapsed();
         if collected != OK {
@@ -184,7 +174,6 @@ impl Gpu {
 #[cfg(windows)]
 pub fn adapter() -> Option<(String, f64)> {
     use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
-    // SAFETY: plain COM calls on interfaces this function owns; the loop ends at the first index Windows refuses.
     unsafe {
         let factory: IDXGIFactory1 = CreateDXGIFactory1().inspect_err(|e| log::debug!("no DXGI factory: {e}")).ok()?;
         (0..)
@@ -252,7 +241,6 @@ pub fn adapter() -> Option<(String, f64)> {
     None
 }
 
-/// The power-saving and the high-performance GPU, when Windows has two to choose from.
 #[cfg(windows)]
 pub fn pair() -> Option<&'static [GpuAdapter; 2]> {
     static PAIR: std::sync::OnceLock<Option<[GpuAdapter; 2]>> = std::sync::OnceLock::new();
@@ -272,19 +260,31 @@ pub fn pair() -> Option<&'static [GpuAdapter; 2]> {
 #[cfg(windows)]
 fn find_pair() -> Option<[GpuAdapter; 2]> {
     use windows::Win32::Graphics::Dxgi::{
-        CreateDXGIFactory1, DXGI_GPU_PREFERENCE, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, DXGI_GPU_PREFERENCE_MINIMUM_POWER, IDXGIAdapter1, IDXGIFactory6,
+        CreateDXGIFactory1, DXGI_GPU_PREFERENCE, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,
+        DXGI_GPU_PREFERENCE_MINIMUM_POWER, IDXGIAdapter1, IDXGIFactory6,
     };
-    // SAFETY: plain COM calls on interfaces this function owns; each loop ends at the first index Windows refuses.
     unsafe {
-        let factory: IDXGIFactory6 = CreateDXGIFactory1().inspect_err(|e| log::debug!("no DXGI 1.6 factory: {e}")).ok()?;
+        let factory: IDXGIFactory6 =
+            CreateDXGIFactory1().inspect_err(|e| log::debug!("no DXGI 1.6 factory: {e}")).ok()?;
         let first = |pref: DXGI_GPU_PREFERENCE| {
-            (0..).map_while(|i| factory.EnumAdapterByGpuPreference::<IDXGIAdapter1>(i, pref).ok()).filter_map(|a| a.GetDesc1().ok()).find(is_hardware)
+            (0..)
+                .map_while(|i| factory.EnumAdapterByGpuPreference::<IDXGIAdapter1>(i, pref).ok())
+                .filter_map(|a| a.GetDesc1().ok())
+                .find(is_hardware)
         };
         let (low, high) = (first(DXGI_GPU_PREFERENCE_MINIMUM_POWER)?, first(DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE)?);
         (low.AdapterLuid != high.AdapterLuid).then(|| {
             [
-                GpuAdapter { name: name_of(&low), kind: crate::model::Gpu::PowerSaving, luid: luid_key(low.AdapterLuid) },
-                GpuAdapter { name: name_of(&high), kind: crate::model::Gpu::HighPerformance, luid: luid_key(high.AdapterLuid) },
+                GpuAdapter {
+                    name: name_of(&low),
+                    kind: crate::model::Gpu::PowerSaving,
+                    luid: luid_key(low.AdapterLuid),
+                },
+                GpuAdapter {
+                    name: name_of(&high),
+                    kind: crate::model::Gpu::HighPerformance,
+                    luid: luid_key(high.AdapterLuid),
+                },
             ]
         })
     }
@@ -293,22 +293,18 @@ fn find_pair() -> Option<[GpuAdapter; 2]> {
 #[cfg(windows)]
 fn values<T>(counter: PDH_HCOUNTER, f: impl FnOnce(&mut dyn Iterator<Item = (&str, f64)>) -> T) -> Option<T> {
     let (mut bytes, mut count) = (0u32, 0u32);
-    // SAFETY: asks for the size only: no buffer is passed.
     let asked = unsafe { PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &mut bytes, &mut count, None) };
     if asked != PDH_MORE_DATA {
         log::debug!("GPU counter has no values yet (PDH {asked:#x})");
         return None;
     }
-    // u64s: the buffer holds items with pointers and doubles, then their names.
     let mut buf = vec![0u64; (bytes as usize).div_ceil(8)];
     let items = buf.as_mut_ptr().cast::<PDH_FMT_COUNTERVALUE_ITEM_W>();
-    // SAFETY: `buf` has the `bytes` the call asked for and is aligned for its items.
     let got = unsafe { PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &mut bytes, &mut count, Some(items)) };
     if got != OK {
         log::debug!("GPU counter not read (PDH {got:#x})");
         return None;
     }
-    // SAFETY: the call wrote `count` items into `buf`; their name pointers stay inside it.
     let named: Vec<(String, f64)> = unsafe {
         std::slice::from_raw_parts(items, count as usize)
             .iter()
@@ -316,7 +312,6 @@ fn values<T>(counter: PDH_HCOUNTER, f: impl FnOnce(&mut dyn Iterator<Item = (&st
             .filter_map(|i| Some((i.szName.to_string().ok()?, i.FmtValue.Anonymous.doubleValue)))
             .collect()
     };
-    // Empty is a first read with nothing to compare yet, not every process using 0.
     if named.is_empty() {
         return None;
     }
@@ -389,7 +384,11 @@ mod tests {
         #[cfg(windows)]
         {
             let l = windows::Win32::Foundation::LUID { LowPart: 0x1F00D, HighPart: 2 };
-            assert_eq!(luid_key(l), luid_of("luid_0x00000002_0x0001F00D").unwrap(), "DXGI and PDH name an adapter alike");
+            assert_eq!(
+                luid_key(l),
+                luid_of("luid_0x00000002_0x0001F00D").unwrap(),
+                "DXGI and PDH name an adapter alike"
+            );
         }
     }
 
@@ -416,7 +415,11 @@ mod tests {
         }
         assert!(!mem.is_empty());
         let adapters = u.adapters.expect("adapter values");
-        println!("PDH collect {:?}, adapters {:?}", u.collect, adapters.iter().map(|(luid, a)| (format!("{luid:#x}"), a.pct, a.by_pid.len())).collect::<Vec<_>>());
+        println!(
+            "PDH collect {:?}, adapters {:?}",
+            u.collect,
+            adapters.iter().map(|(luid, a)| (format!("{luid:#x}"), a.pct, a.by_pid.len())).collect::<Vec<_>>()
+        );
         assert!(!adapters.is_empty());
     }
 }

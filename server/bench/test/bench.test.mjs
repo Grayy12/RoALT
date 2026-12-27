@@ -2,7 +2,10 @@ import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
-import { handle, cleanup, hallPage, cardFor, estimateFor, estimatesFor, RUN_TTL_MS, MAX_WINDOWS_PER_SLOT } from "../bench.js";
+import { handle, cleanup } from "../bench.js";
+import { estimateFor, estimatesFor } from "../estimateLookup.js";
+import { cardFor, hallPage } from "../hall.js";
+import { MAX_WINDOWS_PER_SLOT, RUN_TTL_MS } from "../quotas.js";
 import { validate } from "../validate.js";
 import { estimate, withoutOutliers } from "../estimate.js";
 import { settingsCode } from "../presets.js";
@@ -57,12 +60,23 @@ function call(method, path, { body, auth, ip = "1.2.3.4", now = T0, origin } = {
   const headers = { "cf-connecting-ip": ip };
   if (auth) headers.authorization = `Bearer ${auth}`;
   if (origin) headers.origin = origin;
-  const request = new Request(`https://bench.test${path}`, { method, headers, body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body) });
-  return handle(request, env, now).then(async (r) => ({ status: r.status, headers: r.headers, body: await r.json().catch(() => null) }));
+  const request = new Request(`https://bench.test${path}`, {
+    method,
+    headers,
+    body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body),
+  });
+  return handle(request, env, now).then(async (r) => ({
+    status: r.status,
+    headers: r.headers,
+    body: await r.json().catch(() => null),
+  }));
 }
 
 async function startRun(extra = {}, ip = "1.2.3.4") {
-  const r = await call("POST", "/v1/runs", { ip, body: { preset: "P", plannedMax: 4, roaltVersion: "1.9.0", labPlaceId: "123", ...extra } });
+  const r = await call("POST", "/v1/runs", {
+    ip,
+    body: { preset: "P", plannedMax: 4, roaltVersion: "1.9.0", labPlaceId: "123", ...extra },
+  });
   assert.equal(r.status, 201);
   return r.body;
 }
@@ -74,14 +88,35 @@ function hist(frames) {
 }
 
 function win(run, slot, t0, frames = 100, seconds = 10) {
-  return { run, slot, t0, t1: t0 + seconds * 1000, rendering: true, frames, prerender: frames, heartbeat: frames, hist: hist(frames), ftMed: 100, quality: 1, focused: false };
+  return {
+    run,
+    slot,
+    t0,
+    t1: t0 + seconds * 1000,
+    rendering: true,
+    frames,
+    prerender: frames,
+    heartbeat: frames,
+    hist: hist(frames),
+    ftMed: 100,
+    quality: 1,
+    focused: false,
+  };
 }
 
 async function sendWindows(windows, { placeVersion = 5, workloadHash = HASH, now = T0 + 60_000, auth = KEY } = {}) {
   return call("POST", "/v1/lab/telemetry", { auth, now, body: { placeVersion, jobId: "job", workloadHash, windows } });
 }
 
-const HW = { cpu: "AMD Ryzen 7 7735HS", threads: 16, ramGb: 16, gpu: "NVIDIA GeForce RTX 4060 Laptop GPU", vramGb: 8, integrated: false, osBuild: "19044" };
+const HW = {
+  cpu: "AMD Ryzen 7 7735HS",
+  threads: 16,
+  ramGb: 16,
+  gpu: "NVIDIA GeForce RTX 4060 Laptop GPU",
+  vramGb: 8,
+  integrated: false,
+  osBuild: "19044",
+};
 
 function goodResult(overrides = {}) {
   return {
@@ -106,7 +141,11 @@ async function fullRun({ result = {}, windowsFps = 10, hw = HW } = {}) {
   const frames = windowsFps * 10;
   const ws = [win(r.runId, 0, T0, frames), win(r.runId, 0, T0 + 30_000, frames), win(r.runId, 1, T0 + 30_000, frames)];
   assert.equal((await sendWindows(ws)).status, 202);
-  const posted = await call("POST", `/v1/runs/${r.runId}/result`, { auth: r.runSecret, now: T0 + 120_000, body: goodResult({ hardware: hw, ...result }) });
+  const posted = await call("POST", `/v1/runs/${r.runId}/result`, {
+    auth: r.runSecret,
+    now: T0 + 120_000,
+    body: goodResult({ hardware: hw, ...result }),
+  });
   return { ...r, posted };
 }
 
@@ -120,16 +159,25 @@ test("B1 a run gets an id, secret, launchData template and targets", async () =>
 
 test("B1 a 7th run within an hour from one IP gets 429 with Retry-After", async () => {
   for (let i = 0; i < 6; i++) await startRun();
-  const r = await call("POST", "/v1/runs", { body: { preset: "P", plannedMax: 4, roaltVersion: "1.9.0", labPlaceId: "123" } });
+  const r = await call("POST", "/v1/runs", {
+    body: { preset: "P", plannedMax: 4, roaltVersion: "1.9.0", labPlaceId: "123" },
+  });
   assert.equal(r.status, 429);
   assert.equal(r.body.code, "rate_limited");
   assert.ok(Number(r.headers.get("retry-after")) > 0);
-  const other = await call("POST", "/v1/runs", { ip: "5.6.7.8", body: { preset: "P", plannedMax: 4, roaltVersion: "1.9.0", labPlaceId: "123" } });
+  const other = await call("POST", "/v1/runs", {
+    ip: "5.6.7.8",
+    body: { preset: "P", plannedMax: 4, roaltVersion: "1.9.0", labPlaceId: "123" },
+  });
   assert.equal(other.status, 201);
 });
 
 test("B1 bad input is 400", async () => {
-  for (const body of [{ preset: "X", plannedMax: 4, roaltVersion: "1", labPlaceId: "1" }, { preset: "P", plannedMax: 0, roaltVersion: "1", labPlaceId: "1" }, { preset: "P", plannedMax: 201, roaltVersion: "1", labPlaceId: "1" }]) {
+  for (const body of [
+    { preset: "X", plannedMax: 4, roaltVersion: "1", labPlaceId: "1" },
+    { preset: "P", plannedMax: 0, roaltVersion: "1", labPlaceId: "1" },
+    { preset: "P", plannedMax: 201, roaltVersion: "1", labPlaceId: "1" },
+  ]) {
     assert.equal((await call("POST", "/v1/runs", { body })).status, 400);
   }
   assert.equal((await call("POST", "/v1/runs", { body: "not json" })).status, 400);
@@ -203,16 +251,26 @@ test("B4 ETW and in-game FPS differing by more than 15% is a mismatch", async ()
 
 test("B4 a stale place version is unverified", async () => {
   const r = await startRun();
-  await sendWindows([win(r.runId, 0, T0), win(r.runId, 0, T0 + 30_000), win(r.runId, 1, T0 + 30_000)], { placeVersion: 4 });
+  await sendWindows([win(r.runId, 0, T0), win(r.runId, 0, T0 + 30_000), win(r.runId, 1, T0 + 30_000)], {
+    placeVersion: 4,
+  });
   const other = await startRun();
   await sendWindows([win(other.runId, 0, T0)], { placeVersion: 5 });
-  const posted = await call("POST", `/v1/runs/${r.runId}/result`, { auth: r.runSecret, now: T0 + 120_000, body: goodResult() });
+  const posted = await call("POST", `/v1/runs/${r.runId}/result`, {
+    auth: r.runSecret,
+    now: T0 + 120_000,
+    body: goodResult(),
+  });
   assert.ok(posted.body.reasons.includes("stale-version"));
 });
 
 test("B4 a result after the run expired is 410", async () => {
   const r = await startRun();
-  const posted = await call("POST", `/v1/runs/${r.runId}/result`, { auth: r.runSecret, now: T0 + RUN_TTL_MS + 1, body: goodResult() });
+  const posted = await call("POST", `/v1/runs/${r.runId}/result`, {
+    auth: r.runSecret,
+    now: T0 + RUN_TTL_MS + 1,
+    body: goodResult(),
+  });
   assert.equal(posted.status, 410);
 });
 
@@ -222,7 +280,11 @@ test("B4 malformed results are rejected and a second result is 409", async () =>
   assert.equal(bad.status, 400);
   assert.equal(bad.body.code, "rejected");
   const run = await fullRun();
-  const again = await call("POST", `/v1/runs/${run.runId}/result`, { auth: run.runSecret, now: T0 + 130_000, body: goodResult() });
+  const again = await call("POST", `/v1/runs/${run.runId}/result`, {
+    auth: run.runSecret,
+    now: T0 + 130_000,
+    body: goodResult(),
+  });
   assert.equal(again.status, 409);
 });
 
@@ -253,7 +315,10 @@ test("B4 validation matrix: each check fails on its own", () => {
 
 test("B4 without ETW the run is judged on in-game windows only", () => {
   const windows = [{ slot: 0, t0: T0, t1: T0 + 10_000, frames: 100, place_version: 5, workload_hash: HASH }];
-  const v = validate(goodResult({ steps: [{ n: 1, t0: T0, t1: T0 + 30_000 }] }), windows, { placeVersion: 5, workloadHash: HASH });
+  const v = validate(goodResult({ steps: [{ n: 1, t0: T0, t1: T0 + 30_000 }] }), windows, {
+    placeVersion: 5,
+    workloadHash: HASH,
+  });
   assert.equal(v.status, "verified");
   assert.equal(v.etw, false);
 });
@@ -270,9 +335,15 @@ test("B5 hall ranks best by N and cleanest by stability", async () => {
   await fullRun({ result: { n: 34, hold: { passed: true, firstFps: 10, endFps: 9.75 } } });
   await fullRun({ result: { n: 20, ac: false } });
   const best = await call("GET", "/v1/hall?preset=P&sort=best");
-  assert.deepEqual(best.body.cards.map((c) => c.n), [34, 30]);
+  assert.deepEqual(
+    best.body.cards.map((c) => c.n),
+    [34, 30],
+  );
   const cleanest = await call("GET", "/v1/hall?preset=P&sort=cleanest");
-  assert.deepEqual(cleanest.body.cards.map((c) => c.n), [30, 34]);
+  assert.deepEqual(
+    cleanest.body.cards.map((c) => c.n),
+    [30, 34],
+  );
   const all = await call("GET", "/v1/hall?preset=P&sort=all");
   assert.equal(all.body.cards.length, 3);
   const filtered = await call("GET", "/v1/hall?preset=P&sort=best&ram=32");
@@ -286,7 +357,10 @@ test("B6 an outlier is excluded from Best and estimates but listed in All", asyn
   assert.ok(!best.body.cards.some((c) => c.n === 90));
   const all = await call("GET", "/v1/hall?preset=P&sort=all");
   assert.ok(all.body.cards.some((c) => c.n === 90));
-  const est = await call("GET", `/v1/estimate?preset=P&cpu=${encodeURIComponent(HW.cpu)}&gpu=${encodeURIComponent(HW.gpu)}&threads=16&ram=16&vram=8`);
+  const est = await call(
+    "GET",
+    `/v1/estimate?preset=P&cpu=${encodeURIComponent(HW.cpu)}&gpu=${encodeURIComponent(HW.gpu)}&threads=16&ram=16&vram=8`,
+  );
   assert.equal(est.body.basis, "exact");
   assert.equal(est.body.samples, 4);
   assert.equal(est.body.uncertainty, "high");
@@ -297,7 +371,10 @@ test("B6 hardware never seen uses similar hardware, nothing at all is none", asy
   const none = await call("GET", "/v1/estimate?preset=P&cpu=x&gpu=y&threads=8&ram=8");
   assert.equal(none.body.basis, "none");
   await fullRun({ result: { n: 30 } });
-  const similar = await call("GET", "/v1/estimate?preset=P&cpu=Intel%20i5&gpu=Intel%20UHD&threads=12&ram=16&vram=0&integrated=1");
+  const similar = await call(
+    "GET",
+    "/v1/estimate?preset=P&cpu=Intel%20i5&gpu=Intel%20UHD&threads=12&ram=16&vram=0&integrated=1",
+  );
   assert.equal(similar.body.basis, "similar");
   assert.equal(similar.body.uncertainty, "high");
   assert.equal(similar.body.n_p25, 30);
@@ -320,15 +397,32 @@ test("B7 a single result card", async () => {
   assert.equal(r.body.hardware.cpu, HW.cpu);
   const missing = await call("GET", "/v1/results/abcdefghabcdefgh", { origin: "https://www.roalt.dev" });
   assert.equal(missing.status, 404);
-  assert.equal(missing.headers.get("access-control-allow-origin"), "https://www.roalt.dev", "roalt.dev can tell a missing result from an outage");
+  assert.equal(
+    missing.headers.get("access-control-allow-origin"),
+    "https://www.roalt.dev",
+    "roalt.dev can tell a missing result from an outage",
+  );
 });
 
 test("B8 anonymous public results need the game key and valid scores", async () => {
-  const body = { class: "KeyboardAndMouse:Large", quality: 5, placeVersion: 3, scores: { overall: 1000, graphics: 1100, cpu: 900, tests: { T1: 1100 } } };
+  const body = {
+    class: "KeyboardAndMouse:Large",
+    quality: 5,
+    placeVersion: 3,
+    scores: { overall: 1000, graphics: 1100, cpu: 900, tests: { T1: 1100 } },
+  };
   assert.equal((await call("POST", "/v1/public/results", { body })).status, 401);
   assert.equal((await call("POST", "/v1/public/results", { auth: KEY, body })).status, 201);
   assert.equal((await call("POST", "/v1/public/results", { auth: KEY, body: { ...body, quality: 0 } })).status, 400);
-  assert.equal((await call("POST", "/v1/public/results", { auth: KEY, body: { ...body, scores: { ...body.scores, overall: 50000 } } })).status, 400);
+  assert.equal(
+    (
+      await call("POST", "/v1/public/results", {
+        auth: KEY,
+        body: { ...body, scores: { ...body.scores, overall: 50000 } },
+      })
+    ).status,
+    400,
+  );
 });
 
 test("B10 deleting a run removes it from the hall at once", async () => {
@@ -361,7 +455,11 @@ test("P1 only roalt.dev and localhost pages may read the public endpoints", asyn
     assert.equal(r.status, 200);
     assert.equal(r.headers.get("access-control-allow-origin"), null);
   }
-  const preflight = await handle(new Request("https://bench.test/v1/hall", { method: "OPTIONS", headers: { origin: "https://evil.example" } }), env, T0);
+  const preflight = await handle(
+    new Request("https://bench.test/v1/hall", { method: "OPTIONS", headers: { origin: "https://evil.example" } }),
+    env,
+    T0,
+  );
   assert.equal(preflight.headers.get("access-control-allow-origin"), null);
 });
 
@@ -395,8 +493,13 @@ test("P1 the data entrypoint pages by the caller's size and refuses like the rou
 
 test("P2 batch estimates answer exactly like one estimate each, and refuse a bad item", async () => {
   for (let i = 0; i < 5; i++) await fullRun({ result: { n: 10 + i } });
-  const queries = ["preset=P&cpu=x&gpu=y&threads=8&ram=8", "preset=P&cpu=Intel%20i5&gpu=Intel%20UHD&threads=12&ram=16&vram=0&integrated=1"];
+  const queries = [
+    "preset=P&cpu=x&gpu=y&threads=8&ram=8",
+    "preset=P&cpu=Intel%20i5&gpu=Intel%20UHD&threads=12&ram=16&vram=0&integrated=1",
+  ];
   const batch = await estimatesFor(env, queries);
   for (const [i, q] of queries.entries()) assert.deepEqual(batch[i], await estimateFor(env, new URLSearchParams(q)));
-  await assert.rejects(estimatesFor(env, [queries[0], "preset=nope&cpu=x&gpu=y&threads=8&ram=8"]), { message: "bad_request" });
+  await assert.rejects(estimatesFor(env, [queries[0], "preset=nope&cpu=x&gpu=y&threads=8&ram=8"]), {
+    message: "bad_request",
+  });
 });

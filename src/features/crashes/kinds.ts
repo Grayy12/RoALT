@@ -40,4 +40,5 @@ const VERDICTS: Record<string, Key> = {
   early: "crashes.verdict.early",
   unknown: "crashes.verdict.unknown",
 };
-export const verdictOf = (c: Crash) => (c.kind === "crash" && c.verdict && VERDICTS[c.verdict] ? t(VERDICTS[c.verdict]) : null);
+export const verdictOf = (c: Crash) =>
+  c.kind === "crash" && c.verdict && VERDICTS[c.verdict] ? t(VERDICTS[c.verdict]) : null;

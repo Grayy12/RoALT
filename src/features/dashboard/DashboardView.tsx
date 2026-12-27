@@ -1,5 +1,10 @@
 import { useEffect, useState, type ReactNode } from "react";
 import "./dashboard.css";
+import "./clients.css";
+import "./tuner.css";
+import "./homeLists.css";
+import "./homeTabs.css";
+import "./forcedColors.css";
 import { asError, type AccountSummary, type Favourite } from "../../api";
 import { useInstances, useSettings } from "../../data";
 import { t } from "../../i18n";
@@ -9,7 +14,7 @@ import { friendly } from "../../ui/Toast";
 import { isRunning } from "../launch/Running";
 import { AccountTabs } from "./AccountTabs";
 import { AwayCard } from "./AwayCard";
-import { cardFlex } from "./ClientCard";
+import { cardFlex } from "./clientCard/cardFlex";
 import { EndedPanel } from "./Ended";
 import { Cockpit, IdleCockpit } from "./home/Cockpit";
 import { NewsStrip } from "./home/NewsStrip";
@@ -32,7 +37,9 @@ function useLate(on: boolean, ms: number) {
 function Loading({ detailed, staged }: { detailed: boolean; staged: boolean }) {
   return (
     <div aria-busy="true" className="flex flex-col gap-6">
-      <span role="status" className="sr-only">{t("common.loading")}</span>
+      <span role="status" className="sr-only">
+        {t("common.loading")}
+      </span>
       <div className="flex flex-col gap-2">
         <Skeleton width={240} height={24} />
         <Skeleton width={320} height={14} />
@@ -66,7 +73,15 @@ function LoadError({ error, busy, onRetry }: { error: unknown; busy: boolean; on
   );
 }
 
-function Overview({ accounts, home, extra, onAdd, onImport, onAccounts, onPickFavourite }: {
+function Overview({
+  accounts,
+  home,
+  extra,
+  onAdd,
+  onImport,
+  onAccounts,
+  onPickFavourite,
+}: {
   accounts: AccountSummary[];
   home: HomeTabs;
   extra: ReactNode;
@@ -79,8 +94,11 @@ function Overview({ accounts, home, extra, onAdd, onImport, onAccounts, onPickFa
   const tunerOn = useSettings().data?.tuner.mode !== "off";
   const [detailed, setDetailed] = useHomeDetailed();
   const late = useLate(instances.isPending, 150);
-  const failed = instances.isError && <LoadError error={instances.error} busy={instances.isFetching} onRetry={() => void instances.refetch()} />;
-  if (!instances.data) return failed || (late ? <Loading detailed={detailed} staged={tunerOn && accounts.some((a) => a.main)} /> : null);
+  const failed = instances.isError && (
+    <LoadError error={instances.error} busy={instances.isFetching} onRetry={() => void instances.refetch()} />
+  );
+  if (!instances.data)
+    return failed || (late ? <Loading detailed={detailed} staged={tunerOn && accounts.some((a) => a.main)} /> : null);
   const list = instances.data;
   const running = list.filter(isRunning);
   const byId = new Map(accounts.map((a) => [a.id, a]));
@@ -91,7 +109,19 @@ function Overview({ accounts, home, extra, onAdd, onImport, onAccounts, onPickFa
       {failed}
     </>
   );
-  if (running.length > 0) return <Cockpit accounts={accounts} home={home} list={list} running={running} detailed={detailed} setDetailed={setDetailed} extra={extra} lead={lead} />;
+  if (running.length > 0)
+    return (
+      <Cockpit
+        accounts={accounts}
+        home={home}
+        list={list}
+        running={running}
+        detailed={detailed}
+        setDetailed={setDetailed}
+        extra={extra}
+        lead={lead}
+      />
+    );
   const welcome = (
     <Welcome
       accounts={accounts}
@@ -111,7 +141,8 @@ function Overview({ accounts, home, extra, onAdd, onImport, onAccounts, onPickFa
       onPickFavourite={onPickFavourite}
     />
   );
-  if (tunerOn && accounts.some((a) => a.main) && accounts.some((a) => a.status === "valid")) return <IdleCockpit accounts={accounts}>{welcome}</IdleCockpit>;
+  if (tunerOn && accounts.some((a) => a.main) && accounts.some((a) => a.status === "valid"))
+    return <IdleCockpit accounts={accounts}>{welcome}</IdleCockpit>;
   return (
     <>
       {welcome}
@@ -120,7 +151,14 @@ function Overview({ accounts, home, extra, onAdd, onImport, onAccounts, onPickFa
   );
 }
 
-export function DashboardView({ accounts, home, onAdd, onImport, onAccounts, onPickFavourite }: {
+export function DashboardView({
+  accounts,
+  home,
+  onAdd,
+  onImport,
+  onAccounts,
+  onPickFavourite,
+}: {
   accounts: AccountSummary[];
   home: HomeTabs;
   onAdd: () => void;
@@ -131,7 +169,17 @@ export function DashboardView({ accounts, home, onAdd, onImport, onAccounts, onP
   return (
     <main className="scroll flex-1 min-w-0 page flex flex-col gap-6">
       <AccountTabs accounts={accounts} home={home} onAdd={onAdd}>
-        {(extra) => <Overview accounts={accounts} home={home} extra={extra} onAdd={onAdd} onImport={onImport} onAccounts={onAccounts} onPickFavourite={onPickFavourite} />}
+        {(extra) => (
+          <Overview
+            accounts={accounts}
+            home={home}
+            extra={extra}
+            onAdd={onAdd}
+            onImport={onImport}
+            onAccounts={onAccounts}
+            onPickFavourite={onPickFavourite}
+          />
+        )}
       </AccountTabs>
     </main>
   );

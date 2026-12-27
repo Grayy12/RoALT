@@ -1,0 +1,16 @@
+*
+!*/
+!*.ts
+!*.tsx
+!*.js
+!*.mjs
+!*.css
+src/bindings/
+dist/
+dist-demo/
+dist-installer/
+docs/
+prototypes/
+Optima/
+target/
+node_modules/

@@ -92,7 +92,10 @@ mod tests {
     fn keeps_windows_own_tokens_and_replaces_only_the_gpu() {
         assert_eq!(merged("", 1), "GpuPreference=1;");
         assert_eq!(merged("GpuPreference=2;", 1), "GpuPreference=1;");
-        assert_eq!(merged("AutoHDREnable=2097;GpuPreference=0;SwapEffectUpgradeEnable=1", 2), "AutoHDREnable=2097;SwapEffectUpgradeEnable=1;GpuPreference=2;");
+        assert_eq!(
+            merged("AutoHDREnable=2097;GpuPreference=0;SwapEffectUpgradeEnable=1", 2),
+            "AutoHDREnable=2097;SwapEffectUpgradeEnable=1;GpuPreference=2;"
+        );
         assert_eq!(merged("SpecificAdapter=1002&73EF&1EFE;GpuPreference=1073741824;", 1), "GpuPreference=1;");
     }
 

@@ -18,7 +18,6 @@ export default {
     }
     if (typeof id !== "string" || !UUID.test(id)) return new Response("Bad request", { status: 400 });
     if (!Number.isInteger(playing) || playing < 0) return new Response("Bad request", { status: 400 });
-    // A deploy doesn't restart a busy Durable Object: bump the name when Counter's code changes.
     const counter = env.COUNTER.get(env.COUNTER.idFromName("global-v3"));
     return Response.json({ ...(await counter.ping(id, Math.min(playing, MAX_PLAYING))), every: EVERY_S });
   },

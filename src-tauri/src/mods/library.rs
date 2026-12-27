@@ -65,7 +65,9 @@ fn dir() -> PathBuf {
 
 fn refs(db: &Db) -> Result<Vec<Ref>> {
     match db.setting_value(KEY)? {
-        Some(j) => serde_json::from_str(&j).map_err(|e| AppError::Internal(format!("the modpack list is unreadable: {e}"))),
+        Some(j) => {
+            serde_json::from_str(&j).map_err(|e| AppError::Internal(format!("the modpack list is unreadable: {e}")))
+        }
         None => Ok(Vec::new()),
     }
 }
@@ -92,13 +94,26 @@ pub fn list(db: &Db) -> Result<Vec<ModItem>> {
         .into_iter()
         .filter_map(|r| {
             let s = stored(&r.id)?;
-            Some(ModItem { id: r.id, name: s.meta.name, author: s.meta.author, version: s.meta.version, description: s.meta.description, on: r.on, files: s.files, bytes: s.bytes })
+            Some(ModItem {
+                id: r.id,
+                name: s.meta.name,
+                author: s.meta.author,
+                version: s.meta.version,
+                description: s.meta.description,
+                on: r.on,
+                files: s.files,
+                bytes: s.bytes,
+            })
         })
         .collect())
 }
 
 pub fn enabled(db: &Db) -> Result<Vec<(String, PathBuf)>> {
-    Ok(refs(db)?.into_iter().filter(|r| r.on && stored(&r.id).is_some()).map(|r| (r.id.clone(), dir().join(&r.id))).collect())
+    Ok(refs(db)?
+        .into_iter()
+        .filter(|r| r.on && stored(&r.id).is_some())
+        .map(|r| (r.id.clone(), dir().join(&r.id)))
+        .collect())
 }
 
 pub fn sweep(db: &Db) {
@@ -106,12 +121,16 @@ pub fn sweep(db: &Db) {
     let Ok(mut refs) = refs(db) else { return };
     let before = refs.len();
     refs.retain(|r| dir().join(&r.id).join(META_FILE).is_file());
-    if refs.len() != before && let Err(e) = save(db, &refs) {
+    if refs.len() != before
+        && let Err(e) = save(db, &refs)
+    {
         log::warn!("mods: couldn't drop missing mods from the list: {e}");
     }
     for e in std::fs::read_dir(dir()).into_iter().flatten().flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
-        if !refs.iter().any(|r| r.id == name) && let Err(err) = std::fs::remove_dir_all(e.path()) {
+        if !refs.iter().any(|r| r.id == name)
+            && let Err(err) = std::fs::remove_dir_all(e.path())
+        {
             log::warn!("mods: couldn't delete {name}: {err}");
         }
     }
@@ -126,7 +145,9 @@ pub fn import(db: &Db, zip: &Path, now: i64) -> Result<ModImported> {
     let done = (|| {
         let got = pack::unzip(zip, &staging)?;
         if got.files == 0 {
-            return Err(AppError::Invalid(tr!("No content files found. A modpack needs content, PlatformContent or ExtraContent folders.")));
+            return Err(AppError::Invalid(tr!(
+                "No content files found. A modpack needs content, PlatformContent or ExtraContent folders."
+            )));
         }
         let mut meta = got.meta;
         if meta.name.is_empty() {
@@ -134,7 +155,10 @@ pub fn import(db: &Db, zip: &Path, now: i64) -> Result<ModImported> {
             meta = meta.clean();
         }
         let s = Stored { meta, files: got.files, bytes: got.bytes, added: now };
-        std::fs::write(staging.join(META_FILE), serde_json::to_vec(&s).map_err(|e| AppError::Internal(e.to_string()))?)?;
+        std::fs::write(
+            staging.join(META_FILE),
+            serde_json::to_vec(&s).map_err(|e| AppError::Internal(e.to_string()))?,
+        )?;
         crate::launcher::client_settings::retry(|| std::fs::rename(&staging, dir().join(&id)))?;
         Ok(ModImported { name: s.meta.name, files: got.files, skipped: got.skipped })
     })();

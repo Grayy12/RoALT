@@ -13,15 +13,23 @@ use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeClient, NamedPipeS
 use tokio::net::{UnixListener, UnixStream};
 use uuid::Uuid;
 #[cfg(windows)]
-use windows::Win32::Foundation::{CloseHandle, HANDLE, HANDLE_FLAG_INHERIT, HANDLE_FLAGS, HLOCAL, LocalFree, SetHandleInformation};
+use windows::Win32::Foundation::{
+    CloseHandle, HANDLE, HANDLE_FLAG_INHERIT, HANDLE_FLAGS, HLOCAL, LocalFree, SetHandleInformation,
+};
 #[cfg(windows)]
-use windows::Win32::Security::Authorization::{ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1};
+use windows::Win32::Security::Authorization::{
+    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+};
 #[cfg(windows)]
-use windows::Win32::Security::{GetTokenInformation, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER, TokenUser};
+use windows::Win32::Security::{
+    GetTokenInformation, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER, TokenUser,
+};
 #[cfg(windows)]
 use windows::Win32::System::Console::{GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE};
 #[cfg(windows)]
-use windows::Win32::System::Threading::{CREATE_BREAKAWAY_FROM_JOB, DETACHED_PROCESS, GetCurrentProcess, OpenProcessToken};
+use windows::Win32::System::Threading::{
+    CREATE_BREAKAWAY_FROM_JOB, DETACHED_PROCESS, GetCurrentProcess, OpenProcessToken,
+};
 #[cfg(windows)]
 use windows::core::{HSTRING, PWSTR};
 
@@ -47,9 +55,7 @@ pub struct Session {
 
 fn pipe_hash() -> String {
     let mut h = Sha256::new();
-    let user = std::env::var("USERNAME")
-        .or_else(|_| std::env::var("USER"))
-        .unwrap_or_default();
+    let user = std::env::var("USERNAME").or_else(|_| std::env::var("USER")).unwrap_or_default();
     h.update(user);
     h.update([0]);
     h.update(std::env::var("ROALT_DATA_DIR").unwrap_or_default());
@@ -65,12 +71,7 @@ fn pipe_name() -> String {
 fn socket_path() -> std::path::PathBuf {
     let name = format!("roalt-mcp-{}.sock", pipe_hash());
     let candidate = std::env::temp_dir().join(&name);
-    // macOS `sockaddr_un.sun_path` limit is 104 bytes.
-    if candidate.as_os_str().len() < 96 {
-        candidate
-    } else {
-        std::path::PathBuf::from("/tmp").join(name)
-    }
+    if candidate.as_os_str().len() < 96 { candidate } else { std::path::PathBuf::from("/tmp").join(name) }
 }
 
 #[cfg(windows)]
@@ -141,7 +142,6 @@ fn peer_is_self(stream: &UnixStream) -> bool {
     use std::os::unix::io::AsRawFd;
     let mut euid: libc::uid_t = 0;
     let mut egid: libc::gid_t = 0;
-    // SAFETY: queries kernel credentials of connected Unix domain socket into locals.
     unsafe { libc::getpeereid(stream.as_raw_fd(), &raw mut euid, &raw mut egid) == 0 && euid == libc::geteuid() }
 }
 
@@ -155,14 +155,16 @@ pub(crate) fn listen(name: &str, first: bool) -> io::Result<NamedPipeServer> {
     let sid = user_sid().ok_or_else(|| io::Error::other("the Windows user is unreadable"))?;
     let sddl = HSTRING::from(format!("D:P(A;;GA;;;{sid})"));
     let mut sd = PSECURITY_DESCRIPTOR::default();
-    // SAFETY: `sddl` is a valid string and `sd` receives a descriptor that LocalFree releases below.
-    unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(&sddl, SDDL_REVISION_1, &mut sd, None) }.map_err(io::Error::other)?;
-    let mut attrs = SECURITY_ATTRIBUTES { nLength: size_of::<SECURITY_ATTRIBUTES>() as u32, lpSecurityDescriptor: sd.0, bInheritHandle: false.into() };
+    unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(&sddl, SDDL_REVISION_1, &mut sd, None) }
+        .map_err(io::Error::other)?;
+    let mut attrs = SECURITY_ATTRIBUTES {
+        nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+        lpSecurityDescriptor: sd.0,
+        bInheritHandle: false.into(),
+    };
     let mut opts = ServerOptions::new();
     opts.first_pipe_instance(first).reject_remote_clients(true);
-    // SAFETY: `attrs` and the descriptor it points to outlive the call, which copies them into the pipe.
     let server = unsafe { opts.create_with_security_attributes_raw(name, (&raw mut attrs).cast()) };
-    // SAFETY: frees the descriptor ConvertStringSecurityDescriptorToSecurityDescriptorW allocated.
     unsafe { LocalFree(Some(HLOCAL(sd.0))) };
     server
 }
@@ -170,25 +172,17 @@ pub(crate) fn listen(name: &str, first: bool) -> io::Result<NamedPipeServer> {
 #[cfg(windows)]
 fn user_sid() -> Option<String> {
     let mut token = HANDLE::default();
-    // SAFETY: opens this process's own token for reading; closed below.
     unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) }.ok()?;
     let mut len = 0u32;
-    // SAFETY: a size query with no buffer; it fails by design and sets `len`.
     let _ = unsafe { GetTokenInformation(token, TokenUser, None, 0, &mut len) };
     let mut buf = vec![0u64; (len as usize).div_ceil(8)];
-    // SAFETY: `buf` holds `len` bytes, aligned for TOKEN_USER.
     let read = unsafe { GetTokenInformation(token, TokenUser, Some(buf.as_mut_ptr().cast()), len, &mut len) };
-    // SAFETY: closes the token opened above.
     let _ = unsafe { CloseHandle(token) };
     read.ok()?;
-    // SAFETY: the call above filled `buf` with a TOKEN_USER whose SID points inside `buf`.
     let user = unsafe { &*buf.as_ptr().cast::<TOKEN_USER>() };
     let mut text = PWSTR::null();
-    // SAFETY: `user.User.Sid` is valid while `buf` lives; `text` is freed with LocalFree.
     unsafe { ConvertSidToStringSidW(user.User.Sid, &mut text) }.ok()?;
-    // SAFETY: `text` is the NUL-terminated string just allocated.
     let sid = unsafe { text.to_string() }.ok();
-    // SAFETY: frees the string ConvertSidToStringSidW allocated.
     unsafe { LocalFree(Some(HLOCAL(text.0.cast()))) };
     sid
 }
@@ -235,7 +229,11 @@ async fn handle(app: &AppHandle, session: &mut Session, line: &str) -> Option<Va
         "ping" => json!({}),
         "tools/list" => json!({ "tools": tools::listed(access) }),
         "tools/call" => tools::call(app, session, access, &params).await,
-        _ => return Some(json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": "Method not found" } })),
+        _ => {
+            return Some(
+                json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": "Method not found" } }),
+            );
+        }
     };
     Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
 }
@@ -351,11 +349,17 @@ fn start_app() -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     let exe = std::env::current_exe().map_err(|e| format!("couldn't find RoALT: {e}"))?;
     for std in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
-        // SAFETY: clears the inherit flag on this process's own standard handles; the app must not hold the agent's pipes open.
-        let _ = unsafe { GetStdHandle(std).and_then(|h| SetHandleInformation(h, HANDLE_FLAG_INHERIT.0, HANDLE_FLAGS(0))) };
+        let _ =
+            unsafe { GetStdHandle(std).and_then(|h| SetHandleInformation(h, HANDLE_FLAG_INHERIT.0, HANDLE_FLAGS(0))) };
     }
     let spawn = |flags: u32| {
-        std::process::Command::new(&exe).arg(START_ARG).creation_flags(flags).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()
+        std::process::Command::new(&exe)
+            .arg(START_ARG)
+            .creation_flags(flags)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
     };
     spawn(DETACHED_PROCESS.0 | CREATE_BREAKAWAY_FROM_JOB.0)
         .or_else(|_| spawn(DETACHED_PROCESS.0))

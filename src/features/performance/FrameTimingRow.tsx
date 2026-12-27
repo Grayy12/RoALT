@@ -29,11 +29,18 @@ function Controls({ status }: { status?: FrameTiming }) {
     <span className="flex items-center justify-end">
       <Morph>
         {status === "needsAccess" && row.ctx.s.frameTiming && (
-          <Button size="md" className="me-3" busy={busy} aria-disabled={busy || undefined} aria-description={t("settings.adminRights")} onClick={() => {
-            if (busy) return;
-            row.setError(null);
-            allow();
-          }}>
+          <Button
+            size="md"
+            className="me-3"
+            busy={busy}
+            aria-disabled={busy || undefined}
+            aria-description={t("settings.adminRights")}
+            onClick={() => {
+              if (busy) return;
+              row.setError(null);
+              allow();
+            }}
+          >
             <Swap k={busy ? "busy" : "allow"}>{t(busy ? "settings.waitingWindows" : "settings.frameTimingAllow")}</Swap>
           </Button>
         )}
@@ -45,9 +52,17 @@ function Controls({ status }: { status?: FrameTiming }) {
 
 export function FrameTimingRow() {
   const on = useSettings().data?.frameTiming;
-  const status = useQuery({ queryKey: qk.frameTiming, queryFn: api.frameTimingStatus, staleTime: 0, refetchInterval: on ? 5000 : false });
+  const status = useQuery({
+    queryKey: qk.frameTiming,
+    queryFn: api.frameTimingStatus,
+    staleTime: 0,
+    refetchInterval: on ? 5000 : false,
+  });
   return (
-    <SettingRow id="frameTiming" detail={on && <div role="status">{status.data && <State status={status.data} />}</div>}>
+    <SettingRow
+      id="frameTiming"
+      detail={on && <div role="status">{status.data && <State status={status.data} />}</div>}
+    >
       <Controls status={status.data} />
     </SettingRow>
   );

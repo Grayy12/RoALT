@@ -7,14 +7,22 @@ import { StatusPill } from "../../../ui/Status";
 import { toastError } from "../../../ui/Toast";
 import { Avatar } from "../../accounts/shared";
 import { launchOne, useLaunchStep } from "../../launch/launchQueue";
+import { returnTarget } from "../../launch/target";
 import { STATES, uptime } from "../../launch/Running";
-import { cardKeys, clientName, GameName } from "../ClientCard";
+import { cardKeys } from "../clientCard/cardActions";
+import { clientName } from "../clientCard/clientName";
+import { GameName } from "../clientCard/GameName";
 import { ClientPicture, statePill, usePicture } from "../ClientPicture";
 import { FrameGraph } from "./FrameGraph";
 import { StageReadout } from "./StageReadout";
 import type { HomeClients } from "./useHomeClients";
 
-export function MainStage({ card, status, compact, onCompact }: {
+export function MainStage({
+  card,
+  status,
+  compact,
+  onCompact,
+}: {
   card: ReturnType<HomeClients["card"]>;
   status: TunerStatus | undefined;
   compact: boolean;
@@ -32,7 +40,7 @@ export function MainStage({ card, status, compact, onCompact }: {
   const again = i.state === "disconnected" && !i.relaunching && a ? a : null;
   const main = status?.main?.instanceId === i.id ? status.main : null;
   const held = status?.phase === "mainHeld";
-  const why = held ? null : main && main.frameWhy !== "ok" ? main.frameWhy : status?.cpuOnly ?? null;
+  const why = held ? null : main && main.frameWhy !== "ok" ? main.frameWhy : (status?.cpuOnly ?? null);
   const show = () => api.instanceShow(i.id, "focus").catch(toastError);
   const minimize = () => api.instanceShow(i.id, hidden ? "restore" : "minimize").catch(toastError);
   const menuFrom = (e: MouseEvent<HTMLElement>) => {
@@ -57,7 +65,7 @@ export function MainStage({ card, status, compact, onCompact }: {
             <span className="tag">{t("home.main")}</span>
           </span>
           <span className="flex gap-1 text-[13px] text-fg-2 min-w-0">
-            <GameName placeId={i.placeId} />
+            <GameName placeId={i.placeId} home={i.target.kind === "home"} />
             <span className="flex-none tabular-nums">· {uptime(i.startedAt, now)}</span>
           </span>
         </div>
@@ -66,18 +74,42 @@ export function MainStage({ card, status, compact, onCompact }: {
             <StatusPill tone={pill.tone} pulse={pill.pulse} label={pill.label} />
           </span>
         )}
-        {i.appliedLimits.boost && <span className="tag" data-tip={t("dashboard.boostedHint")}>{t("dashboard.boosted")}</span>}
+        {i.appliedLimits.boost && (
+          <span className="tag" data-tip={t("dashboard.boostedHint")}>
+            {t("dashboard.boosted")}
+          </span>
+        )}
         <span className="stage-head-end">
-          <IconButton icon="layoutSide" label={t("home.stageCompact")} aria-pressed={compact} onClick={() => onCompact(!compact)} />
-          <Button size="md" icon="eye" disabled={noWindow} onClick={show}>{t("home.show")}</Button>
+          <IconButton
+            icon="layoutSide"
+            label={t("home.stageCompact")}
+            aria-pressed={compact}
+            onClick={() => onCompact(!compact)}
+          />
+          <Button size="md" icon="eye" disabled={noWindow} onClick={show}>
+            {t("home.show")}
+          </Button>
           {again ? (
-            <Button size="md" icon="play" disabled={step !== null} onClick={() => void launchOne(again, i.target, i.fpsCap)}>{step ?? t("home.playAgain")}</Button>
+            <Button
+              size="md"
+              icon="play"
+              disabled={step !== null}
+              onClick={() => void launchOne(again, returnTarget(i), i.fpsCap)}
+            >
+              {step ?? t("home.playAgain")}
+            </Button>
           ) : (
             <Button size="md" icon={hidden ? "external" : "minimize"} disabled={noWindow} onClick={minimize}>
               {hidden ? t("dashboard.restore") : t("dashboard.minimize")}
             </Button>
           )}
-          <IconButton icon="dots" label={t("home.moreFor", { name })} aria-haspopup="menu" aria-expanded={menuOpen} onClick={menuFrom} />
+          <IconButton
+            icon="dots"
+            label={t("home.moreFor", { name })}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            onClick={menuFrom}
+          />
         </span>
       </header>
       {i.note && !(i.relaunching && i.state === "disconnected") && <p className="alert text-[13px]">{i.note}</p>}

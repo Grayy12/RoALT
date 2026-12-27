@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useId, useReducer, useRef, type DialogHTMLAttributes, type ReactNode, type RefObject } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useReducer,
+  useRef,
+  type DialogHTMLAttributes,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { IconButton } from "./Button";
 import { isRtl, t } from "../i18n";
@@ -6,7 +15,11 @@ import { DUR, Morph, SPRING, Swap, TWEEN, useReducedMotionFlag } from "./motion"
 
 const FADE_MS = DUR.dialogExit + 90;
 
-export function useModal(open: boolean, onClose: () => void, opened: (d: HTMLDialogElement) => void): DialogHTMLAttributes<HTMLDialogElement> & { ref: RefObject<HTMLDialogElement | null> } {
+export function useModal(
+  open: boolean,
+  onClose: () => void,
+  opened: (d: HTMLDialogElement) => void,
+): DialogHTMLAttributes<HTMLDialogElement> & { ref: RefObject<HTMLDialogElement | null> } {
   const ref = useRef<HTMLDialogElement>(null);
   const downOnBackdrop = useRef(false);
   const openedAt = useRef(0);
@@ -22,19 +35,16 @@ export function useModal(open: boolean, onClose: () => void, opened: (d: HTMLDia
   }, [open]);
   return {
     ref,
-    // React passes a nested dialog's cancel and close up the tree: only this one's own count.
     onCancel: (e) => {
       if (e.target !== e.currentTarget) return;
       e.preventDefault();
       onClose();
     },
     onPointerDown: (e) => (downOnBackdrop.current = e.target === e.currentTarget),
-    // A press on the backdrop let go inside is no click on the backdrop.
     onPointerUp: (e) => (downOnBackdrop.current &&= e.target === e.currentTarget),
     onClick: (e) => {
       if (downOnBackdrop.current && e.target === e.currentTarget && Date.now() - openedAt.current > 400) onClose();
     },
-    // A second Esc closes a dialog natively, past onCancel: reopen it and ask the owner.
     onClose: (e) => {
       if (e.target !== e.currentTarget) return;
       if (open && !e.currentTarget.open) {
@@ -45,7 +55,14 @@ export function useModal(open: boolean, onClose: () => void, opened: (d: HTMLDia
   };
 }
 
-export function Dialog({ open, onClose, title, width = 440, describedBy, children }: {
+export function Dialog({
+  open,
+  onClose,
+  title,
+  width = 440,
+  describedBy,
+  children,
+}: {
   open: boolean;
   onClose: () => void;
   title: string;
@@ -72,8 +89,9 @@ export function Dialog({ open, onClose, title, width = 440, describedBy, childre
   wasOpen.current = open;
 
   const modal = useModal(open, onClose, (d) => {
-    // showModal would focus the header's close button; prefer the marked or first field.
-    const first = d.querySelector<HTMLElement>("[data-autofocus]") ?? d.querySelector<HTMLElement>("input:not([disabled]):not([type=checkbox]):not([type=radio]), textarea");
+    const first =
+      d.querySelector<HTMLElement>("[data-autofocus]") ??
+      d.querySelector<HTMLElement>("input:not([disabled]):not([type=checkbox]):not([type=radio]), textarea");
     first?.focus();
   });
 
@@ -85,18 +103,23 @@ export function Dialog({ open, onClose, title, width = 440, describedBy, childre
       aria-labelledby={titleId}
       aria-describedby={describedBy}
       data-tauri-drag-region="false"
-      // Esc is handled here: a second Esc skips `cancel` and the browser would force-close the dialog.
       onKeyDown={(e) => {
         if (e.key !== "Escape" || e.defaultPrevented) return;
         const d = e.currentTarget;
-        if ((e.target as Element).closest("dialog") !== d || d.querySelector("[popover]:popover-open:not([data-passive])")) return;
+        if (
+          (e.target as Element).closest("dialog") !== d ||
+          d.querySelector("[popover]:popover-open:not([data-passive])")
+        )
+          return;
         e.preventDefault();
         onClose();
       }}
     >
       <div className="dlg-head">
         <h2 id={titleId} className="dlg-title relative">
-          <Swap key={opens.current} k={shown.title}>{shown.title}</Swap>
+          <Swap key={opens.current} k={shown.title}>
+            {shown.title}
+          </Swap>
         </h2>
         <IconButton icon="x" label={t("common.close")} onClick={onClose} />
       </div>
@@ -105,7 +128,15 @@ export function Dialog({ open, onClose, title, width = 440, describedBy, childre
   );
 }
 
-export function DialogSteps({ step, direction = 1, children }: { step: string | number; direction?: 1 | -1; children: ReactNode }) {
+export function DialogSteps({
+  step,
+  direction = 1,
+  children,
+}: {
+  step: string | number;
+  direction?: 1 | -1;
+  children: ReactNode;
+}) {
   const reduced = useReducedMotionFlag();
   const changing = useRef(false);
   const focusNewStep = useCallback((el: HTMLDivElement | null) => {
@@ -133,7 +164,16 @@ export function DialogSteps({ step, direction = 1, children }: { step: string | 
   );
 }
 
-export function ConfirmDialog({ open, onClose, onConfirm, title, text, confirmLabel, busy, safe }: {
+export function ConfirmDialog({
+  open,
+  onClose,
+  onConfirm,
+  title,
+  text,
+  confirmLabel,
+  busy,
+  safe,
+}: {
   open: boolean;
   onClose: () => void;
   onConfirm: () => void;
@@ -146,11 +186,19 @@ export function ConfirmDialog({ open, onClose, onConfirm, title, text, confirmLa
   const textId = useId();
   return (
     <Dialog open={open} onClose={onClose} title={title} width={420} describedBy={textId}>
-      <div id={textId} className="dlg-body text-fg-2">{text}</div>
+      <div id={textId} className="dlg-body text-fg-2">
+        {text}
+      </div>
       <div className="dlg-foot">
-        <button type="button" className="btn" onClick={onClose} data-autofocus>{t("common.cancel")}</button>
-        {/* Not `disabled` while busy: that would drop the focus of whoever pressed it. */}
-        <button type="button" className={`btn ${safe ? "btn-primary" : "btn-danger"}`} onClick={() => !busy && onConfirm()} aria-disabled={busy || undefined}>
+        <button type="button" className="btn" onClick={onClose} data-autofocus>
+          {t("common.cancel")}
+        </button>
+        <button
+          type="button"
+          className={`btn ${safe ? "btn-primary" : "btn-danger"}`}
+          onClick={() => !busy && onConfirm()}
+          aria-disabled={busy || undefined}
+        >
           {confirmLabel}
         </button>
       </div>

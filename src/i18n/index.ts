@@ -77,12 +77,13 @@ function load(next: Lang): Promise<boolean> {
 }
 
 const lastLang = resolveLang(readStored(LANG_KEY) ?? undefined);
-const enLoaded = load("en");
-const lastLangLoaded = lastLang === "en" ? enLoaded : load(lastLang);
+const lastLangLoaded = load(lastLang);
 
 export async function loadLastLang() {
-  const [, ok] = await Promise.all([enLoaded, lastLangLoaded]);
+  const ok = await lastLangLoaded;
+  const english = load("en");
   if (ok) apply(lastLang);
+  else await english;
 }
 
 export function useLang(pref: string | undefined) {
@@ -99,11 +100,25 @@ export const isRtl = () => lang === "ar";
 
 const NAMES_ON = {
   windows: [],
-  macos: [["Windows Hello", "Touch ID"], ["Windows", "macOS"], ["RoALT.exe", "RoALT"], ["WebView2", "WebKit"], ["Task Manager", "Activity Monitor"], ["Explorer", "Finder"]],
-  linux: [["Windows", "Linux"], ["RoALT.exe", "RoALT"], ["WebView2", "WebKitGTK"], ["Task Manager", "System Monitor"], ["Explorer", "Files"]],
+  macos: [
+    ["Windows Hello", "Touch ID"],
+    ["Windows", "macOS"],
+    ["RoALT.exe", "RoALT"],
+    ["WebView2", "WebKit"],
+    ["Task Manager", "Activity Monitor"],
+    ["Explorer", "Finder"],
+  ],
+  linux: [
+    ["Windows", "Linux"],
+    ["RoALT.exe", "RoALT"],
+    ["WebView2", "WebKitGTK"],
+    ["Task Manager", "System Monitor"],
+    ["Explorer", "Files"],
+  ],
 } as const;
 
-const onThisSystem = (text: string) => NAMES_ON[getCachedCaps().os].reduce((s: string, [from, to]) => s.replaceAll(from, to), text);
+const onThisSystem = (text: string) =>
+  NAMES_ON[getCachedCaps().os].reduce((s: string, [from, to]) => s.replaceAll(from, to), text);
 
 function lookup(key: Key, p?: Params): string {
   return onThisSystem(find(key, p));
@@ -112,16 +127,27 @@ function lookup(key: Key, p?: Params): string {
 function find(key: Key, p?: Params): string {
   const cat = catalogs[lang] ?? catalogs.en;
   const plural = typeof p?.count === "number" ? `${key}_${rules.select(p.count)}` : null;
-  return (plural && (cat?.[plural] ?? cat?.[`${key}_other`])) ?? cat?.[key] ?? catalogs.en?.[key] ?? catalogs.en?.[`${key}_other`] ?? key;
+  return (
+    (plural && (cat?.[plural] ?? cat?.[`${key}_other`])) ??
+    cat?.[key] ??
+    catalogs.en?.[key] ??
+    catalogs.en?.[`${key}_other`] ??
+    key
+  );
 }
 
-const show = (name: string, v: string | number) => (name === "count" && typeof v === "number" ? numbers.format(v) : String(v));
+const show = (name: string, v: string | number) =>
+  name === "count" && typeof v === "number" ? numbers.format(v) : String(v);
 
 export function t(key: Key, p?: Params): string {
   return lookup(key, p).replace(/\{(\w+)\}/g, (m, n: string) => (p && n in p ? show(n, p[n]) : m));
 }
 
-export function tx(key: Key, p: Record<string, ReactNode | string | number> = {}, tags: Record<string, (s: string) => ReactNode> = {}): ReactNode {
+export function tx(
+  key: Key,
+  p: Record<string, ReactNode | string | number> = {},
+  tags: Record<string, (s: string) => ReactNode> = {},
+): ReactNode {
   const text = lookup(key, p as Params);
   const out: ReactNode[] = [];
   let last = 0;
@@ -138,7 +164,6 @@ export function tx(key: Key, p: Record<string, ReactNode | string | number> = {}
   return createElement(Fragment, null, ...out);
 }
 
-// Cached: toLocaleString builds a new formatter per call when given options, and Num formats every frame.
 const formats = new Map<string, Intl.NumberFormat>();
 export const fmtNum = (n: number, o?: Intl.NumberFormatOptions) => {
   if (!o) return numbers.format(n);
@@ -147,16 +172,33 @@ export const fmtNum = (n: number, o?: Intl.NumberFormatOptions) => {
   if (!f) formats.set(key, (f = new Intl.NumberFormat(lang, o)));
   return f.format(n);
 };
-export const fmtSize = (bytes: number) => t("mods.size", { mb: fmtNum(Math.max(0.1, bytes / 1_048_576), { maximumFractionDigits: bytes < 10_485_760 ? 1 : 0 }) });
+export const fmtSize = (bytes: number) =>
+  t("mods.size", {
+    mb: fmtNum(Math.max(0.1, bytes / 1_048_576), { maximumFractionDigits: bytes < 10_485_760 ? 1 : 0 }),
+  });
 const dateFormats = new Map<string, Intl.DateTimeFormat>();
-const DATE_PICKS: readonly (keyof Intl.DateTimeFormatOptions)[] = ["weekday", "year", "month", "day", "dayPeriod", "hour", "minute", "second", "fractionalSecondDigits", "dateStyle", "timeStyle"];
+const DATE_PICKS: readonly (keyof Intl.DateTimeFormatOptions)[] = [
+  "weekday",
+  "year",
+  "month",
+  "day",
+  "dayPeriod",
+  "hour",
+  "minute",
+  "second",
+  "fractionalSecondDigits",
+  "dateStyle",
+  "timeStyle",
+];
 export const fmtDate = (d: Date | number, o?: Intl.DateTimeFormatOptions) => {
   const date = new Date(d);
-  if (!o || Number.isNaN(date.getTime()) || !DATE_PICKS.some((k) => o[k] !== undefined)) return date.toLocaleString(lang, o);
+  if (!o || Number.isNaN(date.getTime()) || !DATE_PICKS.some((k) => o[k] !== undefined))
+    return date.toLocaleString(lang, o);
   const key = lang + JSON.stringify(o);
   let f = dateFormats.get(key);
   if (!f) dateFormats.set(key, (f = new Intl.DateTimeFormat(lang, o)));
   return f.format(date);
 };
 export const fmtClock = (d: Date | number) => fmtDate(d, { hour: "2-digit", minute: "2-digit" });
-export const fmtList = (items: string[], type: Intl.ListFormatType = "conjunction") => new Intl.ListFormat(lang, { type }).format(items);
+export const fmtList = (items: string[], type: Intl.ListFormatType = "conjunction") =>
+  new Intl.ListFormat(lang, { type }).format(items);

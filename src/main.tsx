@@ -9,6 +9,7 @@ import App from "./App";
 import { accentTokens, ACCENT_KEY, applyAccent, applyLook, GROUNDS, LOOK_KEY, ROUND_KEY, THEME_KEY } from "./app/theme";
 import { debugLog } from "./api";
 import type { PreviewData } from "./features/launch/LayoutPreview";
+import { installAnchorFallback, placedByScript } from "./ui/anchorFallback";
 import { assertMotionTokens, installReactive, installReducedMotion } from "./ui/motion";
 
 let forwarding = false;
@@ -21,8 +22,11 @@ function report(level: "error" | "warn", message: string) {
     forwarding = false;
   }
 }
-const describe = (e: unknown) => (e instanceof Error ? `${e.name}: ${e.message}${e.stack ? `\n${e.stack}` : ""}` : String(e));
-window.addEventListener("error", (e) => report("error", `uncaught ${describe(e.error ?? e.message)} (${e.filename}:${e.lineno}:${e.colno})`));
+const describe = (e: unknown) =>
+  e instanceof Error ? `${e.name}: ${e.message}${e.stack ? `\n${e.stack}` : ""}` : String(e);
+window.addEventListener("error", (e) =>
+  report("error", `uncaught ${describe(e.error ?? e.message)} (${e.filename}:${e.lineno}:${e.colno})`),
+);
 window.addEventListener("unhandledrejection", (e) => report("error", `unhandled rejection ${describe(e.reason)}`));
 for (const level of ["error", "warn"] as const) {
   const original = console[level].bind(console);
@@ -66,8 +70,7 @@ try {
     applyAccent(accent, GROUNDS[theme]);
     root.style.setProperty("--splash-accent", accentTokens(accent, GROUNDS.dark).text);
   }
-} catch {
-}
+} catch {}
 
 const preview = (window as { __ROALT_LAYOUT_PREVIEW__?: PreviewData }).__ROALT_LAYOUT_PREVIEW__;
 let PreviewComp: typeof import("./features/launch/LayoutPreview").LayoutPreview | null = null;
@@ -81,6 +84,7 @@ if (preview) {
 
 installReducedMotion();
 installReactive();
+if (placedByScript) installAnchorFallback();
 
 if (!preview && (import.meta.env.DEV || import.meta.env.MODE === "demo") && !("__TAURI_INTERNALS__" in window)) {
   await import("./dev/mockIpc");
@@ -89,7 +93,8 @@ if (import.meta.env.DEV) assertMotionTokens();
 
 if (!preview) installSounds();
 
-const gallery = import.meta.env.DEV && new URLSearchParams(location.search).has("gallery") ? await import("./dev/GalleryRoot") : null;
+const gallery =
+  import.meta.env.DEV && new URLSearchParams(location.search).has("gallery") ? await import("./dev/GalleryRoot") : null;
 
 await loadLastLang();
 

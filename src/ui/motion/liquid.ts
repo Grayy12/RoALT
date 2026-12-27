@@ -47,7 +47,12 @@ function unschedule(read: Read) {
   ticking = false;
 }
 
-function follow(container: HTMLElement, el: HTMLElement, target: () => HTMLElement | null, onFrame?: (box: Box | null) => void): Follower {
+function follow(
+  container: HTMLElement,
+  el: HTMLElement,
+  target: () => HTMLElement | null,
+  onFrame?: (box: Box | null) => void,
+): Follower {
   let l: Edge | null = null;
   let r: Edge | null = null;
   let dir = 1;
@@ -74,7 +79,12 @@ function follow(container: HTMLElement, el: HTMLElement, target: () => HTMLEleme
       const c = container.getBoundingClientRect();
       const b = t.getBoundingClientRect();
       const s = container.offsetWidth ? c.width / container.offsetWidth : 1;
-      return { l: (b.left - c.left) / s + container.scrollLeft, r: (b.right - c.left) / s + container.scrollLeft, t: (b.top - c.top) / s, b: (b.bottom - c.top) / s };
+      return {
+        l: (b.left - c.left) / s + container.scrollLeft,
+        r: (b.right - c.left) / s + container.scrollLeft,
+        t: (b.top - c.top) / s,
+        b: (b.bottom - c.top) / s,
+      };
     }
     return { l: x, r: x + t.offsetWidth, t: y, b: y + t.offsetHeight };
   };
@@ -128,7 +138,6 @@ function follow(container: HTMLElement, el: HTMLElement, target: () => HTMLEleme
     const resting = stepEdges(l, r, box.l, box.r, dir, elapsed);
     const speed = Math.max(Math.abs(l.v), Math.abs(r.v));
     const write = place(box, 1 - Math.min(0.14, speed / 9000));
-    // While dragged, every frame: the tile moves by transform, which no observer reports.
     if (resting && !dragged) last = 0;
     else kick();
     return write;
@@ -143,7 +152,12 @@ function follow(container: HTMLElement, el: HTMLElement, target: () => HTMLEleme
   const ro = new ResizeObserver(kick);
   ro.observe(container);
   const mo = new MutationObserver(kick);
-  mo.observe(container, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-current", "aria-pressed", "aria-selected", "aria-checked", "class"] });
+  mo.observe(container, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    attributeFilter: ["aria-current", "aria-pressed", "aria-selected", "aria-checked", "class"],
+  });
   container.addEventListener("scroll", kick, { passive: true });
   document.fonts?.addEventListener("loadingdone", kick);
   void fontsReady?.then(kick);
@@ -162,7 +176,13 @@ function follow(container: HTMLElement, el: HTMLElement, target: () => HTMLEleme
   };
 }
 
-export function useLiquid(container: RefObject<HTMLElement | null> | { readonly current: HTMLElement | null } | null, el: RefObject<HTMLElement | null>, selector: string, onFrame?: (box: Box | null) => void, remount?: unknown) {
+export function useLiquid(
+  container: RefObject<HTMLElement | null> | { readonly current: HTMLElement | null } | null,
+  el: RefObject<HTMLElement | null>,
+  selector: string,
+  onFrame?: (box: Box | null) => void,
+  remount?: unknown,
+) {
   useLayoutEffect(() => {
     const e = el.current;
     const c = container ? container.current : (e?.parentElement ?? null);

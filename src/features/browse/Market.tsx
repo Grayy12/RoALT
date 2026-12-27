@@ -35,11 +35,20 @@ export function LimitedsTab({ onOpen }: { onOpen: (path: string) => void }) {
   }, [query]);
 
   const all = q.data?.items ?? [];
-  const list = all.filter(([, r]) => !find || r.name.toLowerCase().includes(find) || r.acronym?.toLowerCase() === find).sort(ORDER[sort]);
+  const list = all
+    .filter(([, r]) => !find || r.name.toLowerCase().includes(find) || r.acronym?.toLowerCase() === find)
+    .sort(ORDER[sort]);
   const page = list.slice(0, shown);
-  const chunks = Array.from({ length: Math.ceil(page.length / PAGE) }, (_, i) => page.slice(i * PAGE, (i + 1) * PAGE).map(([id]) => id));
+  const chunks = Array.from({ length: Math.ceil(page.length / PAGE) }, (_, i) =>
+    page.slice(i * PAGE, (i + 1) * PAGE).map(([id]) => id),
+  );
   const thumbs = useQueries({
-    queries: chunks.map((ids) => ({ queryKey: ["assetThumbs", ids], queryFn: () => api.assetThumbnails(ids), staleTime: Infinity, retry: false })),
+    queries: chunks.map((ids) => ({
+      queryKey: ["assetThumbs", ids],
+      queryFn: () => api.assetThumbnails(ids),
+      staleTime: Infinity,
+      retry: false,
+    })),
   });
   const pic = new Map(thumbs.flatMap((x) => x.data ?? []));
 
@@ -49,14 +58,20 @@ export function LimitedsTab({ onOpen }: { onOpen: (path: string) => void }) {
     return (
       <div className="flex flex-col items-start gap-3 max-w-prose">
         <p className="text-fg-2">{t("market.off")}</p>
-        <Button size="md" icon="settings" onClick={() => jumpTo("rolimons")}>{t("market.turnOn")}</Button>
+        <Button size="md" icon="settings" onClick={() => jumpTo("rolimons")}>
+          {t("market.turnOn")}
+        </Button>
       </div>
     );
   if (q.data.fetchedAt === null)
     return (
       <div className="flex flex-col items-start gap-3">
-        <p role="alert" className="alert">{t("market.unreachable")}</p>
-        <Button size="md" icon="refresh" busy={q.isFetching} onClick={() => q.refetch()}>{t("common.tryAgain")}</Button>
+        <p role="alert" className="alert">
+          {t("market.unreachable")}
+        </p>
+        <Button size="md" icon="refresh" busy={q.isFetching} onClick={() => q.refetch()}>
+          {t("common.tryAgain")}
+        </Button>
       </div>
     );
 
@@ -103,8 +118,12 @@ export function LimitedsTab({ onOpen }: { onOpen: (path: string) => void }) {
                   {r.acronym && <span className="text-fg-3"> ({r.acronym})</span>}
                 </h3>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-fg-2">
-                  <span>{t("value.rap")} <span className="mono">{r.rap === null ? "—" : fmtNum(r.rap)}</span></span>
-                  <span>{t("value.value")} <span className="mono">{r.value === null ? "—" : fmtNum(r.value)}</span></span>
+                  <span>
+                    {t("value.rap")} <span className="mono">{r.rap === null ? "—" : fmtNum(r.rap)}</span>
+                  </span>
+                  <span>
+                    {t("value.value")} <span className="mono">{r.value === null ? "—" : fmtNum(r.value)}</span>
+                  </span>
                   {r.demand !== null && <span>{t("value.demandIs", { level: t(DEMAND[r.demand]) })}</span>}
                   {r.trend !== null && <span>{t("value.trendIs", { level: t(TREND[r.trend]) })}</span>}
                   {r.projected && (
@@ -116,7 +135,15 @@ export function LimitedsTab({ onOpen }: { onOpen: (path: string) => void }) {
                   {r.rare && <span className="tag">{t("value.rare")}</span>}
                 </div>
               </div>
-              <Button size="sm" variant="ghost" icon="globe" className="flex-none" onClick={() => onOpen(`catalog/${id}`)}>{t("browse.open")}</Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                icon="globe"
+                className="flex-none"
+                onClick={() => onOpen(`catalog/${id}`)}
+              >
+                {t("browse.open")}
+              </Button>
             </li>
           ))}
         </ul>

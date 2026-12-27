@@ -35,7 +35,10 @@ pub async fn attempt<T>(db: &Db, check: impl Future<Output = Result<T>>) -> Resu
     let _turn = TURN.lock().await;
     let (n, last) = failures(db)?;
     if let Some(left) = wait_for(n, last, now_ms()) {
-        return Err(AppError::Wait(tr!("Too many wrong tries. Try again in {seconds} s.", seconds = left.as_millis().div_ceil(1000))));
+        return Err(AppError::Wait(tr!(
+            "Too many wrong tries. Try again in {seconds} s.",
+            seconds = left.as_millis().div_ceil(1000)
+        )));
     }
     match check.await {
         Err(AppError::WrongPassword) => {
@@ -44,7 +47,9 @@ pub async fn attempt<T>(db: &Db, check: impl Future<Output = Result<T>>) -> Resu
             Err(AppError::WrongPassword)
         }
         Ok(v) => {
-            if n > 0 && let Err(e) = db.set_setting_value(KEY, None) {
+            if n > 0
+                && let Err(e) = db.set_setting_value(KEY, None)
+            {
                 log::warn!("vault: could not clear the wrong-try count: {e}");
             }
             Ok((v, n))
@@ -79,10 +84,16 @@ mod tests {
     async fn wrong_tries_are_kept_and_a_right_one_clears_them() {
         let db = Db::open_in_memory().unwrap();
         for _ in 0..3 {
-            assert!(matches!(attempt(&db, async { Err::<(), _>(AppError::WrongPassword) }).await, Err(AppError::WrongPassword)));
+            assert!(matches!(
+                attempt(&db, async { Err::<(), _>(AppError::WrongPassword) }).await,
+                Err(AppError::WrongPassword)
+            ));
         }
         assert_eq!(failures(&db).unwrap().0, 3);
-        assert!(matches!(attempt(&db, async { Ok(()) }).await, Err(AppError::Wait(_))), "the 4th waits, Argon2 not run");
+        assert!(
+            matches!(attempt(&db, async { Ok(()) }).await, Err(AppError::Wait(_))),
+            "the 4th waits, Argon2 not run"
+        );
         assert_eq!(failures(&db).unwrap().0, 3, "a refused try isn't counted");
         assert!(matches!(attempt(&db, async { Err::<(), _>(AppError::Locked) }).await, Err(AppError::Wait(_))));
         db.set_setting_value(KEY, Some("5,0")).unwrap();

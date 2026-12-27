@@ -16,8 +16,7 @@ export function seenThisRun() {
 export function markSeenThisRun() {
   try {
     sessionStorage.setItem(KEY, "1");
-  } catch {
-  }
+  } catch {}
 }
 
 export function opensOnItsOwn(replay: boolean, onboarded: boolean, accounts: number, seen: boolean) {

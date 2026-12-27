@@ -11,14 +11,22 @@ export function stepEdges(l: Edge, r: Edge, goalL: number, goalR: number, dir: n
   while (left > 0) {
     const dt = Math.min(STEP, left);
     left -= dt;
-    for (const [edge, goal, leads] of [[l, goalL, dir < 0], [r, goalR, dir > 0]] as const) {
+    for (const [edge, goal, leads] of [
+      [l, goalL, dir < 0],
+      [r, goalR, dir > 0],
+    ] as const) {
       const { k, zeta } = leads ? LEAD : TRAIL;
       const a = k * (goal - edge.x) - 2 * zeta * Math.sqrt(k) * edge.v;
       edge.v += a * dt;
       edge.x += edge.v * dt;
     }
   }
-  const resting = elapsed > CATCH_UP || [[l, goalL], [r, goalR]].every(([e, g]) => Math.abs((g as number) - (e as Edge).x) < REST.dx && Math.abs((e as Edge).v) < REST.v);
+  const resting =
+    elapsed > CATCH_UP ||
+    [
+      [l, goalL],
+      [r, goalR],
+    ].every(([e, g]) => Math.abs((g as number) - (e as Edge).x) < REST.dx && Math.abs((e as Edge).v) < REST.v);
   if (resting) {
     l.x = goalL;
     r.x = goalR;

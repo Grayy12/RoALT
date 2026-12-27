@@ -18,7 +18,13 @@ export function NewsStrip({ onAll }: { onAll: () => void }) {
         <Icon name="news" size={13} />
         {t(SOURCE_KEY[item.source])}
       </span>
-      <button type="button" className="home-news-title" data-unread={item.unread || undefined} data-tip={item.url ? t("news.open") : undefined} onClick={() => openItem(item)}>
+      <button
+        type="button"
+        className="home-news-title"
+        data-unread={item.unread || undefined}
+        data-tip={item.url ? t("news.open") : undefined}
+        onClick={() => openItem(item)}
+      >
         {item.unread && <span className="sr-only">{t("news.unread")}: </span>}
         {item.title}
       </button>

@@ -6,7 +6,14 @@ export const PRESETS = {
     targets: { heartbeatRate: 9, heartbeatGapP99Ms: 250, etwAvgFps: 9 },
   },
   W: {
-    settings: { fpsCap: 15, lowGraphics: true, tinyOnLaunch: true, microWidth: 240, microHeight: 180, muteOnLaunch: true },
+    settings: {
+      fpsCap: 15,
+      lowGraphics: true,
+      tinyOnLaunch: true,
+      microWidth: 240,
+      microHeight: 180,
+      muteOnLaunch: true,
+    },
     targets: { avgFps: 13.5, lowFps: 7.5 },
   },
   A: {
@@ -22,7 +29,10 @@ export const PRESETS = {
 export const LIMITS = ["Frames", "Ram", "Cpu", "Gpu", "Join", "Accounts"];
 
 function b64url(text) {
-  return btoa(String.fromCharCode(...new TextEncoder().encode(text))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return btoa(String.fromCharCode(...new TextEncoder().encode(text)))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
 }
 
 export function settingsCode(preset) {

@@ -67,7 +67,13 @@ function Picks({ picks }: { picks: readonly LaunchPick[] }) {
 
 export function TunerPicksRow() {
   const picks = useTunerPick((s) => s.picks).data ?? [];
-  return <SettingRow id="tunerPicks" detail={picks.length === 0 && t("settings.tunerPicksNone")} below={picks.length > 0 && <Picks picks={picks} />} />;
+  return (
+    <SettingRow
+      id="tunerPicks"
+      detail={picks.length === 0 && t("settings.tunerPicksNone")}
+      below={picks.length > 0 && <Picks picks={picks} />}
+    />
+  );
 }
 
 export function WithTunerRow({ id }: { id: "fairCap" | "loadShield" }) {

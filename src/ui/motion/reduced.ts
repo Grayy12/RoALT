@@ -49,5 +49,9 @@ export function useMotionOff() {
 }
 
 export function useMotionPreference() {
-  return useSyncExternalStore(subscribe, () => pref, () => "on" as MotionPreference);
+  return useSyncExternalStore(
+    subscribe,
+    () => pref,
+    () => "on" as MotionPreference,
+  );
 }

@@ -14,10 +14,17 @@ import { RiskTag } from "../settings/kit/RiskTag";
 import { SettingSection } from "../settings/kit/SettingSection";
 import { requestNavigation } from "../../app/navigation";
 import { hostOf, OFFICIAL_RELAY } from "../settings/rows/developer";
+import { DeviceAccounts } from "./DeviceAccounts";
 import { PairDialog } from "./PairDialog";
+import { PlannedLaunches } from "./PlannedLaunches";
+import { RemotePlus } from "./RemotePlus";
 
-
-function statusLabel(state: RemoteState, active: number, error: string | null, paused: boolean): { text: string; tone: "on" | "warn" | "err" | "off" } {
+function statusLabel(
+  state: RemoteState,
+  active: number,
+  error: string | null,
+  paused: boolean,
+): { text: string; tone: "on" | "warn" | "err" | "off" } {
   if (paused && state !== "off") return { text: t("remote.status.pausedByUser"), tone: "warn" };
   switch (state) {
     case "off":
@@ -27,7 +34,10 @@ function statusLabel(state: RemoteState, active: number, error: string | null, p
     case "connecting":
       return { text: t("remote.status.connecting"), tone: "warn" };
     case "connected":
-      return { text: active > 0 ? t("remote.status.viewing", { n: active }) : t("remote.status.connected"), tone: "on" };
+      return {
+        text: active > 0 ? t("remote.status.viewing", { n: active }) : t("remote.status.connected"),
+        tone: "on",
+      };
     case "pausedPublic":
       return { text: t("remote.status.paused"), tone: "warn" };
     case "error":
@@ -59,10 +69,26 @@ export function RemotePanel({ block }: { block?: string }) {
   if (!settings) return null;
   const r = settings.remote;
   const paused = remote?.paused ?? false;
-  const info = statusLabel(remote?.state ?? (r.enabled ? "connecting" : "off"), remote?.activeViewers ?? 0, remote?.error ?? null, paused);
+  const free = remote?.plus?.plan?.tier === "free";
+  const oldRelay = remote?.offlineAlerts === false;
+  const noOfflineAlerts = free || oldRelay;
+  const offlineAlertsHint = oldRelay
+    ? "remote.offlineAlertsOld"
+    : free
+      ? "remote.offlineAlertsPlus"
+      : "remote.offlineAlertsHint";
+  const info = statusLabel(
+    remote?.state ?? (r.enabled ? "connecting" : "off"),
+    remote?.activeViewers ?? 0,
+    remote?.error ?? null,
+    paused,
+  );
 
   const saveRemote = (patch: Partial<typeof r>) => {
-    setSettings.mutate({ remote: { ...r, ...patch } }, { onSuccess: () => void qc.invalidateQueries({ queryKey: qk.remote }) });
+    setSettings.mutate(
+      { remote: { ...r, ...patch } },
+      { onSuccess: () => void qc.invalidateQueries({ queryKey: qk.remote }) },
+    );
   };
 
   const startPair = async () => {
@@ -122,13 +148,17 @@ export function RemotePanel({ block }: { block?: string }) {
               {t("remote.title")}
               <RiskTag k="remoteInput" />
             </div>
-            <div style={{ fontSize: 12.5, color: "var(--fg-2)", marginTop: 2 }}>{t("remote.text")}</div>
+            <div style={{ fontSize: 12.5, color: "var(--fg-2)", marginTop: 2 }}>
+              {t("remote.text")} {!remote?.plus && t("remote.freeForNow")}
+            </div>
           </div>
           <Switch label={t("remote.title")} checked={r.enabled} onChange={(enabled) => saveRemote({ enabled })} />
         </div>
 
         <div className="remote-status-row">
-          <span className={`remote-dot ${info.tone === "on" ? "is-on" : info.tone === "warn" ? "is-warn" : info.tone === "err" ? "is-err" : ""}`} />
+          <span
+            className={`remote-dot ${info.tone === "on" ? "is-on" : info.tone === "warn" ? "is-warn" : info.tone === "err" ? "is-err" : ""}`}
+          />
           <span>{info.text}</span>
           {paused ? (
             <Button size="sm" onClick={() => setPaused(false)}>
@@ -157,24 +187,54 @@ export function RemotePanel({ block }: { block?: string }) {
             />
           </div>
           <div className="remote-field" style={{ justifyContent: "flex-end" }}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, paddingTop: 18 }}>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 10,
+                paddingTop: 18,
+              }}
+            >
               <span style={{ fontSize: 12.5, color: "var(--fg-2)" }}>{t("remote.pausePublic")}</span>
-              <Switch label={t("remote.pausePublic")} checked={r.blockOnPublicNetwork} onChange={(blockOnPublicNetwork) => saveRemote({ blockOnPublicNetwork })} />
+              <Switch
+                label={t("remote.pausePublic")}
+                checked={r.blockOnPublicNetwork}
+                onChange={(blockOnPublicNetwork) => saveRemote({ blockOnPublicNetwork })}
+              />
             </div>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
               <span style={{ fontSize: 12.5, color: "var(--fg-2)" }}>{t("remote.viewPreviews")}</span>
-              <Switch label={t("remote.viewPreviews")} checked={r.allowViewPreviews} onChange={(allowViewPreviews) => saveRemote({ allowViewPreviews })} />
+              <Switch
+                label={t("remote.viewPreviews")}
+                checked={r.allowViewPreviews}
+                onChange={(allowViewPreviews) => saveRemote({ allowViewPreviews })}
+              />
             </div>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
               <span style={{ fontSize: 12.5, color: "var(--fg-2)" }}>{t("remote.alerts")}</span>
               <Switch label={t("remote.alerts")} checked={r.alerts} onChange={(alerts) => saveRemote({ alerts })} />
             </div>
+            {r.alerts && (
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+                <span style={{ fontSize: 12.5, color: "var(--fg-2)" }}>{t("remote.offlineAlerts")}</span>
+                <Switch
+                  label={t("remote.offlineAlerts")}
+                  checked={r.offlineAlerts && !noOfflineAlerts}
+                  disabled={noOfflineAlerts}
+                  onChange={(offlineAlerts) => saveRemote({ offlineAlerts })}
+                />
+              </div>
+            )}
           </div>
         </div>
         {r.alerts && <div style={{ fontSize: 12, color: "var(--fg-3)" }}>{t("remote.alertsHint")}</div>}
+        {r.alerts && <div style={{ fontSize: 12, color: "var(--fg-3)" }}>{t(offlineAlertsHint)}</div>}
 
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, paddingTop: 4 }}>
-          <div style={{ fontSize: 13, fontWeight: 600, color: "var(--fg)" }}>{t("remote.devices", { n: remote?.devices.length ?? 0 })}</div>
+          <div style={{ fontSize: 13, fontWeight: 600, color: "var(--fg)" }}>
+            {t("remote.devices", { n: remote?.devices.length ?? 0 })}
+          </div>
           <div style={{ display: "flex", gap: 8 }}>
             <Button size="sm" variant="primary" onClick={() => void startPair()}>
               {t("remote.pair")}
@@ -183,15 +243,28 @@ export function RemotePanel({ block }: { block?: string }) {
         </div>
 
         {r.relayUrl !== OFFICIAL_RELAY && (
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, fontSize: 12.5, color: "var(--fg-2)" }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 8,
+              fontSize: 12.5,
+              color: "var(--fg-2)",
+            }}
+          >
             <span>{t("remote.ownRelay", { host: hostOf(r.relayUrl) })}</span>
-            <Button size="sm" onClick={() => requestNavigation("settings", "developer")}>{t("remote.ownRelayChange")}</Button>
+            <Button size="sm" onClick={() => requestNavigation("settings", "developer")}>
+              {t("remote.ownRelayChange")}
+            </Button>
           </div>
         )}
 
         <div className="remote-devices">
           {!remote || remote.devices.length === 0 ? (
-            <div style={{ fontSize: 12.5, color: "var(--fg-3)", padding: "6px 0" }}>{t("remote.none", { host: hostOf(r.relayUrl) })}</div>
+            <div style={{ fontSize: 12.5, color: "var(--fg-3)", padding: "6px 0" }}>
+              {t("remote.none", { host: hostOf(r.relayUrl) })}
+            </div>
           ) : (
             remote.devices.map((d) => (
               <div key={d.id} className="remote-device">
@@ -201,7 +274,13 @@ export function RemotePanel({ block }: { block?: string }) {
                     <span>{d.label}</span>
                     {r.alerts && d.push && <StatusPill tone="info" label={t("remote.getsAlerts")} />}
                   </div>
-                  <div className="remote-device-sub">{d.connected ? t("remote.viewingNow") : d.pending ? t("remote.waitingFirst") : t("remote.lastSeen", { when: ago(d.lastSeenAt) })}</div>
+                  <div className="remote-device-sub">
+                    {d.connected
+                      ? t("remote.viewingNow")
+                      : d.pending
+                        ? t("remote.waitingFirst")
+                        : t("remote.lastSeen", { when: ago(d.lastSeenAt) })}
+                  </div>
                 </div>
                 <div className="remote-device-actions">
                   <Segmented
@@ -213,6 +292,7 @@ export function RemotePanel({ block }: { block?: string }) {
                     ]}
                     onChange={(v) => void setRole(d.id, v as RemoteRole)}
                   />
+                  <DeviceAccounts device={d} free={free} />
                   {r.alerts && d.push && (
                     <Button size="sm" onClick={() => testAlert(d.id)}>
                       {t("remote.testAlert")}
@@ -226,9 +306,18 @@ export function RemotePanel({ block }: { block?: string }) {
             ))
           )}
         </div>
+        {remote && <PlannedLaunches planned={remote.planned} />}
       </div>
 
-      <PairDialog open={pairOpen} session={remote?.pairing ?? null} connected={remote?.state === "connected"} onClose={() => setPairOpen(false)} />
+      {remote?.plus && <RemotePlus plus={remote.plus} pcId={remote.pcId} pcName={remote.pcName} />}
+
+      <PairDialog
+        open={pairOpen}
+        session={remote?.pairing ?? null}
+        connected={remote?.state === "connected"}
+        free={free}
+        onClose={() => setPairOpen(false)}
+      />
     </SettingSection>
   );
 }

@@ -15,7 +15,6 @@ function Test-QaNewer([string]$Candidate, [string]$Than) {
 }
 
 function Invoke-QaWrangler([string]$Root, [string[]]$Arguments) {
-    # cmd folds wrangler's stderr into the text: PowerShell 5.1 turns native stderr into errors.
     $line = (@('npx', '--yes', $QaWrangler) + $Arguments | ForEach-Object { if ($_ -match '\s') { "`"$_`"" } else { $_ } }) -join ' '
     Push-Location "$Root\server\qa-gate"
     try {

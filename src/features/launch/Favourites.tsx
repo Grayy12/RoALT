@@ -1,10 +1,19 @@
-import { useEffect, useId, useLayoutEffect, useReducer, useRef, useState, type CSSProperties, type FormEvent, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useReducer, useRef, useState, type FormEvent, type RefObject } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { api, asError, type AccountSummary, type Favourite, type LaunchTarget, type Profile, type SameServer } from "../../api";
+import {
+  api,
+  asError,
+  type AccountSummary,
+  type Favourite,
+  type LaunchTarget,
+  type Profile,
+  type SameServer,
+} from "../../api";
 import type { FavouriteOptions } from "../../bindings/FavouriteOptions";
 import type { ShortcutPlace } from "../../bindings/ShortcutPlace";
 import { groupColor, qk, removeLater, useFavourites, useGame, useGroups, usePlatformCaps } from "../../data";
 import { t, type Key } from "../../i18n";
+import { anchorStyle } from "../../ui/anchorFallback";
 import { Chip, Skeleton } from "../../ui/Bits";
 import { Button, IconButton } from "../../ui/Button";
 import { OffOrNumberField, Switch } from "../../ui/controls";
@@ -27,7 +36,12 @@ export function FavIcon({ target, size }: { target: LaunchTarget; size: number }
   return url ? (
     <img src={url} alt="" width={size} height={size} className="fav-icon" loading="lazy" />
   ) : (
-    <Icon name="star" size={Math.min(size, 14)} fill className="flex-none" />
+    <Icon
+      name={target.kind === "home" ? "home" : "star"}
+      size={Math.min(size, 14)}
+      fill={target.kind !== "home"}
+      className="flex-none"
+    />
   );
 }
 
@@ -44,7 +58,11 @@ const shortcut = (id: number, place: ShortcutPlace) =>
   api.favouriteShortcut(id, place).then((path) => toast(t("launch.fav.shortcutMade", { path })), toastError);
 const menu = () => document.getElementById(MENU);
 
-export function FavouritesRow({ accounts, active, onPick }: {
+export function FavouritesRow({
+  accounts,
+  active,
+  onPick,
+}: {
   accounts: AccountSummary[];
   active: number | null;
   onPick: (f: Favourite) => void;
@@ -63,7 +81,9 @@ export function FavouritesRow({ accounts, active, onPick }: {
   const remove = (f: Favourite) => {
     removed.current = true;
     removeLater("favourites", [f.id], t("launch.fav.deleted", { name: f.name }), () =>
-      api.favouriteRemove(f.id).then(() => qc.setQueryData<Favourite[]>(qk.favourites, (l) => l?.filter((x) => x.id !== f.id))),
+      api
+        .favouriteRemove(f.id)
+        .then(() => qc.setQueryData<Favourite[]>(qk.favourites, (l) => l?.filter((x) => x.id !== f.id))),
     );
   };
   const [, rerender] = useReducer((n: number) => n + 1, 0);
@@ -105,7 +125,9 @@ export function FavouritesRow({ accounts, active, onPick }: {
 
   return (
     <div className="flex flex-col gap-2">
-      <span id={labelId} className="label text-fg-2">{t("launch.fav.title")}</span>
+      <span id={labelId} className="label text-fg-2">
+        {t("launch.fav.title")}
+      </span>
       {favs.isPending ? (
         <div aria-busy="true" aria-label={t("common.loading")} className="launch-favs">
           {[112, 148, 96].map((w) => (
@@ -115,27 +137,43 @@ export function FavouritesRow({ accounts, active, onPick }: {
       ) : favs.isError ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <p className="text-[13px] text-fg-2">{t("launch.fav.loadFailed")}</p>
-          <Button size="sm" icon="refresh" busy={favs.isFetching} disabled={favs.isFetching} onClick={() => void favs.refetch()}>
+          <Button
+            size="sm"
+            icon="refresh"
+            busy={favs.isFetching}
+            disabled={favs.isFetching}
+            onClick={() => void favs.refetch()}
+          >
             {t("common.tryAgain")}
           </Button>
         </div>
       ) : list.length === 0 ? (
         <p className="text-[13px] text-fg-3">{t("launch.fav.empty")}</p>
       ) : null}
-      <ul ref={drag.grid as RefObject<HTMLUListElement>} aria-labelledby={labelId} className="sort-row launch-favs empty:hidden">
+      <ul
+        ref={drag.grid as RefObject<HTMLUListElement>}
+        aria-labelledby={labelId}
+        className="sort-row launch-favs empty:hidden"
+      >
         {list.map((f) => (
           <li
             key={f.id}
             data-fav={f.id}
             data-flip
             className="launch-fav"
-            style={{ anchorName: `--fav-${f.id}` } as CSSProperties}
+            style={anchorStyle(`--fav-${f.id}`)}
             onContextMenu={(e) => {
               e.preventDefault();
               openMenu(f);
             }}
           >
-            <button type="button" className="chip launch-fav-pick" aria-pressed={active === f.id} onClick={() => onPick(f)} {...drag.item(f.name)}>
+            <button
+              type="button"
+              className="chip launch-fav-pick"
+              aria-pressed={active === f.id}
+              onClick={() => onPick(f)}
+              {...drag.item(f.name)}
+            >
               <FavIcon target={f.target} size={18} />
               <span className="truncate max-w-[240px]">{f.name}</span>
             </button>
@@ -151,14 +189,11 @@ export function FavouritesRow({ accounts, active, onPick }: {
           </li>
         ))}
       </ul>
-      <span className="sr-only" aria-live="polite">{drag.moved}</span>
+      <span className="sr-only" aria-live="polite">
+        {drag.moved}
+      </span>
 
-      <Popover
-        id={MENU}
-        anchor={`--fav-${menuFor?.id ?? 0}`}
-        role="menu"
-        label={menuFor?.name}
-      >
+      <Popover id={MENU} anchor={`--fav-${menuFor?.id ?? 0}`} role="menu" label={menuFor?.name}>
         <MenuItem
           icon="pencil"
           onSelect={() => {
@@ -169,10 +204,18 @@ export function FavouritesRow({ accounts, active, onPick }: {
           {t("launch.fav.edit")}
         </MenuItem>
         {menuFor && roaltLink(menuFor.target) && (
-          <MenuItem icon="link" onSelect={() => copyRoaltLink(menuFor.target)}>{t("share.copyLink")}</MenuItem>
+          <MenuItem icon="link" onSelect={() => copyRoaltLink(menuFor.target)}>
+            {t("share.copyLink")}
+          </MenuItem>
         )}
-        <MenuItem icon="download" onSelect={() => menuFor && shortcut(menuFor.id, "desktop")}>{t("launch.fav.shortcutDesktop")}</MenuItem>
-        {caps.jumpList && <MenuItem icon="download" onSelect={() => menuFor && shortcut(menuFor.id, "start")}>{t("launch.fav.shortcutStart")}</MenuItem>}
+        <MenuItem icon="download" onSelect={() => menuFor && shortcut(menuFor.id, "desktop")}>
+          {t("launch.fav.shortcutDesktop")}
+        </MenuItem>
+        {caps.jumpList && (
+          <MenuItem icon="download" onSelect={() => menuFor && shortcut(menuFor.id, "start")}>
+            {t("launch.fav.shortcutStart")}
+          </MenuItem>
+        )}
         <MenuSeparator />
         <MenuItem icon="trash" danger onSelect={() => menuFor && remove(menuFor)}>
           {t("launch.fav.deleteConfirm")}
@@ -193,13 +236,23 @@ export function FavouritesRow({ accounts, active, onPick }: {
 }
 
 export const favouriteAccountIds = (f: Favourite, accounts: AccountSummary[]) => [
-  ...new Set([...f.accountIds, ...accounts.filter((a) => a.groupIds.some((g) => f.options.groupIds.includes(g))).map((a) => a.id)]),
+  ...new Set([
+    ...f.accountIds,
+    ...accounts.filter((a) => a.groupIds.some((g) => f.options.groupIds.includes(g))).map((a) => a.id),
+  ]),
 ];
 
 const presetIn = (p: Profile) => PRESETS.find((x) => KEYS.every((k) => same(x.profile[k] ?? null, p[k] ?? null)));
 const choiceOf = (p: Profile | null | undefined) => (p ? (presetIn(p)?.id ?? "saved") : "");
 
-export function FavouriteDialog({ open, onClose, accounts, initial, resolve, onSaved }: {
+export function FavouriteDialog({
+  open,
+  onClose,
+  accounts,
+  initial,
+  resolve,
+  onSaved,
+}: {
   open: boolean;
   onClose: () => void;
   accounts: AccountSummary[];
@@ -263,7 +316,13 @@ export function FavouriteDialog({ open, onClose, accounts, initial, resolve, onS
     try {
       const target = await resolve();
       const accountIds = accounts.filter((a) => ids.includes(a.id)).map((a) => a.id);
-      const options: FavouriteOptions = { groupIds: groupIds.filter((id) => groups.some((g) => g.id === id)), hotkey: hotkey.trim(), sameServer: servers || null, fpsCap: fps || null, profile: profile ?? undefined };
+      const options: FavouriteOptions = {
+        groupIds: groupIds.filter((id) => groups.some((g) => g.id === id)),
+        hotkey: hotkey.trim(),
+        sameServer: servers || null,
+        fpsCap: fps || null,
+        profile: profile ?? undefined,
+      };
       const f = await api.favouriteSave({ id: initial.id, name: n, target, accountIds, inTray: tray, options });
       qc.invalidateQueries({ queryKey: qk.favourites });
       toast(initial.id ? t("launch.fav.saved", { name: f.name }) : t("launch.fav.added", { name: f.name }));
@@ -277,7 +336,12 @@ export function FavouriteDialog({ open, onClose, accounts, initial, resolve, onS
   }
 
   return (
-    <Dialog open={open} onClose={() => !busy && onClose()} title={initial.id ? t("launch.editFavourite") : t("launch.saveAsFavourite")} width={460}>
+    <Dialog
+      open={open}
+      onClose={() => !busy && onClose()}
+      title={initial.id ? t("launch.editFavourite") : t("launch.saveAsFavourite")}
+      width={460}
+    >
       <form onSubmit={(e) => void submit(e)}>
         <div className="dlg-body flex flex-col gap-4">
           <Field label={t("launch.fav.name")} error={nameError}>
@@ -297,16 +361,34 @@ export function FavouriteDialog({ open, onClose, accounts, initial, resolve, onS
             )}
           </Field>
           <div className="flex flex-col gap-1.5">
-            <span aria-hidden="true" className="label">{t("launch.fav.defaultAccounts")}</span>
-            <AccountPicker variant="list" accounts={accounts} picked={ids} onPicked={setIds} label={t("launch.fav.defaultAccounts")} />
+            <span aria-hidden="true" className="label">
+              {t("launch.fav.defaultAccounts")}
+            </span>
+            <AccountPicker
+              variant="list"
+              accounts={accounts}
+              picked={ids}
+              onPicked={setIds}
+              label={t("launch.fav.defaultAccounts")}
+            />
             <span className="text-xs text-fg-3">{t("launch.fav.picksFirst")}</span>
           </div>
           {groups.length > 0 && (
             <div className="flex flex-col gap-1.5">
-              <span aria-hidden="true" className="label">{t("accounts.groups.title")}</span>
+              <span aria-hidden="true" className="label">
+                {t("accounts.groups.title")}
+              </span>
               <div role="group" aria-label={t("accounts.groups.title")} className="flex flex-wrap gap-1.5">
                 {groups.map((g) => (
-                  <Chip key={g.id} small pressed={groupIds.includes(g.id)} dot={groupColor(g)} onClick={() => setGroupIds((now) => (now.includes(g.id) ? now.filter((x) => x !== g.id) : [...now, g.id]))}>
+                  <Chip
+                    key={g.id}
+                    small
+                    pressed={groupIds.includes(g.id)}
+                    dot={groupColor(g)}
+                    onClick={() =>
+                      setGroupIds((now) => (now.includes(g.id) ? now.filter((x) => x !== g.id) : [...now, g.id]))
+                    }
+                  >
                     <span className="max-w-[160px] truncate">{g.name}</span>
                   </Chip>
                 ))}
@@ -322,14 +404,24 @@ export function FavouriteDialog({ open, onClose, accounts, initial, resolve, onS
               onChange={(v) => setServers(v as SameServer | "")}
               options={[
                 { value: "", label: t("common.default") },
-                ...(["pickFirst", "followFirst"] as const).map((v) => ({ value: v, label: `${t("launch.sameServer")}: ${t(v === "pickFirst" ? "launch.pickServer" : "launch.followFirst")}` })),
+                ...(["pickFirst", "followFirst"] as const).map((v) => ({
+                  value: v,
+                  label: `${t("launch.sameServer")}: ${t(v === "pickFirst" ? "launch.pickServer" : "launch.followFirst")}`,
+                })),
                 ...SPREADS.map(([v, label]) => ({ value: v, label: `${t("launch.spread")}: ${t(label)}` })),
               ]}
             />
           </label>
           <div className="flex items-center justify-between gap-3">
             <span aria-hidden="true">{t("settings.fpsCap")}</span>
-            <OffOrNumberField label={t("settings.fpsCap")} value={fps} range={RANGES.fpsCap} unit={t("accounts.detail.fpsUnit")} short="FPS" onCommit={setFps} />
+            <OffOrNumberField
+              label={t("settings.fpsCap")}
+              value={fps}
+              range={RANGES.fpsCap}
+              unit={t("accounts.detail.fpsUnit")}
+              short="FPS"
+              onCommit={setFps}
+            />
           </div>
           <div className="flex flex-col gap-1.5">
             <label className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
@@ -342,7 +434,9 @@ export function FavouriteDialog({ open, onClose, accounts, initial, resolve, onS
                   { value: "", label: t("launch.fav.keepSettings") },
                   ...PRESETS.map((x) => ({ value: x.id, label: t(x.label) })),
                   { value: "current", label: t("launch.fav.currentSettings") },
-                  ...(choiceOf(initial.options?.profile) === "saved" ? [{ value: "saved", label: t("launch.fav.savedSetup") }] : []),
+                  ...(choiceOf(initial.options?.profile) === "saved"
+                    ? [{ value: "saved", label: t("launch.fav.savedSetup") }]
+                    : []),
                 ]}
               />
             </label>
@@ -354,15 +448,28 @@ export function FavouriteDialog({ open, onClose, accounts, initial, resolve, onS
           </div>
           <Field label={t("launch.fav.hotkey")} hint={t("settings.globalKeyHint")}>
             {(f) => (
-              <Input id={f.id} aria-describedby={f.describedBy} autoComplete="off" spellCheck={false} placeholder={t("settings.placeholderOff")} maxLength={40} value={hotkey} onChange={(e) => setHotkey(e.target.value)} />
+              <Input
+                id={f.id}
+                aria-describedby={f.describedBy}
+                autoComplete="off"
+                spellCheck={false}
+                placeholder={t("settings.placeholderOff")}
+                maxLength={40}
+                value={hotkey}
+                onChange={(e) => setHotkey(e.target.value)}
+              />
             )}
           </Field>
           <Collapse open={!!error}>
-            <p role="alert" className="alert">{error}</p>
+            <p role="alert" className="alert">
+              {error}
+            </p>
           </Collapse>
         </div>
         <div className="dlg-foot">
-          <Button onClick={onClose} disabled={busy}>{t("common.cancel")}</Button>
+          <Button onClick={onClose} disabled={busy}>
+            {t("common.cancel")}
+          </Button>
           <Button type="submit" variant="primary" busy={busy} icon="star">
             {initial.id ? t("common.save") : t("launch.fav.saveFavourite")}
           </Button>

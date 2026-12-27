@@ -25,7 +25,15 @@ const LIVE_LAG_MS: i64 = 75_000;
 const LAST_KEY: &str = "bench_last";
 const SECRET_KEY: &str = "bench_secret";
 
-static STATUS: Mutex<Status> = Mutex::new(Status { running: false, phase: Phase::Idle, preset: None, clients: 0, planned: 0, error: None, last: None });
+static STATUS: Mutex<Status> = Mutex::new(Status {
+    running: false,
+    phase: Phase::Idle,
+    preset: None,
+    clients: 0,
+    planned: 0,
+    error: None,
+    last: None,
+});
 static STOP: AtomicBool = AtomicBool::new(false);
 
 fn status() -> MutexGuard<'static, Status> {
@@ -43,7 +51,9 @@ fn stopped() -> AppError {
 
 fn unreachable_service(fail: api::Fail) -> AppError {
     match fail {
-        api::Fail::Busy => AppError::Wait(tr!("Too many benchmarks from this network in the last hour. Try again later.")),
+        api::Fail::Busy => {
+            AppError::Wait(tr!("Too many benchmarks from this network in the last hour. Try again later."))
+        }
         _ => AppError::Wait(tr!("The benchmark service can't be reached. Run without uploading, or try again later.")),
     }
 }
@@ -114,7 +124,12 @@ fn gates(s: &App, req: &Request) -> Result<Vec<i64>> {
     if req.preset == Preset::M && main.is_none() {
         return Err(AppError::Invalid(tr!("Mark a MAIN first.")));
     }
-    let eligible: Vec<i64> = s.db.accounts()?.into_iter().filter(|a| a.status != AccountStatus::Invalid && Some(a.id) != main).map(|a| a.id).collect();
+    let eligible: Vec<i64> =
+        s.db.accounts()?
+            .into_iter()
+            .filter(|a| a.status != AccountStatus::Invalid && Some(a.id) != main)
+            .map(|a| a.id)
+            .collect();
     let alts = pick_alts(eligible, req.accounts.as_deref());
     let mut ids: Vec<i64> = main.filter(|_| req.preset == Preset::M).into_iter().chain(alts).collect();
     ids.truncate(req.max_clients.map_or(MAX_CLIENTS, |m| m as usize).clamp(2, MAX_CLIENTS));
@@ -149,11 +164,29 @@ pub async fn run(app: AppHandle, req: Request, started: tokio::sync::oneshot::Se
     };
     STOP.store(false, Ordering::SeqCst);
     let planned = accounts.len() as u32;
-    set(&app, |st| *st = Status { running: true, phase: Phase::Baseline, preset: Some(req.preset), clients: 0, planned, error: None, last: st.last.take() });
+    set(&app, |st| {
+        *st = Status {
+            running: true,
+            phase: Phase::Baseline,
+            preset: Some(req.preset),
+            clients: 0,
+            planned,
+            error: None,
+            last: st.last.take(),
+        }
+    });
     let _ = started.send(Ok(()));
     log::info!("bench: {} run started with up to {planned} client(s), upload {}", req.preset.code(), req.upload);
 
-    let mut bench = Bench { app: &app, s: &s, preset: req.preset, run: None, clients: Vec::new(), steps: Vec::new(), step_json: Vec::new() };
+    let mut bench = Bench {
+        app: &app,
+        s: &s,
+        preset: req.preset,
+        run: None,
+        clients: Vec::new(),
+        steps: Vec::new(),
+        step_json: Vec::new(),
+    };
     let outcome = bench.drive(&req, &accounts).await;
     let run = bench.run.take();
     bench.close_all().await;
@@ -215,7 +248,8 @@ impl Bench<'_> {
         let baseline = self.baseline().await?;
         let ac = crate::platform::on_ac_power().unwrap_or(true);
         if req.upload {
-            self.run = Some(api::start(self.preset, accounts.len() as u32, LAB_PLACE_ID).await.map_err(unreachable_service)?);
+            self.run =
+                Some(api::start(self.preset, accounts.len() as u32, LAB_PLACE_ID).await.map_err(unreachable_service)?);
         }
         let main_account = (self.preset == Preset::M).then(|| accounts[0]);
         super::set_overlay(LAB_PLACE_ID, self.preset, main_account);
@@ -323,12 +357,16 @@ impl Bench<'_> {
     }
 
     async fn launch(&self, account: i64, slot: u32, main: bool) -> Result<std::result::Result<Client, Limit>> {
-        if crate::commands::no_room(self.s, account).is_some() {
+        if crate::commands::launching::no_room(self.s, account).is_some() {
             return Ok(Err(Limit::Ram));
         }
         let run = self.run.as_ref().map_or("local", |r| r.run_id.as_str());
-        let target = LaunchTarget::Place { place_id: LAB_PLACE_ID, launch_data: Some(judge::launch_data(run, slot, self.preset, main)) };
-        let launched = crate::commands::launch_tracked(self.app, self.s, account, target, None, None, true, None).await;
+        let target = LaunchTarget::Place {
+            place_id: LAB_PLACE_ID,
+            launch_data: Some(judge::launch_data(run, slot, self.preset, main)),
+        };
+        let launched =
+            crate::commands::launching::launch_tracked(self.app, self.s, account, target, None, None, true, None).await;
         let instance = match launched {
             Ok((_, i)) => i,
             Err(e) => {
@@ -341,7 +379,9 @@ impl Bench<'_> {
         loop {
             match self.s.tracker.get(&instance.id).map(|i| i.state) {
                 Some(InstanceState::InGame) => return Ok(Ok(client)),
-                Some(InstanceState::Starting | InstanceState::Joining) if tokio::time::Instant::now() < deadline => pause(Duration::from_secs(1)).await?,
+                Some(InstanceState::Starting | InstanceState::Joining) if tokio::time::Instant::now() < deadline => {
+                    pause(Duration::from_secs(1)).await?
+                }
                 state => {
                     log::info!("bench: slot {slot} did not join: {state:?}");
                     self.close(&client.id).await;
@@ -363,7 +403,8 @@ impl Bench<'_> {
             for _ in 0..(BLOCK_S as u64 / SAMPLE.as_secs()) {
                 pause(SAMPLE).await?;
                 let load = crate::instances::tuner::load(&self.s.metrics, true);
-                let gpu = load.gpus.iter().map(|g| g.pct).fold(None, |m: Option<f64>, p| Some(m.map_or(p, |m| m.max(p))));
+                let gpu =
+                    load.gpus.iter().map(|g| g.pct).fold(None, |m: Option<f64>, p| Some(m.map_or(p, |m| m.max(p))));
                 let commit = crate::instances::metrics::pressure().map(|p| (p.commit_mb, p.limit_mb, p.avail_mb));
                 if let Some(limit) = guard.sample(load.cpu_pct, gpu, commit) {
                     return Ok(Block { passed: false, guard: Some(limit), fps: 0.0, t0, t1: now_ms(), etw });
@@ -387,7 +428,9 @@ impl Bench<'_> {
     async fn judge_block(&self, block_start: i64) -> (bool, Vec<Seen>, BTreeMap<u32, f64>) {
         let now = now_ms();
         let windows = match &self.run {
-            Some(run) => api::live(run, block_start - BLOCK_S * 1000 - LIVE_LAG_MS).await.map(|l| l.windows).unwrap_or_default(),
+            Some(run) => {
+                api::live(run, block_start - BLOCK_S * 1000 - LIVE_LAG_MS).await.map(|l| l.windows).unwrap_or_default()
+            }
             None => Vec::new(),
         };
         let mut all_ok = true;
@@ -418,7 +461,14 @@ impl Bench<'_> {
     }
 
     async fn close(&self, id: &str) {
-        if let Err(e) = crate::commands::close_timed(self.app, id, |name| tr!("{name} was closed by the benchmark.", name = name), "bench").await {
+        if let Err(e) = crate::commands::instances::close_timed(
+            self.app,
+            id,
+            |name| tr!("{name} was closed by the benchmark.", name = name),
+            "bench",
+        )
+        .await
+        {
             log::warn!("bench: could not close {id}: {e}");
         }
     }
@@ -452,7 +502,7 @@ fn hardware(s: &App) -> Value {
     let build = os.rsplit_once("build ").map(|(_, b)| b.trim_end_matches(')').to_owned()).unwrap_or_default();
     json!({
         "cpu": crate::platform::cpu_brand().trim(),
-        "threads": crate::commands::cores(),
+        "threads": crate::commands::performance::cores(),
         "ramGb": system.map_or(0.0, |u| (u.mem_total_mb / 1024.0 * 10.0).round() / 10.0),
         "gpu": if gpu.is_empty() { "Unknown".to_owned() } else { gpu },
         "vramGb": (vram_mb / 1024.0 * 10.0).round() / 10.0,
@@ -479,10 +529,19 @@ mod tests {
     #[test]
     fn recent_keeps_the_last_thirty_seconds_of_a_slot() {
         let now = 1_000_000;
-        let ws = vec![win(0, now - 60_000), win(0, now - 40_000), win(0, now - 30_000), win(0, now - 20_000), win(1, now - 10_000)];
+        let ws = vec![
+            win(0, now - 60_000),
+            win(0, now - 40_000),
+            win(0, now - 30_000),
+            win(0, now - 20_000),
+            win(1, now - 10_000),
+        ];
         let got: Vec<i64> = recent(&ws, 0, now).iter().map(|w| w.t1).collect();
         assert_eq!(got, vec![now - 40_000, now - 30_000, now - 20_000]);
         assert!(recent(&ws, 2, now).is_empty());
-        assert!(recent(&[win(0, now - LIVE_LAG_MS - 1)], 0, now).is_empty(), "stale windows mean the client stopped reporting");
+        assert!(
+            recent(&[win(0, now - LIVE_LAG_MS - 1)], 0, now).is_empty(),
+            "stale windows mean the client stopped reporting"
+        );
     }
 }

@@ -33,7 +33,9 @@ function useRowRise(ids: (string | number)[]) {
 const ghosts = (cells: ReactNode) =>
   Array.from({ length: 8 }, (_, i) => (
     <tr key={i} aria-hidden="true" className="row h-11 pointer-events-none">
-      <td className="ps-5"><Skeleton width={18} height={18} radius={999} /></td>
+      <td className="ps-5">
+        <Skeleton width={18} height={18} radius={999} />
+      </td>
       {cells}
     </tr>
   ));
@@ -55,7 +57,9 @@ function Players({ playing, max }: { playing: number; max: number }) {
           style={{ clipPath: isRtl() ? `inset(0 0 0 ${open}% round 3px)` : `inset(0 ${open}% 0 0 round 3px)` }}
         />
       </span>
-      <span className="mono text-xs w-11 text-end">{playing}/{max}</span>
+      <span className="mono text-xs w-11 text-end">
+        {playing}/{max}
+      </span>
     </div>
   );
 }
@@ -71,7 +75,14 @@ function useMine() {
   return mine;
 }
 
-export function PublicTable({ servers, placeId, pick, fastest, radio, onPick }: {
+export function PublicTable({
+  servers,
+  placeId,
+  pick,
+  fastest,
+  radio,
+  onPick,
+}: {
   servers: GameServer[] | null;
   placeId: number | null;
   pick: string | null;
@@ -86,13 +97,19 @@ export function PublicTable({ servers, placeId, pick, fastest, radio, onPick }: 
     <table className="w-full border-collapse" aria-label={t("servers.publicServers")}>
       <thead>
         <tr>
-          <th className="w-12 ps-5"><span className="sr-only">{t("servers.pick")}</span></th>
+          <th className="w-12 ps-5">
+            <span className="sr-only">{t("servers.pick")}</span>
+          </th>
           <th>{t("servers.jobId")}</th>
           <th className="w-[30%]">{t("servers.players")}</th>
           <th className="srv-opt text-end">{t("servers.friends")}</th>
-          <th className="text-end" data-tip={t("servers.pingTip")}>{t("servers.ping")}</th>
+          <th className="text-end" data-tip={t("servers.pingTip")}>
+            {t("servers.ping")}
+          </th>
           <th className="srv-opt text-end pe-4">FPS</th>
-          <th className="w-20"><span className="sr-only">{t("servers.actions")}</span></th>
+          <th className="w-20">
+            <span className="sr-only">{t("servers.actions")}</span>
+          </th>
         </tr>
       </thead>
       <tbody ref={body}>
@@ -101,24 +118,42 @@ export function PublicTable({ servers, placeId, pick, fastest, radio, onPick }: 
           const on = pick === s.id;
           const here = mine.get(s.id);
           return (
-            <tr key={s.id} data-id={s.id} className="row h-11 cursor-pointer" data-selected={on || undefined} onClick={() => onPick(s.id)}>
+            <tr
+              key={s.id}
+              data-id={s.id}
+              className="row h-11 cursor-pointer"
+              data-selected={on || undefined}
+              onClick={() => onPick(s.id)}
+            >
               <td className="ps-5">
-                <input type="radio" className="radio" name={radio} aria-label={t("servers.pickServer", { id })} checked={on} onChange={() => onPick(s.id)} />
+                <input
+                  type="radio"
+                  className="radio"
+                  name={radio}
+                  aria-label={t("servers.pickServer", { id })}
+                  checked={on}
+                  onChange={() => onPick(s.id)}
+                />
               </td>
               <td className="whitespace-nowrap">
                 <span className="mono text-xs">{id}</span>
                 {fastest && i === 0 && <span className="tag ms-2">{t("servers.fastest")}</span>}
                 {here && (
                   <span className="tag ms-2" data-tip={fmtList(here)}>
-                    {t("servers.yours")}{here.length > 1 && ` ×${fmtNum(here.length)}`}
+                    {t("servers.yours")}
+                    {here.length > 1 && ` ×${fmtNum(here.length)}`}
                     <span className="sr-only">: {fmtList(here)}</span>
                   </span>
                 )}
               </td>
-              <td><Players playing={s.playing} max={s.maxPlayers} /></td>
+              <td>
+                <Players playing={s.playing} max={s.maxPlayers} />
+              </td>
               <td className="srv-opt mono text-xs text-end">{s.friendCount ?? NONE}</td>
               <td className="mono text-xs text-end">{s.ping === null ? NONE : t("servers.pingMs", { ms: s.ping })}</td>
-              <td className="srv-opt mono text-xs text-end pe-4">{s.fps === null ? NONE : fmtNum(s.fps, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</td>
+              <td className="srv-opt mono text-xs text-end pe-4">
+                {s.fps === null ? NONE : fmtNum(s.fps, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
+              </td>
               <td className="pe-3">
                 <span className="flex justify-end">
                   {placeId !== null && (
@@ -148,10 +183,14 @@ export function PublicTable({ servers, placeId, pick, fastest, radio, onPick }: 
         }) ??
           ghosts(
             <>
-              <td><Skeleton width={104} /></td>
+              <td>
+                <Skeleton width={104} />
+              </td>
               <td>{SEATS_GHOST}</td>
               <td className="srv-opt" />
-              <td><Skeleton width={40} className="ms-auto" /></td>
+              <td>
+                <Skeleton width={40} className="ms-auto" />
+              </td>
               <td className="srv-opt" />
               <td />
             </>,
@@ -161,7 +200,12 @@ export function PublicTable({ servers, placeId, pick, fastest, radio, onPick }: 
   );
 }
 
-export function PrivateTable({ servers, pick, radio, onPick }: {
+export function PrivateTable({
+  servers,
+  pick,
+  radio,
+  onPick,
+}: {
   servers: PrivateServer[] | null;
   pick: number | null;
   radio: string;
@@ -173,7 +217,9 @@ export function PrivateTable({ servers, pick, radio, onPick }: {
     <table className="w-full border-collapse" aria-label={t("servers.privateServers")}>
       <thead>
         <tr>
-          <th className="w-12 ps-5"><span className="sr-only">{t("servers.pick")}</span></th>
+          <th className="w-12 ps-5">
+            <span className="sr-only">{t("servers.pick")}</span>
+          </th>
           <th>{t("servers.name")}</th>
           <th className="srv-opt">{t("servers.owner")}</th>
           <th className="w-[26%]">{t("servers.players")}</th>
@@ -205,10 +251,14 @@ export function PrivateTable({ servers, pick, radio, onPick }: {
                 />
               </td>
               <td className="pe-3 max-w-0">
-                <span className="block truncate" title={name}>{name}</span>
+                <span className="block truncate" title={name}>
+                  {name}
+                </span>
               </td>
               <td className="srv-opt pe-3 max-w-0 truncate text-fg-2">{s.ownerName ? `@${s.ownerName}` : NONE}</td>
-              <td><Players playing={s.playing} max={s.maxPlayers} /></td>
+              <td>
+                <Players playing={s.playing} max={s.maxPlayers} />
+              </td>
               <td className="text-end pe-5">
                 <StatusPill tone={can ? "ok" : "neutral"} label={can ? t("servers.joinable") : t("servers.noAccess")} />
               </td>
@@ -217,10 +267,16 @@ export function PrivateTable({ servers, pick, radio, onPick }: {
         }) ??
           ghosts(
             <>
-              <td><Skeleton width={120} /></td>
-              <td className="srv-opt"><Skeleton width={84} /></td>
+              <td>
+                <Skeleton width={120} />
+              </td>
+              <td className="srv-opt">
+                <Skeleton width={84} />
+              </td>
               <td>{SEATS_GHOST}</td>
-              <td className="pe-5"><Skeleton width={76} height={22} radius={999} className="ms-auto" /></td>
+              <td className="pe-5">
+                <Skeleton width={76} height={22} radius={999} className="ms-auto" />
+              </td>
             </>,
           )}
       </tbody>

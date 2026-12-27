@@ -16,7 +16,13 @@ import { checkBlock, rampBlock, rampKnobs, type Line } from "./decisionText";
 const say = (l: Line) => t(l.key, l.params);
 const ANY_GROUP = "";
 
-function Limit({ status, onRamp }: { status: Pick<TunerStatus, "phase" | "cpuOnly">; onRamp: (plan: RampPlan) => void }) {
+function Limit({
+  status,
+  onRamp,
+}: {
+  status: Pick<TunerStatus, "phase" | "cpuOnly">;
+  onRamp: (plan: RampPlan) => void;
+}) {
   const blockId = useId();
   const accounts = useAccounts().data;
   const instances = useInstances().data;
@@ -40,7 +46,10 @@ function Limit({ status, onRamp }: { status: Pick<TunerStatus, "phase" | "cpuOnl
     setGroup(id);
     if (id !== ANY_GROUP) setPicked(alts.filter((a) => a.groupIds.includes(Number(id))).map((a) => a.id));
   };
-  const names = order.map((id) => alts.find((a) => a.id === id)).filter((a) => a !== undefined).map(accountName);
+  const names = order
+    .map((id) => alts.find((a) => a.id === id))
+    .filter((a) => a !== undefined)
+    .map(accountName);
   return (
     <section className="flex flex-col gap-2">
       <h3 className="section-title">{t("tuner.sheet.limit")}</h3>
@@ -50,10 +59,22 @@ function Limit({ status, onRamp }: { status: Pick<TunerStatus, "phase" | "cpuOnl
           aria-label={t("tuner.sheet.group")}
           value={group}
           onChange={pickGroup}
-          options={[{ value: ANY_GROUP, label: t("tuner.sheet.group") }, ...groups.map((g) => ({ value: String(g.id), label: g.name }))]}
+          options={[
+            { value: ANY_GROUP, label: t("tuner.sheet.group") },
+            ...groups.map((g) => ({ value: String(g.id), label: g.name })),
+          ]}
         />
       )}
-      <AccountPicker variant="list" accounts={alts} picked={order} onPicked={(ids) => { setGroup(ANY_GROUP); setPicked(ids); }} label={t("tuner.sheet.accounts")} />
+      <AccountPicker
+        variant="list"
+        accounts={alts}
+        picked={order}
+        onPicked={(ids) => {
+          setGroup(ANY_GROUP);
+          setPicked(ids);
+        }}
+        label={t("tuner.sheet.accounts")}
+      />
       {names.length > 0 && <p className="text-fg-2 text-[13px]">{t("tuner.sheet.order", { names: fmtList(names) })}</p>}
       <Segmented
         label={t("tuner.sheet.target")}
@@ -65,7 +86,14 @@ function Limit({ status, onRamp }: { status: Pick<TunerStatus, "phase" | "cpuOnl
         onChange={setTarget}
       />
       {knobs?.free && <Checkbox checked={alternate} onChange={setAlternate} label={t(knobs.free)} />}
-      {knobs && (knobs.cap || knobs.card) && <p className="text-fg-3 text-[12px]">{[knobs.cap, knobs.card].filter((l) => l !== null).map(say).join(" · ")}</p>}
+      {knobs && (knobs.cap || knobs.card) && (
+        <p className="text-fg-3 text-[12px]">
+          {[knobs.cap, knobs.card]
+            .filter((l) => l !== null)
+            .map(say)
+            .join(" · ")}
+        </p>
+      )}
       <Checkbox checked={closeLast} onChange={setCloseLast} label={t("tuner.sheet.closeLast")} />
       <ul className="text-fg-3 text-[12px] list-disc ps-4">
         <li>{t("tuner.sheet.time")}</li>
@@ -83,12 +111,22 @@ function Limit({ status, onRamp }: { status: Pick<TunerStatus, "phase" | "cpuOnl
       >
         {t("tuner.sheet.limitStart")}
       </Button>
-      {block && <p id={blockId} className="text-fg-3 text-[12px]">{t(block)}</p>}
+      {block && (
+        <p id={blockId} className="text-fg-3 text-[12px]">
+          {t(block)}
+        </p>
+      )}
     </section>
   );
 }
 
-export function TuneSheet({ open, status, onClose, onCheck, onRamp }: {
+export function TuneSheet({
+  open,
+  status,
+  onClose,
+  onCheck,
+  onRamp,
+}: {
   open: boolean;
   status: Pick<TunerStatus, "phase" | "cpuOnly">;
   onClose: () => void;
@@ -115,12 +153,18 @@ export function TuneSheet({ open, status, onClose, onCheck, onRamp }: {
           >
             {t("tuner.sheet.checkStart")}
           </Button>
-          {block && <p id={blockId} className="text-fg-3 text-[12px]">{t(block)}</p>}
+          {block && (
+            <p id={blockId} className="text-fg-3 text-[12px]">
+              {t(block)}
+            </p>
+          )}
         </section>
         {open && <Limit status={status} onRamp={onRamp} />}
       </div>
       <div className="dlg-foot">
-        <Button onClick={onClose} data-autofocus={block ? true : undefined}>{t("common.close")}</Button>
+        <Button onClick={onClose} data-autofocus={block ? true : undefined}>
+          {t("common.close")}
+        </Button>
       </div>
     </Dialog>
   );

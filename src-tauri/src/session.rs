@@ -7,20 +7,23 @@ use tauri::{AppHandle, Manager};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 #[cfg(windows)]
 use windows::Win32::System::RemoteDesktop::{
-    NOTIFY_FOR_THIS_SESSION, WTS_CURRENT_SESSION, WTS_SESSIONSTATE_LOCK, WTSActive, WTSFreeMemory, WTSINFOEX_LEVEL1_W, WTSINFOEXW,
-    WTSQuerySessionInformationW, WTSRegisterSessionNotification, WTSSessionInfoEx,
+    NOTIFY_FOR_THIS_SESSION, WTS_CURRENT_SESSION, WTS_SESSIONSTATE_LOCK, WTSActive, WTSFreeMemory, WTSINFOEX_LEVEL1_W,
+    WTSINFOEXW, WTSQuerySessionInformationW, WTSRegisterSessionNotification, WTSSessionInfoEx,
 };
 #[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, GetSystemMetrics, MSG, PBT_APMRESUMEAUTOMATIC, PBT_APMSUSPEND, RegisterClassW, SM_REMOTESESSION,
-    WINDOW_EX_STYLE, WINDOW_STYLE, WM_DISPLAYCHANGE, WM_POWERBROADCAST, WM_WTSSESSION_CHANGE, WNDCLASSW, WTS_CONSOLE_CONNECT, WTS_CONSOLE_DISCONNECT, WTS_REMOTE_CONNECT,
-    WTS_REMOTE_DISCONNECT, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, GetSystemMetrics, MSG, PBT_APMRESUMEAUTOMATIC,
+    PBT_APMSUSPEND, RegisterClassW, SM_REMOTESESSION, SM_SHUTTINGDOWN, WINDOW_EX_STYLE, WINDOW_STYLE, WM_DISPLAYCHANGE,
+    WM_POWERBROADCAST, WM_WTSSESSION_CHANGE, WNDCLASSW, WTS_CONSOLE_CONNECT, WTS_CONSOLE_DISCONNECT,
+    WTS_REMOTE_CONNECT, WTS_REMOTE_DISCONNECT, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
 };
 #[cfg(windows)]
 use windows::core::{PWSTR, w};
 
 use crate::App;
+use crate::instances::rejoin;
 use crate::model::VaultMode;
+use crate::remote::offline::Goodbye;
 
 static LOCKED: AtomicBool = AtomicBool::new(false);
 static APP: OnceLock<AppHandle> = OnceLock::new();
@@ -33,12 +36,21 @@ pub fn locked() -> bool {
 
 #[cfg(windows)]
 pub fn remote() -> bool {
-    // SAFETY: reads one system metric.
     unsafe { GetSystemMetrics(SM_REMOTESESSION) != 0 }
 }
 
 #[cfg(not(windows))]
 pub fn remote() -> bool {
+    false
+}
+
+#[cfg(windows)]
+pub fn ending() -> bool {
+    unsafe { GetSystemMetrics(SM_SHUTTINGDOWN) != 0 }
+}
+
+#[cfg(not(windows))]
+pub fn ending() -> bool {
     false
 }
 
@@ -57,10 +69,10 @@ pub fn spawn(app: AppHandle) {
 
 #[cfg(target_os = "macos")]
 pub fn spawn(app: AppHandle) {
-    use std::ptr::NonNull;
     use block2::RcBlock;
     use objc2_app_kit::{NSWorkspace, NSWorkspaceDidWakeNotification, NSWorkspaceWillSleepNotification};
     use objc2_foundation::{NSDistributedNotificationCenter, NSNotification, NSString};
+    use std::ptr::NonNull;
 
     let _ = APP.set(app.clone());
     let _ = app.run_on_main_thread(|| {
@@ -82,7 +94,6 @@ pub fn spawn(app: AppHandle) {
 
         let lock_name = NSString::from_str("com.apple.screenIsLocked");
         let unlock_name = NSString::from_str("com.apple.screenIsUnlocked");
-        // SAFETY: observers live for the process lifetime via `std::mem::forget`; blocks are thread-safe.
         unsafe {
             std::mem::forget(dist.addObserverForName_object_queue_usingBlock(
                 Some(&lock_name),
@@ -119,7 +130,6 @@ pub fn spawn(app: AppHandle) {
         use futures_util::StreamExt;
         use zbus::{Connection, MatchRule, MessageStream, message::Type};
 
-        // System bus: logind PrepareForSleep & Session Lock/Unlock.
         let sys_task = tauri::async_runtime::spawn(async {
             let Ok(conn) = Connection::system().await else { return };
             let Ok(sleep_rule) = MatchRule::builder()
@@ -134,7 +144,7 @@ pub fn spawn(app: AppHandle) {
             while let Some(Ok(msg)) = sleep_stream.next().await {
                 if let Ok(going_to_sleep) = msg.body().deserialize::<bool>() {
                     if going_to_sleep {
-                        went_away(true);
+                        let _ = tauri::async_runtime::spawn_blocking(|| went_away(true)).await;
                     } else {
                         woke();
                     }
@@ -144,16 +154,12 @@ pub fn spawn(app: AppHandle) {
 
         let sess_task = tauri::async_runtime::spawn(async {
             let Ok(conn) = Connection::session().await else { return };
-            let Ok(rule) = MatchRule::builder()
-                .msg_type(Type::Signal)
-                .member("ActiveChanged")
-                .map(|b| b.build())
+            let Ok(rule) = MatchRule::builder().msg_type(Type::Signal).member("ActiveChanged").map(|b| b.build())
             else {
                 return;
             };
             let Ok(mut stream) = MessageStream::for_match_rule(rule, &conn, None).await else { return };
             while let Some(Ok(msg)) = stream.next().await {
-                // KDE signals on org.freedesktop.ScreenSaver, GNOME and others on an interface of their own.
                 let from_screensaver = msg.header().interface().is_some_and(|i| i.as_str().ends_with(".ScreenSaver"));
                 if from_screensaver && let Ok(active) = msg.body().deserialize::<bool>() {
                     if active {
@@ -196,12 +202,24 @@ fn on_unlock() {
 
 #[cfg(windows)]
 fn run() -> windows::core::Result<()> {
-    // A message-only window gets no power broadcasts, so this one is hidden.
-    // SAFETY: a hidden window of this thread, kept for the app's lifetime; the loop is its pump.
     unsafe {
-        let class = WNDCLASSW { lpfnWndProc: Some(on_message), lpszClassName: w!("roalt-session"), ..Default::default() };
+        let class =
+            WNDCLASSW { lpfnWndProc: Some(on_message), lpszClassName: w!("roalt-session"), ..Default::default() };
         RegisterClassW(&class);
-        let hwnd = CreateWindowExW(WINDOW_EX_STYLE(0), w!("roalt-session"), w!(""), WINDOW_STYLE(0), 0, 0, 0, 0, None, None, None, None)?;
+        let hwnd = CreateWindowExW(
+            WINDOW_EX_STYLE(0),
+            w!("roalt-session"),
+            w!(""),
+            WINDOW_STYLE(0),
+            0,
+            0,
+            0,
+            0,
+            None,
+            None,
+            None,
+            None,
+        )?;
         WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION)?;
         LOCKED.store(locked_now(), Ordering::Relaxed);
         log::info!("session: remote {}, locked {}, connected {}", remote(), locked(), connected_now());
@@ -217,9 +235,10 @@ fn run() -> windows::core::Result<()> {
 fn session_now<T>(read: impl FnOnce(&WTSINFOEX_LEVEL1_W) -> T) -> Option<T> {
     let mut buf = PWSTR::null();
     let mut len = 0;
-    // SAFETY: Windows allocates `buf` (a WTSINFOEXW) for this call; it's read, then freed.
     unsafe {
-        if WTSQuerySessionInformationW(None, WTS_CURRENT_SESSION, WTSSessionInfoEx, &mut buf, &mut len).is_err() || buf.is_null() {
+        if WTSQuerySessionInformationW(None, WTS_CURRENT_SESSION, WTSSessionInfoEx, &mut buf, &mut len).is_err()
+            || buf.is_null()
+        {
             return None;
         }
         let info = &*(buf.0 as *const WTSINFOEXW);
@@ -270,7 +289,6 @@ unsafe extern "system" fn on_message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM)
         WM_POWERBROADCAST if what == PBT_APMRESUMEAUTOMATIC => woke(),
         _ => {}
     }
-    // SAFETY: the default for every message (TRUE for a power broadcast).
     unsafe { DefWindowProcW(hwnd, msg, w, l) }
 }
 
@@ -308,17 +326,21 @@ fn went_away(asleep: bool) {
     let Some(app) = APP.get() else { return };
     let s = app.state::<App>();
     if asleep {
-        crate::instances::rejoin::sleeping();
+        s.remote.goodbye(Goodbye::Sleep);
+        rejoin::sleeping();
         SUSPENDED_AT.store(crate::commands::now_ms(), Ordering::Relaxed);
         CLIENTS_AT_SUSPEND.store(s.tracker.clients().len(), Ordering::Relaxed);
     }
     let v = s.db.settings().unwrap_or_else(|e| {
-        log::warn!("Windows {}: settings unreadable, using the defaults: {e}", if asleep { "sleeps" } else { "locked" });
+        log::warn!(
+            "Windows {}: settings unreadable, using the defaults: {e}",
+            if asleep { "sleeps" } else { "locked" }
+        );
         crate::model::Settings::default()
     });
     if should_lock(s.vault.mode(), v.lock_on_session_lock, s.vault.is_locked(), crate::vault_held_open(app)) {
         log::info!("vault locked: Windows {}", if asleep { "goes to sleep" } else { "was locked" });
-        crate::commands::lock_vault_now(app);
+        crate::commands::vault::lock_vault_now(app);
     }
     if !asleep && v.anti_afk.enabled && !s.tracker.afk_clients().is_empty() {
         crate::activity::record(app, None, None, crate::model::ActivityKind::AfkBlocked, None);
@@ -335,18 +357,21 @@ fn woke() {
     let Some(app) = APP.get() else { return };
     let slept = slept_min(SUSPENDED_AT.swap(0, Ordering::Relaxed), crate::commands::now_ms());
     let clients = CLIENTS_AT_SUSPEND.swap(0, Ordering::Relaxed);
-    log::info!("Windows woke after {} min of sleep with {clients} clients running: relaunches try again", slept.unwrap_or_default());
-    crate::instances::rejoin::woke();
+    log::info!(
+        "Windows woke after {} min of sleep with {clients} clients running: relaunches try again",
+        slept.unwrap_or_default()
+    );
+    rejoin::woke();
     if let Some(min) = slept {
         crate::activity::record(app, None, None, crate::model::ActivityKind::Woke, Some(&format!("{min} min")));
     }
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_secs(60)).await;
-        crate::instances::rejoin::retry_now();
+        rejoin::retry_now();
         tokio::time::sleep(Duration::from_secs(30)).await;
         if let Some(slept_min) = slept.filter(|_| clients > 0) {
             let relaunching = app.state::<App>().tracker.list().iter().filter(|i| i.relaunching).count();
-            crate::discord::notify(app, crate::discord::Event::Woke { slept_min, clients, relaunching });
+            crate::discord::notify(app, &[], crate::discord::Event::Woke { slept_min, clients, relaunching });
         }
     });
 }

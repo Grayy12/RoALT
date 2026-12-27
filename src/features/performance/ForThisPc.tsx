@@ -27,22 +27,45 @@ const num = (n: number) => fmtNum(n, { maximumFractionDigits: 1 });
 
 function worded({ id, params: p }: Suggestion): [string, string] {
   const n = (k: string) => num(p[k] ?? 0);
-  const title = t(id === "memRestart" ? LABELS.memRestartMb : id === "previewFps" ? "dashboard.previewFps" : LABELS[id]);
+  const title = t(
+    id === "memRestart" ? LABELS.memRestartMb : id === "previewFps" ? "dashboard.previewFps" : LABELS[id],
+  );
   const why = (() => {
     switch (id) {
-      case "fpsCap": return p.gpu === undefined ? t("performance.bench.why.fpsCap", { fps: n("fps") }) : t("performance.bench.why.fpsCapGpu", { fps: n("fps"), gpu: fmtNum(Math.round(p.gpu)) });
-      case "lowGraphics": return p.gpu === undefined ? t("performance.bench.why.lowGraphics") : t("performance.bench.why.lowGraphicsGpu", { gpu: fmtNum(Math.round(p.gpu)) });
-      case "lighterRendering": return t("performance.bench.why.lighterRendering");
-      case "minimizeOnLaunch": return t("performance.bench.why.minimizeOnLaunch", { n: n("n") });
-      case "tinyOnLaunch": return t("performance.bench.why.tinyOnLaunch", { width: n("width"), height: n("height") });
-      case "muteOnLaunch": return t("performance.bench.why.muteOnLaunch", { n: n("n") });
-      case "autoSpread": return t("performance.bench.why.autoSpread", { n: n("n"), cores: n("cores") });
-      case "fairCap": return t("performance.bench.why.fairCap", { cap: n("cap") });
-      case "adaptive": return p.cap === undefined ? t("performance.bench.why.adaptiveEco") : t("performance.bench.why.adaptive", { cap: n("cap") });
-      case "trimEveryMin": return t("performance.bench.why.trimEveryMin", { min: n("min") });
-      case "memThrottle": return t("performance.bench.why.memThrottle", { mb: n("mb"), peak: fmtNum(Math.round(p.peak ?? 0)) });
-      case "memRestart": return p.crashes === undefined ? t("performance.bench.why.memRestart", { mb: n("mb") }) : t("performance.bench.why.memRestartCrash", { mb: n("mb"), crashes: n("crashes") });
-      case "previewFps": return p.fps ? t("performance.bench.why.previewFps", { fps: n("fps") }) : t("performance.bench.why.previewOff");
+      case "fpsCap":
+        return p.gpu === undefined
+          ? t("performance.bench.why.fpsCap", { fps: n("fps") })
+          : t("performance.bench.why.fpsCapGpu", { fps: n("fps"), gpu: fmtNum(Math.round(p.gpu)) });
+      case "lowGraphics":
+        return p.gpu === undefined
+          ? t("performance.bench.why.lowGraphics")
+          : t("performance.bench.why.lowGraphicsGpu", { gpu: fmtNum(Math.round(p.gpu)) });
+      case "lighterRendering":
+        return t("performance.bench.why.lighterRendering");
+      case "minimizeOnLaunch":
+        return t("performance.bench.why.minimizeOnLaunch", { n: n("n") });
+      case "tinyOnLaunch":
+        return t("performance.bench.why.tinyOnLaunch", { width: n("width"), height: n("height") });
+      case "muteOnLaunch":
+        return t("performance.bench.why.muteOnLaunch", { n: n("n") });
+      case "autoSpread":
+        return t("performance.bench.why.autoSpread", { n: n("n"), cores: n("cores") });
+      case "fairCap":
+        return t("performance.bench.why.fairCap", { cap: n("cap") });
+      case "adaptive":
+        return p.cap === undefined
+          ? t("performance.bench.why.adaptiveEco")
+          : t("performance.bench.why.adaptive", { cap: n("cap") });
+      case "trimEveryMin":
+        return t("performance.bench.why.trimEveryMin", { min: n("min") });
+      case "memThrottle":
+        return t("performance.bench.why.memThrottle", { mb: n("mb"), peak: fmtNum(Math.round(p.peak ?? 0)) });
+      case "memRestart":
+        return p.crashes === undefined
+          ? t("performance.bench.why.memRestart", { mb: n("mb") })
+          : t("performance.bench.why.memRestartCrash", { mb: n("mb"), crashes: n("crashes") });
+      case "previewFps":
+        return p.fps ? t("performance.bench.why.previewFps", { fps: n("fps") }) : t("performance.bench.why.previewOff");
     }
   })();
   return [title, why];
@@ -50,7 +73,11 @@ function worded({ id, params: p }: Suggestion): [string, string] {
 
 function benchFacts(b: Bench): string[] {
   return [
-    b.caps === "refused" ? t("performance.bench.capsRefused") : b.caps === "unknown" ? t("performance.bench.capsUnknown") : null,
+    b.caps === "refused"
+      ? t("performance.bench.capsRefused")
+      : b.caps === "unknown"
+        ? t("performance.bench.capsUnknown")
+        : null,
     b.underLimits ? t("performance.bench.underLimits") : null,
     b.gpuPeak !== null ? t("performance.bench.gpuRough") : null,
     b.memRestarts ? t("performance.bench.restarts", { n: fmtNum(b.memRestarts) }) : null,
@@ -73,7 +100,11 @@ function Estimate({ started }: { started: number }) {
   useLayoutEffect(() => {
     const span = BENCH_MS * 0.95;
     const hide = (pct: number) => (isRtl() ? `inset(0 0 0 ${pct}% round 999px)` : `inset(0 ${pct}% 0 0 round 999px)`);
-    const a = fill.current?.animate([{ clipPath: hide(100) }, { clipPath: hide(5) }], { duration: span, easing: "linear", fill: "forwards" });
+    const a = fill.current?.animate([{ clipPath: hide(100) }, { clipPath: hide(5) }], {
+      duration: span,
+      easing: "linear",
+      fill: "forwards",
+    });
     if (a) a.currentTime = Math.min(Date.now() - started, span);
     return () => a?.cancel();
   }, [started]);
@@ -87,11 +118,21 @@ function Estimate({ started }: { started: number }) {
   );
 }
 
-export function ForThisPc({ settings, previewFps, onReview }: { settings: Settings; previewFps: number; onReview: (p: Profile, facts: string[]) => void }) {
+export function ForThisPc({
+  settings,
+  previewFps,
+  onReview,
+}: {
+  settings: Settings;
+  previewFps: number;
+  onReview: (p: Profile, facts: string[]) => void;
+}) {
   const card = useRef<HTMLDivElement>(null);
   useJumpTarget("bench", card);
   const inGame = (useInstances().data ?? []).filter((i) => i.state === "inGame").length;
-  const preset = ownCaps(useAccounts().data ?? []) ? undefined : PRESETS.find((p) => isApplied(p.profile, settings))?.id;
+  const preset = ownCaps(useAccounts().data ?? [])
+    ? undefined
+    : PRESETS.find((p) => isApplied(p.profile, settings))?.id;
   const [plan, setPlan] = useState<number | null>(null);
   const [planError, setPlanError] = useState<string | null>(null);
   const n = plan ?? Math.max(inGame, 1);
@@ -116,10 +157,13 @@ export function ForThisPc({ settings, previewFps, onReview }: { settings: Settin
       started: Date.now(),
       done: api
         .performanceBenchmark(n, preset)
-        .then((result) => {
-          last = { result, on };
-          if (result.saved) void queryClient.invalidateQueries({ queryKey: ["specs"] });
-        }, (e) => void (failure = errorText(e)))
+        .then(
+          (result) => {
+            last = { result, on };
+            if (result.saved) void queryClient.invalidateQueries({ queryKey: ["specs"] });
+          },
+          (e) => void (failure = errorText(e)),
+        )
         .finally(() => void (run = null)),
     };
     setOff(new Set());
@@ -128,13 +172,17 @@ export function ForThisPc({ settings, previewFps, onReview }: { settings: Settin
 
   const result = last?.result;
   const stale = last !== null && last.on !== suggestedOn(settings);
-  const open = result?.advice.suggestions.filter((s) => (s.id === "previewFps" ? (s.profile.previewFps ?? 0) < previewFps : !isApplied(s.profile, settings))) ?? [];
+  const open =
+    result?.advice.suggestions.filter((s) =>
+      s.id === "previewFps" ? (s.profile.previewFps ?? 0) < previewFps : !isApplied(s.profile, settings),
+    ) ?? [];
   const ticked = open.filter((s) => !off.has(s.id));
-  const toggle = (id: SuggestionId) => setOff((o) => {
-    const next = new Set(o);
-    if (!next.delete(id)) next.add(id);
-    return next;
-  });
+  const toggle = (id: SuggestionId) =>
+    setOff((o) => {
+      const next = new Set(o);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
   const b = result?.bench;
   const a = result?.advice;
   const savedFor = PRESETS.find((p) => p.id === result?.saved);
@@ -154,7 +202,9 @@ export function ForThisPc({ settings, previewFps, onReview }: { settings: Settin
       <div className="perf-bench-head">
         <div className="min-w-0 flex-[1_1_320px]">
           <h3 className="section-title">{t("performance.bench.title")}</h3>
-          <p id={needId} className="set-hint">{t(inGame ? "performance.bench.intro" : "performance.bench.needGame")}</p>
+          <p id={needId} className="set-hint">
+            {t(inGame ? "performance.bench.intro" : "performance.bench.needGame")}
+          </p>
           <p className="set-hint">{t("performance.bench.tuneHint")}</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
@@ -169,7 +219,6 @@ export function ForThisPc({ settings, previewFps, onReview }: { settings: Settin
             onInvalid={setPlanError}
             describedBy={planError ? planId : undefined}
           />
-          {/* aria-disabled: disabled would drop the focus. */}
           <Morph>
             <Button
               size="md"
@@ -179,19 +228,25 @@ export function ForThisPc({ settings, previewFps, onReview }: { settings: Settin
               aria-describedby={inGame ? undefined : needId}
               onClick={measure}
             >
-              <Swap k={result ? "again" : "measure"}>{t(result ? "performance.bench.again" : "performance.bench.measure")}</Swap>
+              <Swap k={result ? "again" : "measure"}>
+                {t(result ? "performance.bench.again" : "performance.bench.measure")}
+              </Swap>
             </Button>
           </Morph>
         </div>
       </div>
       <Collapse open={!!planError}>
-        <p id={planId} role="alert" className="alert perf-bench-line">{planError}</p>
+        <p id={planId} role="alert" className="alert perf-bench-line">
+          {planError}
+        </p>
       </Collapse>
       <div role="status">
         <Collapse open={!!running}>{running && <Estimate started={running.started} />}</Collapse>
       </div>
       <Collapse open={!!failure && !running}>
-        <p role="alert" className="alert perf-bench-line">{failure}</p>
+        <p role="alert" className="alert perf-bench-line">
+          {failure}
+        </p>
       </Collapse>
       <Collapse open={!!b && !running}>
         {b && a && (
@@ -204,9 +259,15 @@ export function ForThisPc({ settings, previewFps, onReview }: { settings: Settin
               {a.room !== null && <span>{t("performance.bench.room", { n: fmtNum(a.room) })}</span>}
               {savedFor && <span>{t("performance.bench.saved", { preset: t(savedFor.label) })}</span>}
             </div>
-            {b.underLimits && <p className="text-[13px] text-fg-3" data-rise>{t("performance.bench.underLimits")}</p>}
+            {b.underLimits && (
+              <p className="text-[13px] text-fg-3" data-rise>
+                {t("performance.bench.underLimits")}
+              </p>
+            )}
             {!offers ? (
-              <p className="text-fg-2" data-rise>{t(stale ? "performance.bench.stale" : "performance.bench.none")}</p>
+              <p className="text-fg-2" data-rise>
+                {t(stale ? "performance.bench.stale" : "performance.bench.none")}
+              </p>
             ) : (
               <>
                 <div role="group" aria-label={t("performance.bench.suggestions")} className="perf-suggest">
@@ -230,11 +291,18 @@ export function ForThisPc({ settings, previewFps, onReview }: { settings: Settin
                     aria-haspopup="dialog"
                     aria-disabled={!ticked.length || undefined}
                     aria-describedby={ticked.length ? undefined : tickId}
-                    onClick={() => ticked.length && onReview(Object.assign({}, ...ticked.map((s) => s.profile)) as Profile, benchFacts(b))}
+                    onClick={() =>
+                      ticked.length &&
+                      onReview(Object.assign({}, ...ticked.map((s) => s.profile)) as Profile, benchFacts(b))
+                    }
                   >
                     {t("performance.bench.reviewApply")}
                   </Button>
-                  {!ticked.length && <p id={tickId} className="text-[13px] text-fg-3">{t("performance.bench.tickFirst")}</p>}
+                  {!ticked.length && (
+                    <p id={tickId} className="text-[13px] text-fg-3">
+                      {t("performance.bench.tickFirst")}
+                    </p>
+                  )}
                 </div>
               </>
             )}

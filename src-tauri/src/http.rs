@@ -20,11 +20,15 @@ pub fn client(who: &str) -> Option<reqwest::Client> {
 }
 
 pub async fn text(who: &str, sent: reqwest::Result<reqwest::Response>, max: usize) -> Option<String> {
-    let mut resp = sent.map_err(|e| log::info!("{who}: unreachable: {}", e.without_url())).ok()?;
+    let resp = sent.map_err(|e| log::info!("{who}: unreachable: {}", e.without_url())).ok()?;
     if !resp.status().is_success() {
         log::info!("{who}: answered HTTP {}", resp.status().as_u16());
         return None;
     }
+    body(who, resp, max).await
+}
+
+pub async fn body(who: &str, mut resp: reqwest::Response, max: usize) -> Option<String> {
     let mut out = Vec::new();
     while let Some(chunk) = resp.chunk().await.map_err(|e| log::info!("{who}: cut off: {}", e.without_url())).ok()? {
         if out.len() + chunk.len() > max {
@@ -59,7 +63,12 @@ pub fn note(url: &str, f: Feature) {
 pub fn ledger() -> Vec<HostUse> {
     ledger_lock()
         .iter()
-        .map(|((host, feature), (count, last_at))| HostUse { host: host.clone(), feature: *feature, count: *count, last_at: *last_at })
+        .map(|((host, feature), (count, last_at))| HostUse {
+            host: host.clone(),
+            feature: *feature,
+            count: *count,
+            last_at: *last_at,
+        })
         .collect()
 }
 

@@ -5,7 +5,8 @@ import { overlayOpen } from "../../../ui/a11y";
 import { DUR, riseIn, STAGGER, staggerDelay, useFlip, useFreshItems } from "../../../ui/motion";
 import { toastError } from "../../../ui/Toast";
 import { useNow } from "../../launch/Running";
-import { clientName, type CardActions, type GripProps } from "../ClientCard";
+import type { CardActions, GripProps } from "../clientCard/cardActions";
+import { clientName } from "../clientCard/clientName";
 import { ClientMenu, closeKey, type MenuAt } from "../ClientMenu";
 import { homeSorted, reordered, useHomeSizes, type HomeTabs } from "../homeLayout";
 import { LimitsDialog } from "../LimitsDialog";
@@ -13,7 +14,15 @@ import { usePreviewFps } from "../previewFps";
 import { pick, pruned } from "../selection";
 import { useGridDrag } from "../useGridDrag";
 
-export function useHomeClients({ accounts, home, list, running, detailed, setDetailed, exclude }: {
+export function useHomeClients({
+  accounts,
+  home,
+  list,
+  running,
+  detailed,
+  setDetailed,
+  exclude,
+}: {
   accounts: AccountSummary[];
   home: HomeTabs;
   list: Instance[];
@@ -29,18 +38,27 @@ export function useHomeClients({ accounts, home, list, running, detailed, setDet
   const byId = new Map(accounts.map((a) => [a.id, a]));
   const nameOf = (i: Instance) => clientName(i, byId.get(i.accountId));
   const excludedAccount = running.find((i) => i.id === exclude)?.accountId;
-  const shown = homeSorted(running.filter((i) => i.id !== exclude), home.order);
+  const shown = homeSorted(
+    running.filter((i) => i.id !== exclude),
+    home.order,
+  );
   const ids = shown.map((i) => i.id);
   const grid = useRef<HTMLElement | null>(null);
   const hold = useFlip(grid, { key: ids.join() });
   const drag = useGridDrag((from, over) => {
     hold();
-    home.setOrder(reordered(home.order, shown.map((i) => i.accountId), from, over));
+    home.setOrder(
+      reordered(
+        home.order,
+        shown.map((i) => i.accountId),
+        from,
+        over,
+      ),
+    );
   });
   const setGrid = useCallback((el: HTMLElement | null) => void (grid.current = drag.grid.current = el), [drag.grid]);
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
-  // The popover's light dismiss already closed it on this press.
   const openMenu = (at: MenuAt) => setMenu((m) => (at.beside !== undefined && m?.from === at.from ? null : at));
   const [limitsFor, setLimitsFor] = useState<string | null>(null);
   const [closingOne, setClosingOne] = useState<ReadonlySet<string>>(new Set());
@@ -56,7 +74,11 @@ export function useHomeClients({ accounts, home, list, running, detailed, setDet
   const painted = useRef(false);
   useLayoutEffect(() => {
     const tiles = [...(grid.current?.children ?? [])] as HTMLElement[];
-    const rise = painted.current ? tiles.filter((el) => fresh.includes(el.dataset.id!)) : tiles.length <= STAGGER.listLimit ? tiles : [];
+    const rise = painted.current
+      ? tiles.filter((el) => fresh.includes(el.dataset.id!))
+      : tiles.length <= STAGGER.listLimit
+        ? tiles
+        : [];
     painted.current = true;
     rise.forEach((el, n) => riseIn(el, n));
     if (rise.length) hold(DUR.base + 140 + staggerDelay(rise.length - 1) * 1000);
@@ -125,7 +147,11 @@ export function useHomeClients({ accounts, home, list, running, detailed, setDet
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || overlayOpen()) return;
-      if (e.target instanceof HTMLElement && e.target.matches("input:not([type=checkbox]):not([type=radio]), textarea, select, [contenteditable]")) return;
+      if (
+        e.target instanceof HTMLElement &&
+        e.target.matches("input:not([type=checkbox]):not([type=radio]), textarea, select, [contenteditable]")
+      )
+        return;
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "a") {
         e.preventDefault();
         setSel(new Set(ids));
@@ -156,10 +182,18 @@ export function useHomeClients({ accounts, home, list, running, detailed, setDet
 
   const overlays = (
     <>
-      <ClientMenu at={menu} account={menu ? byId.get(menu.inst.accountId) : undefined} onClose={closeMenu} afkOn={afkOn} closing={closingOne} onLimits={(id) => {
+      <ClientMenu
+        at={menu}
+        account={menu ? byId.get(menu.inst.accountId) : undefined}
+        onClose={closeMenu}
+        afkOn={afkOn}
+        closing={closingOne}
+        onLimits={(id) => {
           setLimitsAlso([]);
           setLimitsFor(id);
-        }} onCloseClient={closeOne} />
+        }}
+        onCloseClient={closeOne}
+      />
       <LimitsDialog
         instanceId={limitsFor}
         name={limited ? nameOf(limited) : ""}

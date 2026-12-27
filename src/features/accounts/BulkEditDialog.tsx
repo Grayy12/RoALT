@@ -14,17 +14,39 @@ import { useOpenCount } from "../vault/useOpenCount";
 type Tri = "" | "on" | "off";
 type Own = "" | "default" | "set";
 
-export function BulkEditDialog({ accounts, groups, onClose }: { accounts: AccountSummary[] | null; groups: Group[]; onClose: () => void }) {
+export function BulkEditDialog({
+  accounts,
+  groups,
+  onClose,
+}: {
+  accounts: AccountSummary[] | null;
+  groups: Group[];
+  onClose: () => void;
+}) {
   const opened = useOpenCount(!!accounts);
   const [busy, setBusy] = useState(false);
   return (
     <Dialog open={!!accounts} onClose={() => !busy && onClose()} title={t("accounts.bulk.title")} width={460}>
-      {accounts && <Form key={opened} accounts={accounts} groups={groups} busy={busy} setBusy={setBusy} onClose={onClose} />}
+      {accounts && (
+        <Form key={opened} accounts={accounts} groups={groups} busy={busy} setBusy={setBusy} onClose={onClose} />
+      )}
     </Dialog>
   );
 }
 
-function Form({ accounts, groups, busy, setBusy, onClose }: { accounts: AccountSummary[]; groups: Group[]; busy: boolean; setBusy: (b: boolean) => void; onClose: () => void }) {
+function Form({
+  accounts,
+  groups,
+  busy,
+  setBusy,
+  onClose,
+}: {
+  accounts: AccountSummary[];
+  groups: Group[];
+  busy: boolean;
+  setBusy: (b: boolean) => void;
+  onClose: () => void;
+}) {
   const update = useUpdateAccount({ quiet: true });
   const [fullQuality, setFullQuality] = useState<Tri>("");
   const [bringBack, setBringBack] = useState<Tri>("");
@@ -54,7 +76,10 @@ function Form({ accounts, groups, busy, setBusy, onClose }: { accounts: AccountS
     try {
       for (const a of accounts) {
         const patch = patchFor(a);
-        if (Object.keys(patch).length) await update.mutateAsync({ id: a.id, patch }).catch((e) => Promise.reject(new Error(`@${a.username}: ${friendly(asError(e))}`)));
+        if (Object.keys(patch).length)
+          await update
+            .mutateAsync({ id: a.id, patch })
+            .catch((e) => Promise.reject(new Error(`@${a.username}: ${friendly(asError(e))}`)));
       }
       toast(t("accounts.bulk.done"));
       onClose();
@@ -72,7 +97,11 @@ function Form({ accounts, groups, busy, setBusy, onClose }: { accounts: AccountS
         aria-label={label}
         value={value}
         onChange={(v) => set(v as Tri)}
-        options={[{ value: "", label: t("accounts.bulk.leave") }, { value: "on", label: t("common.on") }, { value: "off", label: t("common.off") }]}
+        options={[
+          { value: "", label: t("accounts.bulk.leave") },
+          { value: "on", label: t("common.on") },
+          { value: "off", label: t("common.off") },
+        ]}
       />
     </label>
   );
@@ -81,7 +110,11 @@ function Form({ accounts, groups, busy, setBusy, onClose }: { accounts: AccountS
       aria-label={label}
       value={value}
       onChange={(v) => set(v as Own)}
-      options={[{ value: "", label: t("accounts.bulk.leave") }, { value: "default", label: t("common.default") }, { value: "set", label: t("accounts.bulk.set") }]}
+      options={[
+        { value: "", label: t("accounts.bulk.leave") },
+        { value: "default", label: t("common.default") },
+        { value: "set", label: t("accounts.bulk.set") },
+      ]}
     />
   );
 
@@ -95,7 +128,16 @@ function Form({ accounts, groups, busy, setBusy, onClose }: { accounts: AccountS
           <span>{t("accounts.detail.fpsCap")}</span>
           <span className="flex items-center gap-2">
             {own(t("accounts.detail.fpsCap"), fps, setFps)}
-            {fps === "set" && <NumberField unit={t("accounts.detail.fpsUnit")} short="FPS" min={RANGES.fpsCap.min} max={RANGES.fpsCap.max} value={fpsCap} onCommit={setFpsCap} />}
+            {fps === "set" && (
+              <NumberField
+                unit={t("accounts.detail.fpsUnit")}
+                short="FPS"
+                min={RANGES.fpsCap.min}
+                max={RANGES.fpsCap.max}
+                value={fpsCap}
+                onCommit={setFpsCap}
+              />
+            )}
           </span>
         </div>
         <div className="flex flex-col gap-2">
@@ -103,7 +145,15 @@ function Form({ accounts, groups, busy, setBusy, onClose }: { accounts: AccountS
             <span>{t("accounts.detail.launchArgs")}</span>
             {own(t("accounts.detail.launchArgs"), args, setArgs)}
           </div>
-          {args === "set" && <Input aria-label={t("accounts.detail.launchArgs")} autoComplete="off" spellCheck={false} value={launchArgs} onChange={(e) => setLaunchArgs(e.target.value)} />}
+          {args === "set" && (
+            <Input
+              aria-label={t("accounts.detail.launchArgs")}
+              autoComplete="off"
+              spellCheck={false}
+              value={launchArgs}
+              onChange={(e) => setLaunchArgs(e.target.value)}
+            />
+          )}
         </div>
         {groups.length > 0 && (
           <label className="flex items-center justify-between gap-3">
@@ -112,16 +162,23 @@ function Form({ accounts, groups, busy, setBusy, onClose }: { accounts: AccountS
               aria-label={t("accounts.bulk.removeFromGroup")}
               value={gid === null ? "" : String(gid)}
               onChange={setLeave}
-              options={[{ value: "", label: t("accounts.bulk.leave") }, ...groups.map((g) => ({ value: String(g.id), label: g.name }))]}
+              options={[
+                { value: "", label: t("accounts.bulk.leave") },
+                ...groups.map((g) => ({ value: String(g.id), label: g.name })),
+              ]}
             />
           </label>
         )}
         <Collapse open={!!error}>
-          <p role="alert" className="alert">{error}</p>
+          <p role="alert" className="alert">
+            {error}
+          </p>
         </Collapse>
       </div>
       <div className="dlg-foot">
-        <Button onClick={onClose} disabled={busy}>{t("common.cancel")}</Button>
+        <Button onClick={onClose} disabled={busy}>
+          {t("common.cancel")}
+        </Button>
         <Button variant="primary" busy={busy} aria-disabled={nothing || undefined} onClick={() => void apply()}>
           {t("performance.apply")}
         </Button>

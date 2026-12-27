@@ -2,7 +2,6 @@ import { api } from "../../api";
 import type { ThumbPlace } from "../../bindings/ThumbPlace";
 import { overlayOpen } from "../../ui/a11y";
 
-// Where a capture would get Windows' yellow frame, Windows draws each client over its card's box.
 type Card = { box: HTMLElement; view: HTMLElement | null; dim: () => boolean };
 const cards = new Map<string, Card>();
 let frame = 0;
@@ -12,7 +11,21 @@ let sentAt = 0;
 let movedAt = 0;
 const REFRESH_MS = 500;
 const BURST_MS = 700;
-const WAKES = ["scroll", "wheel", "resize", "pointerover", "pointerout", "pointerdown", "pointermove", "focusin", "focusout", "keydown", "transitionrun", "animationstart", "toggle"];
+const WAKES = [
+  "scroll",
+  "wheel",
+  "resize",
+  "pointerover",
+  "pointerout",
+  "pointerdown",
+  "pointermove",
+  "focusin",
+  "focusout",
+  "keydown",
+  "transitionrun",
+  "animationstart",
+  "toggle",
+];
 const opened = new MutationObserver(() => wake());
 const resized = new ResizeObserver(() => wake());
 
@@ -25,7 +38,8 @@ function scroller(el: HTMLElement) {
 
 const within = (r: DOMRect, v: { top: number; left: number; right: number; bottom: number }) =>
   r.top >= v.top - 0.5 && r.left >= v.left - 0.5 && r.bottom <= v.bottom + 0.5 && r.right <= v.right + 0.5;
-const overlaps = (a: DOMRect, b: DOMRect) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+const overlaps = (a: DOMRect, b: DOMRect) =>
+  a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
 function tick() {
   const places: ThumbPlace[] = [];
@@ -42,7 +56,7 @@ function tick() {
   }
   const now = performance.now();
   const key = JSON.stringify(places);
-  if (key !== sent || now - sentAt >= REFRESH_MS) {
+  if (key !== sent || (places.length > 0 && now - sentAt >= REFRESH_MS)) {
     sent = key;
     sentAt = now;
     void api.instanceThumbs(places).catch(() => {});

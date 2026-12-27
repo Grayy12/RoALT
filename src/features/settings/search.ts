@@ -11,9 +11,12 @@ export type HitGroup = { place: Place; hits: Hit[] };
 
 const LIMIT = 60;
 
-const GROUP = new Map<string, Key | undefined>(AREAS.flatMap((a) => a.groups.flatMap((g) => g.ids.map((id) => [id, g.label] as const))));
+const GROUP = new Map<string, Key | undefined>(
+  AREAS.flatMap((a) => a.groups.flatMap((g) => g.ids.map((id) => [id, g.label] as const))),
+);
 const root = (e: Entry): Entry => (e.parent ? root(entry(e.parent)) : e);
-const placeOf = (row: Entry): Place => (row.place.view === "settings" ? { ...row.place, group: GROUP.get(row.id) } : row.place);
+const placeOf = (row: Entry): Place =>
+  row.place.view === "settings" ? { ...row.place, group: GROUP.get(row.id) } : row.place;
 export const screenOf = (p: Place) => (p.view === "settings" ? `settings:${p.area}` : p.view);
 export const keyOf = (p: Place) => `${screenOf(p)}|${"group" in p ? (p.group ?? "") : ""}`;
 
@@ -39,8 +42,14 @@ function rowFor(e: Entry, ctx: Ctx): Entry | null {
 
 if (import.meta.env.DEV) {
   const windows = { vault: { mode: "dpapi" }, caps: WINDOWS_CAPS } as Ctx;
-  console.assert(rowFor(entry("masterPassword"), windows) === entry("encryption"), "search: a hidden row shows as its fallback");
-  console.assert(rowFor(entry("antiAfkEvery"), windows) === entry("antiAfk"), "search: a child shows as its parent's row");
+  console.assert(
+    rowFor(entry("masterPassword"), windows) === entry("encryption"),
+    "search: a hidden row shows as its fallback",
+  );
+  console.assert(
+    rowFor(entry("antiAfkEvery"), windows) === entry("antiAfk"),
+    "search: a child shows as its parent's row",
+  );
 }
 
 export function search(q: string, ctx: Ctx): HitGroup[] {
@@ -67,13 +76,19 @@ export function search(q: string, ctx: Ctx): HitGroup[] {
     if (!had || score < had.score) best.set(row.id, { hit: { row, via: e, where: texts[i][0] }, score });
   }
   const groups = new Map<string, HitGroup>();
-  for (const { hit } of [...best.values()].sort((a, b) => a.score - b.score || ORDER.get(a.hit.row.id)! - ORDER.get(b.hit.row.id)!).slice(0, LIMIT)) {
+  for (const { hit } of [...best.values()]
+    .sort((a, b) => a.score - b.score || ORDER.get(a.hit.row.id)! - ORDER.get(b.hit.row.id)!)
+    .slice(0, LIMIT)) {
     const place = placeOf(hit.row);
     const k = keyOf(place);
     if (!groups.has(k)) groups.set(k, { place, hits: [] });
     groups.get(k)!.hits.push(hit);
   }
   return [...groups.entries()]
-    .sort(([a, ga], [b, gb]) => SCREENS.indexOf(screenOf(ga.place)) - SCREENS.indexOf(screenOf(gb.place)) || GROUP_ORDER.get(a)! - GROUP_ORDER.get(b)!)
+    .sort(
+      ([a, ga], [b, gb]) =>
+        SCREENS.indexOf(screenOf(ga.place)) - SCREENS.indexOf(screenOf(gb.place)) ||
+        GROUP_ORDER.get(a)! - GROUP_ORDER.get(b)!,
+    )
     .map(([, g]) => g);
 }

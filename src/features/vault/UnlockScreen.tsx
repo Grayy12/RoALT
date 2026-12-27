@@ -27,16 +27,21 @@ export function UnlockScreen({ status, reason }: { status: VaultStatus; reason: 
   const events: Card = {
     onFail: () => {
       setWrong(true);
-      if (!prefersReducedMotion()) animate(card.current, { x: [0, -6, 5, -3, 2, 0] }, { duration: 0.42, ease: EASE.out });
+      if (!prefersReducedMotion())
+        animate(card.current, { x: [0, -6, 5, -3, 2, 0] }, { duration: 0.42, ease: EASE.out });
     },
     onFixed: () => setWrong(false),
-    // A timer, not the animation's end: a window out of sight draws no frames.
     onOpen: (passwordOff) => {
       setWrong(false);
       setOpen(true);
       animate(card.current, { opacity: 0, scale: 0.97 }, { ...TWEEN.exit, delay: LIFT_MS / 1000 });
       setTimeout(() => {
-        qc.setQueryData<VaultStatus>(qk.vault, { ...status, locked: false, needsMasterSetup: false, ...(passwordOff && { mode: "dpapi", hasRecovery: false }) });
+        qc.setQueryData<VaultStatus>(qk.vault, {
+          ...status,
+          locked: false,
+          needsMasterSetup: false,
+          ...(passwordOff && { mode: "dpapi", hasRecovery: false }),
+        });
         qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== qk.background[0] });
       }, LIFT_MS + DUR.exit);
     },
@@ -46,7 +51,12 @@ export function UnlockScreen({ status, reason }: { status: VaultStatus; reason: 
     setWrong(false);
   };
 
-  const why = reason === "idle" && status.autoLockMinutes > 0 ? t("vault.lockedIdle", { count: status.autoLockMinutes }) : reason === "start" ? "" : t("vault.lockedManual");
+  const why =
+    reason === "idle" && status.autoLockMinutes > 0
+      ? t("vault.lockedIdle", { count: status.autoLockMinutes })
+      : reason === "start"
+        ? ""
+        : t("vault.lockedManual");
   const lead = [why, t("vault.prompt", { count: status.accounts })].filter(Boolean).join(" ");
 
   return (
@@ -80,25 +90,8 @@ export function UnlockScreen({ status, reason }: { status: VaultStatus; reason: 
 }
 
 function SetupMasterForm({ onFail, onFixed, onOpen }: Card) {
-  const form = useRef<HTMLFormElement>(null);
   const pw = useNewPassword();
-  const [problem, setProblem] = useState<{ at: Slot; text: string } | null>(null);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => form.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus(), []);
-
-  const fail = (at: Slot, text: string) => {
-    setProblem({ at, text });
-    onFail();
-    refocus(form.current);
-  };
-  const edit = (at: Slot, set: (v: string) => void) => (v: string) => {
-    set(v);
-    if (problem?.at === at || (at === "next" && problem?.at === "confirm")) {
-      setProblem(null);
-      onFixed();
-    }
-  };
-  const errorAt = (at: Slot) => (problem?.at === at ? problem.text : undefined);
+  const { form, busy, setBusy, problem, fail, edit, errorAt, clear } = useSlots({ onFail, onFixed });
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -106,8 +99,7 @@ function SetupMasterForm({ onFail, onFixed, onOpen }: Card) {
     const bad = pw.check();
     if (bad) return fail(...bad);
     setBusy(true);
-    setProblem(null);
-    onFixed();
+    clear();
     try {
       await api.vaultSetMode("master", undefined, pw.nw);
       onOpen();
@@ -121,7 +113,11 @@ function SetupMasterForm({ onFail, onFixed, onOpen }: Card) {
     <form ref={form} onSubmit={submit} className="flex flex-col gap-4">
       <Head title={t("vault.setupMaster.title")} text={t("vault.setupMaster.text")} />
       {pw.fields({ edit, errorAt, withKey: true, autoFocus: true })}
-      {problem?.at === "form" && <p role="alert" className="alert">{problem.text}</p>}
+      {problem?.at === "form" && (
+        <p role="alert" className="alert">
+          {problem.text}
+        </p>
+      )}
       <Button type="submit" variant="primary" block busy={busy}>
         <Swap k={busy ? "busy" : "idle"}>{busy ? t("vault.working") : t("vault.setupMaster.submit")}</Swap>
       </Button>
@@ -129,7 +125,14 @@ function SetupMasterForm({ onFail, onFixed, onOpen }: Card) {
   );
 }
 
-function UnlockForm({ lead, hasRecovery, onForgot, onFail, onFixed, onOpen }: Card & { lead: string; hasRecovery: boolean; onForgot: () => void }) {
+function UnlockForm({
+  lead,
+  hasRecovery,
+  onForgot,
+  onFail,
+  onFixed,
+  onOpen,
+}: Card & { lead: string; hasRecovery: boolean; onForgot: () => void }) {
   const form = useRef<HTMLFormElement>(null);
   const label = t("settings.masterPassword");
   const [pw, setPw] = useState("");
@@ -186,14 +189,23 @@ function UnlockForm({ lead, hasRecovery, onForgot, onFail, onFixed, onOpen }: Ca
       />
       {osKeyring && (
         <label className="flex items-start gap-2.5">
-          <input type="checkbox" className="cb mt-0.5" checked={dontAsk} onChange={(e) => setDontAsk(e.target.checked)} />
+          <input
+            type="checkbox"
+            className="cb mt-0.5"
+            checked={dontAsk}
+            onChange={(e) => setDontAsk(e.target.checked)}
+          />
           <span className="min-w-0">
             {t("vault.dontAsk")}
             <span className="block meta">{t("vault.dontAskHint")}</span>
           </span>
         </label>
       )}
-      {problem && !problem.field && <p role="alert" className="alert">{problem.text}</p>}
+      {problem && !problem.field && (
+        <p role="alert" className="alert">
+          {problem.text}
+        </p>
+      )}
       {tried && !hasRecovery && <p className="vault-forgot well selectable">{t("vault.forgot")}</p>}
       <div className="flex flex-col gap-2">
         <Button type="submit" variant="primary" block busy={busy}>
@@ -222,10 +234,8 @@ async function disablePassword(current: string) {
 
 type Slot = "code" | "next" | "confirm" | "form";
 
-function RecoverForm({ onBack, onFail, onFixed, onOpen }: Card & { onBack: () => void }) {
+function useSlots({ onFail, onFixed }: Pick<Card, "onFail" | "onFixed">) {
   const form = useRef<HTMLFormElement>(null);
-  const [code, setCode] = useState("");
-  const pw = useNewPassword();
   const [problem, setProblem] = useState<{ at: Slot; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => form.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus(), []);
@@ -243,6 +253,17 @@ function RecoverForm({ onBack, onFail, onFixed, onOpen }: Card & { onBack: () =>
     }
   };
   const errorAt = (at: Slot) => (problem?.at === at ? problem.text : undefined);
+  const clear = () => {
+    setProblem(null);
+    onFixed();
+  };
+  return { form, busy, setBusy, problem, fail, edit, errorAt, clear };
+}
+
+function RecoverForm({ onBack, onFail, onFixed, onOpen }: Card & { onBack: () => void }) {
+  const [code, setCode] = useState("");
+  const pw = useNewPassword();
+  const { form, busy, setBusy, problem, fail, edit, errorAt, clear } = useSlots({ onFail, onFixed });
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -251,8 +272,7 @@ function RecoverForm({ onBack, onFail, onFixed, onOpen }: Card & { onBack: () =>
     const bad = pw.check();
     if (bad) return fail(...bad);
     setBusy(true);
-    setProblem(null);
-    onFixed();
+    clear();
     try {
       const fresh = await api.vaultRecover(code, pw.nw);
       publishRecoveryCode(fresh);
@@ -292,7 +312,11 @@ function RecoverForm({ onBack, onFail, onFixed, onOpen }: Card & { onBack: () =>
         )}
       </Field>
       {pw.fields({ edit, errorAt, withKey: true })}
-      {problem?.at === "form" && <p role="alert" className="alert">{problem.text}</p>}
+      {problem?.at === "form" && (
+        <p role="alert" className="alert">
+          {problem.text}
+        </p>
+      )}
       <div className="flex flex-col gap-2 pt-1">
         <Button type="submit" variant="primary" block busy={busy}>
           <Swap k={busy ? "busy" : "idle"}>{busy ? t("vault.working") : t("vault.recovery.forgotSubmit")}</Swap>
@@ -325,7 +349,18 @@ function Head({ title, text }: { title: string; text: string }) {
 function Lock({ open, wrong }: { open: boolean; wrong: boolean }) {
   const above = useId();
   return (
-    <svg className="vault-lock" data-wrong={wrong || undefined} width="40" height="40" viewBox="0 0 40 40" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" aria-hidden="true">
+    <svg
+      className="vault-lock"
+      data-wrong={wrong || undefined}
+      width="40"
+      height="40"
+      viewBox="0 0 40 40"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.5}
+      strokeLinecap="round"
+      aria-hidden="true"
+    >
       <clipPath id={above}>
         <rect width="40" height="19" />
       </clipPath>

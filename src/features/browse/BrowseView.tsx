@@ -30,8 +30,10 @@ const remember = (id: number) => writeStored(LAST_KEY, String(id));
 let lastPath = "home";
 let askDone = 0;
 const launches = (path: string) => /^(share|games\/start)\b|[?&]privateserverlinkcode=/i.test(path);
-const placeOf = (path: string) => Number(/^(?:[a-z]{2}(?:-[a-z]{2,4})?\/)?games\/(\d{1,15})(?:[/?#]|$)/i.exec(path)?.[1]) || null;
-const userOf = (path: string) => Number(/^(?:[a-z]{2}(?:-[a-z]{2,4})?\/)?users\/(\d{1,15})\/profile(?:[/?#]|$)/i.exec(path)?.[1]) || null;
+const placeOf = (path: string) =>
+  Number(/^(?:[a-z]{2}(?:-[a-z]{2,4})?\/)?games\/(\d{1,15})(?:[/?#]|$)/i.exec(path)?.[1]) || null;
+const userOf = (path: string) =>
+  Number(/^(?:[a-z]{2}(?:-[a-z]{2,4})?\/)?users\/(\d{1,15})\/profile(?:[/?#]|$)/i.exec(path)?.[1]) || null;
 
 type Native = "popular" | "playtime" | "limiteds";
 const BLOCKED: Record<BrowseBlocked, Key> = {
@@ -41,10 +43,23 @@ const BLOCKED: Record<BrowseBlocked, Key> = {
   signOut: "browse.blocked.signOut",
 };
 
-export function BrowseView({ accounts, ask }: { accounts: AccountSummary[]; ask: (BrowseRequest & { n: number }) | null }) {
+export function BrowseView({
+  accounts,
+  ask,
+}: {
+  accounts: AccountSummary[];
+  ask: (BrowseRequest & { n: number }) | null;
+}) {
   const pick = (id: number | null | undefined) => (id != null && accounts.some((a) => a.id === id) ? id : null);
   const fresh = ask && ask.n > askDone ? ask : null;
-  const [accountId, setAccountId] = useState<number | null>(() => pick(fresh?.accountId) ?? pick(lastAccount()) ?? accounts.find((a) => a.status === "valid")?.id ?? accounts[0]?.id ?? null);
+  const [accountId, setAccountId] = useState<number | null>(
+    () =>
+      pick(fresh?.accountId) ??
+      pick(lastAccount()) ??
+      accounts.find((a) => a.status === "valid")?.id ??
+      accounts[0]?.id ??
+      null,
+  );
   const [page, setPage] = useState({ path: fresh ? (fresh.path ?? "home") : lastPath, n: 0 });
   const [picking, setPicking] = useState(!!fresh?.pick);
   const [shown, setShown] = useState(page.path);
@@ -113,7 +128,9 @@ export function BrowseView({ accounts, ask }: { accounts: AccountSummary[]; ask:
     e.preventDefault();
     const q = query.trim();
     if (!q) return;
-    go(kind === "people" ? `search/users?keyword=${encodeURIComponent(q)}` : `discover?Keyword=${encodeURIComponent(q)}`);
+    go(
+      kind === "people" ? `search/users?keyword=${encodeURIComponent(q)}` : `discover?Keyword=${encodeURIComponent(q)}`,
+    );
   };
   const nav = (action: "back" | "forward" | "reload") => {
     setNative(null);
@@ -126,7 +143,8 @@ export function BrowseView({ accounts, ask }: { accounts: AccountSummary[]; ask:
   const profilePage = native ? null : userOf(shown);
   usePageCard(account?.id ?? null, userOf(shown), seq, useSettings().data?.rolimonsValues ?? false);
   const open = (placeId: number) => go(`games/${placeId}`);
-  const playPlace = (placeId: number) => account && play.current({ accountId: account.id, target: { kind: "place", placeId, launchData: null } });
+  const playPlace = (placeId: number) =>
+    account && play.current({ accountId: account.id, target: { kind: "place", placeId, launchData: null } });
 
   if (!account)
     return (
@@ -153,17 +171,33 @@ export function BrowseView({ accounts, ask }: { accounts: AccountSummary[]; ask:
         </span>
         <span className="flex items-center gap-1">
           <IconButton icon="back" label={t("browse.back")} data-tip-side="top" onClick={() => nav("back")} />
-          <IconButton icon="back" className="browse-forward" label={t("browse.forward")} data-tip-side="top" onClick={() => nav("forward")} />
+          <IconButton
+            icon="back"
+            className="browse-forward"
+            label={t("browse.forward")}
+            data-tip-side="top"
+            onClick={() => nav("forward")}
+          />
           <IconButton icon="refresh" label={t("browse.reload")} data-tip-side="top" onClick={() => nav("reload")} />
           {gamePage && (
             <>
               <Button size="sm" variant="ghost" icon="info" onClick={() => details.open(gamePage)}>
                 {t("game.detailsTip")}
               </Button>
-              <Button size="sm" variant="ghost" icon="link" onClick={() => copyRoaltLink({ kind: "place", placeId: gamePage, launchData: null })}>
+              <Button
+                size="sm"
+                variant="ghost"
+                icon="link"
+                onClick={() => copyRoaltLink({ kind: "place", placeId: gamePage, launchData: null })}
+              >
                 {t("share.copyLink")}
               </Button>
-              <Button size="sm" variant="ghost" icon="play" onClick={() => playTarget({ kind: "place", placeId: gamePage, launchData: null })}>
+              <Button
+                size="sm"
+                variant="ghost"
+                icon="play"
+                onClick={() => playTarget({ kind: "place", placeId: gamePage, launchData: null })}
+              >
                 {t("common.playEllipsis")}
               </Button>
               <Button size="sm" variant="ghost" icon="star" aria-haspopup="dialog" onClick={() => setSaving(gamePage)}>
@@ -198,7 +232,14 @@ export function BrowseView({ accounts, ask }: { accounts: AccountSummary[]; ask:
               { value: "games", label: t("browse.games") },
             ]}
           />
-          <Input data-find leading="search" aria-label={t("browse.search")} placeholder={t("browse.search")} value={query} onChange={(e) => setQuery(e.target.value)} />
+          <Input
+            data-find
+            leading="search"
+            aria-label={t("browse.search")}
+            placeholder={t("browse.search")}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
         </form>
       </div>
       {picking && (
@@ -209,9 +250,20 @@ export function BrowseView({ accounts, ask }: { accounts: AccountSummary[]; ask:
           </Button>
         </div>
       )}
-      {error && !native && <p role="alert" className="alert px-1 pb-2">{error}</p>}
+      {error && !native && (
+        <p role="alert" className="alert px-1 pb-2">
+          {error}
+        </p>
+      )}
       <div className="browse-stage">
-        <RobloxPane accountId={account.id} path={page.path} n={page.n} hidden={!!native} resume={lastPath} onError={setError} />
+        <RobloxPane
+          accountId={account.id}
+          path={page.path}
+          n={page.n}
+          hidden={!!native}
+          resume={lastPath}
+          onError={setError}
+        />
         {native && (
           <div className="browse-native scroll">
             {native === "popular" ? (
@@ -232,7 +284,11 @@ export function BrowseView({ accounts, ask }: { accounts: AccountSummary[]; ask:
           open={saveOpen && !savingGame.isLoading}
           onClose={() => setSaveOpen(false)}
           accounts={accounts}
-          initial={{ name: savingGame.data?.name ?? t("dashboard.place", { id: saving }), accountIds: [account.id], inTray: false }}
+          initial={{
+            name: savingGame.data?.name ?? t("dashboard.place", { id: saving }),
+            accountIds: [account.id],
+            inTray: false,
+          }}
           resolve={() => Promise.resolve({ kind: "place", placeId: saving, launchData: null })}
         />
       )}

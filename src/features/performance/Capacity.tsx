@@ -20,8 +20,18 @@ import { SettingSection } from "../settings/kit/SettingSection";
 
 const HOST = "roalt-bench.roalt-counterlive.workers.dev";
 const PRESETS: BenchPreset[] = ["P", "W", "A", "M"];
-const PRESET_NAME: Record<BenchPreset, Key> = { P: "performance.capacity.preset.P", W: "performance.capacity.preset.W", A: "performance.capacity.preset.A", M: "performance.capacity.preset.M" };
-const PRESET_HINT: Record<BenchPreset, Key> = { P: "performance.capacity.presetHint.P", W: "performance.capacity.presetHint.W", A: "performance.capacity.presetHint.A", M: "performance.capacity.presetHint.M" };
+const PRESET_NAME: Record<BenchPreset, Key> = {
+  P: "performance.capacity.preset.P",
+  W: "performance.capacity.preset.W",
+  A: "performance.capacity.preset.A",
+  M: "performance.capacity.preset.M",
+};
+const PRESET_HINT: Record<BenchPreset, Key> = {
+  P: "performance.capacity.presetHint.P",
+  W: "performance.capacity.presetHint.W",
+  A: "performance.capacity.presetHint.A",
+  M: "performance.capacity.presetHint.M",
+};
 const PHASE: Record<BenchPhase, Key> = {
   idle: "performance.capacity.phase.launching",
   baseline: "performance.capacity.phase.baseline",
@@ -40,7 +50,11 @@ const LIMIT: Record<BenchLimit, Key> = {
   Join: "performance.capacity.limit.Join",
   Accounts: "performance.capacity.limit.Accounts",
 };
-const UNCERTAINTY: Record<string, Key> = { high: "performance.capacity.uncertainty.high", medium: "performance.capacity.uncertainty.medium", low: "performance.capacity.uncertainty.low" };
+const UNCERTAINTY: Record<string, Key> = {
+  high: "performance.capacity.uncertainty.high",
+  medium: "performance.capacity.uncertainty.medium",
+  low: "performance.capacity.uncertainty.low",
+};
 
 function estimateText(e: BenchEstimate): string {
   if (e.basis === "none" || e.nMedian === undefined) return t("performance.capacity.estimateNone");
@@ -54,35 +68,56 @@ function estimateText(e: BenchEstimate): string {
 
 function Result({ r, onDelete, deleting }: { r: BenchResult; onDelete: () => void; deleting: boolean }) {
   const verified = r.verdict?.status === "verified";
-  const status = r.uploaded ? (verified ? t("performance.capacity.verified") : t("performance.capacity.unverified")) : t("performance.capacity.local");
+  const status = r.uploaded
+    ? verified
+      ? t("performance.capacity.verified")
+      : t("performance.capacity.unverified")
+    : t("performance.capacity.local");
   return (
     <div className="flex flex-col gap-2">
       <StatusPill
         tone={verified ? "ok" : r.uploaded ? "warn" : "neutral"}
-        label={t(r.more ? "performance.capacity.resultMore" : "performance.capacity.result", { n: fmtNum(r.n), preset: t(PRESET_NAME[r.preset]) })}
+        label={t(r.more ? "performance.capacity.resultMore" : "performance.capacity.result", {
+          n: fmtNum(r.n),
+          preset: t(PRESET_NAME[r.preset]),
+        })}
         detail={status}
       />
       <span className="set-hint">
         {[
           !r.more && t(LIMIT[r.limit]),
-          r.stability !== null && t("performance.capacity.stability", { pct: fmtNum(r.stability / 10, { maximumFractionDigits: 1 }) }),
+          r.stability !== null &&
+            t("performance.capacity.stability", { pct: fmtNum(r.stability / 10, { maximumFractionDigits: 1 }) }),
           r.battery && t("performance.capacity.battery"),
         ]
           .filter(Boolean)
           .join(" · ")}
       </span>
-      {r.verdict && r.verdict.reasons.length > 0 && <span className="set-hint">{t("performance.capacity.reasons", { reasons: r.verdict.reasons.join(", ") })}</span>}
-      {r.uploadError && <span className="set-hint">{t("performance.capacity.uploadFailed", { why: r.uploadError })}</span>}
+      {r.verdict && r.verdict.reasons.length > 0 && (
+        <span className="set-hint">{t("performance.capacity.reasons", { reasons: r.verdict.reasons.join(", ") })}</span>
+      )}
+      {r.uploadError && (
+        <span className="set-hint">{t("performance.capacity.uploadFailed", { why: r.uploadError })}</span>
+      )}
       {r.steps.length > 0 && (
         <ol className="set-hint flex flex-wrap gap-x-3" aria-label={t("performance.capacity.steps")}>
           {r.steps.map((s) => (
-            <li key={s.n}>{t(s.passed ? "performance.capacity.stepOk" : "performance.capacity.stepFail", { n: fmtNum(s.n), fps: fmtNum(s.fps, { maximumFractionDigits: 1 }) })}</li>
+            <li key={s.n}>
+              {t(s.passed ? "performance.capacity.stepOk" : "performance.capacity.stepFail", {
+                n: fmtNum(s.n),
+                fps: fmtNum(s.fps, { maximumFractionDigits: 1 }),
+              })}
+            </li>
           ))}
         </ol>
       )}
       <span className="flex flex-wrap gap-2">
         {r.verdict && (
-          <Button size="sm" icon="copy" onClick={() => void copyText(r.verdict!.settingsCode, t("performance.capacity.codeCopied"))}>
+          <Button
+            size="sm"
+            icon="copy"
+            onClick={() => void copyText(r.verdict!.settingsCode, t("performance.capacity.codeCopied"))}
+          >
             {t("performance.capacity.copyCode")}
           </Button>
         )}
@@ -112,7 +147,8 @@ export function CapacityPanel({ block }: { block?: string }) {
   const alts = useMemo(() => (accounts ?? []).filter((a) => !a.main && a.status !== "invalid"), [accounts]);
   const order = picked.filter((id) => alts.some((a) => a.id === id));
   const fewest = preset === "M" ? 1 : 2;
-  const tooFew = chosen && order.length < fewest ? (fewest === 1 ? t("tuner.block.pick") : t("performance.capacity.pickTwo")) : null;
+  const tooFew =
+    chosen && order.length < fewest ? (fewest === 1 ? t("tuner.block.pick") : t("performance.capacity.pickTwo")) : null;
   const textId = useId();
   const running = status?.running === true;
 
@@ -136,7 +172,10 @@ export function CapacityPanel({ block }: { block?: string }) {
   };
   const stop = () => {
     setBusy("stop");
-    api.benchStop().catch(toastError).finally(() => setBusy(null));
+    api
+      .benchStop()
+      .catch(toastError)
+      .finally(() => setBusy(null));
   };
   const remove = () => {
     setBusy("delete");
@@ -157,7 +196,15 @@ export function CapacityPanel({ block }: { block?: string }) {
     hold: { passed: "…", firstFps: "…", endFps: "…" },
     ac: "…",
     baselineCpuPct: "…",
-    hardware: { cpu: specs?.cpu ?? "…", threads: specs?.threads ?? "…", ramGb: specs ? Math.round(specs.ramMb / 102.4) / 10 : "…", gpu: specs?.gpu ?? "…", vramGb: specs ? Math.round(specs.vramMb / 102.4) / 10 : "…", integrated: specs?.integrated ?? "…", osBuild: "…" },
+    hardware: {
+      cpu: specs?.cpu ?? "…",
+      threads: specs?.threads ?? "…",
+      ramGb: specs ? Math.round(specs.ramMb / 102.4) / 10 : "…",
+      gpu: specs?.gpu ?? "…",
+      vramGb: specs ? Math.round(specs.vramMb / 102.4) / 10 : "…",
+      integrated: specs?.integrated ?? "…",
+      osBuild: "…",
+    },
     roaltVersion: "…",
   };
 
@@ -169,7 +216,12 @@ export function CapacityPanel({ block }: { block?: string }) {
           label={t("performance.capacity.presetLabel")}
           value={preset}
           onChange={(p) => setPreset(p)}
-          options={PRESETS.map((p) => ({ value: p, label: t(PRESET_NAME[p]), title: t(PRESET_HINT[p]), disabled: running }))}
+          options={PRESETS.map((p) => ({
+            value: p,
+            label: t(PRESET_NAME[p]),
+            title: t(PRESET_HINT[p]),
+            disabled: running,
+          }))}
         />
         <span className="set-hint">{t(PRESET_HINT[preset])}</span>
         <Segmented
@@ -181,10 +233,22 @@ export function CapacityPanel({ block }: { block?: string }) {
             { value: "chosen", label: t("performance.scopeChosen"), disabled: running },
           ]}
         />
-        {chosen && <AccountPicker variant="list" accounts={alts} picked={order} onPicked={setPicked} label={t("tuner.sheet.accounts")} />}
+        {chosen && (
+          <AccountPicker
+            variant="list"
+            accounts={alts}
+            picked={order}
+            onPicked={setPicked}
+            label={t("tuner.sheet.accounts")}
+          />
+        )}
         <div className="set-line">
           <span className="set-text min-w-0">
-            {estimate?.preset === preset ? estimateText(estimate.e) : <span className="set-hint">{t("performance.capacity.estimateHint", { host: HOST })}</span>}
+            {estimate?.preset === preset ? (
+              estimateText(estimate.e)
+            ) : (
+              <span className="set-hint">{t("performance.capacity.estimateHint", { host: HOST })}</span>
+            )}
           </span>
           <span className="set-control">
             <Button size="sm" variant="ghost" busy={busy === "estimate"} disabled={busy !== null} onClick={ask}>
@@ -198,7 +262,10 @@ export function CapacityPanel({ block }: { block?: string }) {
               tone="info"
               pulse
               label={t(PHASE[status!.phase])}
-              detail={t("performance.capacity.progress", { n: fmtNum(status!.clients), planned: fmtNum(status!.planned) })}
+              detail={t("performance.capacity.progress", {
+                n: fmtNum(status!.clients),
+                planned: fmtNum(status!.planned),
+              })}
             />
             <span className="set-control">
               <Button size="sm" variant="danger" busy={busy === "stop"} onClick={stop}>
@@ -209,7 +276,11 @@ export function CapacityPanel({ block }: { block?: string }) {
         ) : (
           <span className="flex flex-col gap-1">
             <span>
-              <Button busy={busy === "start"} disabled={busy !== null || tooFew !== null} onClick={() => setConsent(true)}>
+              <Button
+                busy={busy === "start"}
+                disabled={busy !== null || tooFew !== null}
+                onClick={() => setConsent(true)}
+              >
                 {t("performance.capacity.run")}
               </Button>
             </span>
@@ -219,17 +290,33 @@ export function CapacityPanel({ block }: { block?: string }) {
         {status?.error && !running && <StatusPill tone="err" label={status.error} />}
         {status?.last && !running && <Result r={status.last} onDelete={remove} deleting={busy === "delete"} />}
       </div>
-      <Dialog open={consent} onClose={() => setConsent(false)} title={t("performance.capacity.consentTitle")} width={520} describedBy={textId}>
+      <Dialog
+        open={consent}
+        onClose={() => setConsent(false)}
+        title={t("performance.capacity.consentTitle")}
+        width={520}
+        describedBy={textId}
+      >
         <div className="flex flex-col gap-3">
-          <p id={textId} className="set-text">{t("performance.capacity.consentText", { host: HOST })}</p>
-          <pre className="text-xs overflow-auto max-h-60 rounded-md p-2 bg-surface-3 select-text" tabIndex={0} aria-label={t("performance.capacity.consentData")}>
+          <p id={textId} className="set-text">
+            {t("performance.capacity.consentText", { host: HOST })}
+          </p>
+          <pre
+            className="text-xs overflow-auto max-h-60 rounded-md p-2 bg-surface-3 select-text"
+            tabIndex={0}
+            aria-label={t("performance.capacity.consentData")}
+          >
             {JSON.stringify(upload, null, 2)}
           </pre>
           <p className="set-hint">{t("performance.capacity.consentLocal")}</p>
           <div className="flex flex-wrap justify-end gap-2">
-            <Button variant="ghost" onClick={() => setConsent(false)}>{t("common.cancel")}</Button>
+            <Button variant="ghost" onClick={() => setConsent(false)}>
+              {t("common.cancel")}
+            </Button>
             <Button onClick={() => start(false)}>{t("performance.capacity.runLocal")}</Button>
-            <Button variant="primary" onClick={() => start(true)}>{t("performance.capacity.runUpload")}</Button>
+            <Button variant="primary" onClick={() => start(true)}>
+              {t("performance.capacity.runUpload")}
+            </Button>
           </div>
         </div>
       </Dialog>

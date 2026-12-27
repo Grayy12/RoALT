@@ -27,7 +27,11 @@ function Section({ label, ids = [], sub, block, children }: SectionProps) {
   if (!children && ids.length > 0 && ids.every((id) => !shown(entry(id), ctx))) return null;
   return (
     <section className="set-section" aria-labelledby={label && heading} data-block={block}>
-      {label && <Heading id={heading} className="section-title set-heading">{t(label)}</Heading>}
+      {label && (
+        <Heading id={heading} className="section-title set-heading">
+          {t(label)}
+        </Heading>
+      )}
       <div className="panel set-group">
         {ids.map((id) => {
           const when = entry(id).when;

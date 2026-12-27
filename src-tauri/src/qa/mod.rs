@@ -15,8 +15,8 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::App;
 use crate::commands::now_ms;
 use crate::error::{AppError, Result};
-use crate::self_update::hex_key;
 use crate::model::{QaCode, QaStatus, QaUser};
+use crate::self_update::hex_key;
 use crate::storage::Db;
 
 pub use gate::{Build, MAX_INSTALLER};
@@ -44,8 +44,24 @@ const CLOCK_SLACK_S: i64 = 5 * 60;
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 const RETRY_LOCKED: Duration = Duration::from_secs(60);
 const WHILE_LOCKED: &[&str] = &[
-    "qa_status", "qa_sign_in", "qa_code_start", "qa_code_finish", "qa_sign_out", "qa_back_to_stable", "vault_status", "settings_get", "settings_set", "platform_caps", "background_get", "online_ping",
-    "remote_status", "app_quit", "window_to_tray", "splash_done", "extras", "app_activity",
+    "qa_status",
+    "qa_sign_in",
+    "qa_code_start",
+    "qa_code_finish",
+    "qa_sign_out",
+    "qa_back_to_stable",
+    "vault_status",
+    "settings_get",
+    "settings_set",
+    "platform_caps",
+    "background_get",
+    "online_ping",
+    "remote_status",
+    "app_quit",
+    "window_to_tray",
+    "splash_done",
+    "extras",
+    "app_activity",
 ];
 
 static STARTED_LOCKED: OnceLock<bool> = OnceLock::new();
@@ -80,13 +96,17 @@ impl From<gate::Fail> for AppError {
             gate::Fail::Ended => tr!("Your QA sign-in ended. Sign in again."),
             gate::Fail::NotQa => tr!("This Roblox account isn't QA in RoALT Community."),
             gate::Fail::BadCode => tr!("Roblox didn't accept the sign-in. Try again."),
-            gate::Fail::CodeMissing => tr!("RoALT can't see the code in your Roblox About text yet. Check that you saved it and that everyone can see your bio, then try again."),
+            gate::Fail::CodeMissing => tr!(
+                "RoALT can't see the code in your Roblox About text yet. Check that you saved it and that everyone can see your bio, then try again."
+            ),
             gate::Fail::CodeExpired => tr!("This code has run out. Close this and get a new one."),
             gate::Fail::Busy => tr!("Too many sign-in attempts. Try again in a few minutes."),
             gate::Fail::Gone => tr!("This QA build was withdrawn."),
             gate::Fail::Mismatch => tr!("The downloaded QA build didn't match what the QA server listed."),
             gate::Fail::Roblox => tr!("RoALT's QA server can't get an answer from Roblox. Try again later."),
-            gate::Fail::Unreachable => tr!("RoALT can't connect to its QA server. Your network, VPN or antivirus may be blocking it. Try another network or a VPN."),
+            gate::Fail::Unreachable => tr!(
+                "RoALT can't connect to its QA server. Your network, VPN or antivirus may be blocking it. Try another network or a VPN."
+            ),
             gate::Fail::Down => tr!("RoALT's QA server had a problem. Try again later."),
         })
     }
@@ -109,7 +129,12 @@ fn machine() -> &'static str {
     GUID.get_or_init(|| {
         #[cfg(windows)]
         {
-            crate::launcher::client::reg_string(windows::Win32::System::Registry::HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Cryptography", Some("MachineGuid")).unwrap_or_default()
+            crate::launcher::client::reg_string(
+                windows::Win32::System::Registry::HKEY_LOCAL_MACHINE,
+                r"SOFTWARE\Microsoft\Cryptography",
+                Some("MachineGuid"),
+            )
+            .unwrap_or_default()
         }
         #[cfg(not(windows))]
         {
@@ -120,7 +145,9 @@ fn machine() -> &'static str {
 
 fn bound(random: &str, machine: &str) -> String {
     let hash = Sha256::digest(format!("{machine}:{random}"));
-    uuid::Builder::from_random_bytes(hash[..16].try_into().expect("a SHA-256 has 16 bytes to spare")).into_uuid().to_string()
+    uuid::Builder::from_random_bytes(hash[..16].try_into().expect("a SHA-256 has 16 bytes to spare"))
+        .into_uuid()
+        .to_string()
 }
 
 fn install(db: &Db) -> Result<String> {
@@ -142,7 +169,8 @@ fn lease_user(lease: &str, key: &[u8; 64], install: &str, now_s: i64, seen_s: i6
         return None;
     }
     let c: Claims = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(body).ok()?).ok()?;
-    (c.v == 1 && c.install == install && now_s >= c.iat.max(seen_s) - CLOCK_SLACK_S && now_s < c.exp).then_some((QaUser { id: c.sub, name: c.name }, c.exp))
+    (c.v == 1 && c.install == install && now_s >= c.iat.max(seen_s) - CLOCK_SLACK_S && now_s < c.exp)
+        .then_some((QaUser { id: c.sub, name: c.name }, c.exp))
 }
 
 fn lease(db: &Db) -> Option<(QaUser, i64)> {
@@ -226,7 +254,10 @@ fn remember_stable_schema(db: &Db) {
 fn restart_if_changed(app: &AppHandle) {
     let now = locked(&app.state::<App>().db);
     if STARTED_LOCKED.get().is_some_and(|&was| was != now) {
-        log::warn!("QA: this build is now {}, restarting so background work matches", if now { "locked" } else { "unlocked" });
+        log::warn!(
+            "QA: this build is now {}, restarting so background work matches",
+            if now { "locked" } else { "unlocked" }
+        );
         app.restart();
     }
 }
@@ -265,7 +296,12 @@ fn emit(app: &AppHandle) {
 }
 
 fn way_back(s: &App, start_fresh: bool) -> Result<Option<restore::Data>> {
-    Ok(restore::plan(s.db.schema_version()?, restore::preqa(&snapshots(&s.data_dir)), read(&s.db, STABLE_SCHEMA_KEY), start_fresh))
+    Ok(restore::plan(
+        s.db.schema_version()?,
+        restore::preqa(&snapshots(&s.data_dir)),
+        read(&s.db, STABLE_SCHEMA_KEY),
+        start_fresh,
+    ))
 }
 
 fn forget(db: &Db) -> Result<()> {
@@ -526,7 +562,11 @@ mod tests {
         assert_eq!(lease_user(&format!("{longer}.{sig}"), &pk, INSTALL, NOW + 100 * 3600, 0), None, "tampered claims");
         let mut flipped = URL_SAFE_NO_PAD.decode(sig).unwrap();
         flipped[5] ^= 1;
-        assert_eq!(lease_user(&format!("{body}.{}", URL_SAFE_NO_PAD.encode(flipped)), &pk, INSTALL, NOW, 0), None, "tampered signature");
+        assert_eq!(
+            lease_user(&format!("{body}.{}", URL_SAFE_NO_PAD.encode(flipped)), &pk, INSTALL, NOW, 0),
+            None,
+            "tampered signature"
+        );
         for bad in ["", ".", body, "x.y", &format!("{body}.{sig}.x")] {
             assert_eq!(lease_user(bad, &pk, INSTALL, NOW, 0), None, "{bad:?}");
         }
@@ -540,7 +580,11 @@ mod tests {
         let good = sign(&sk, &claims(INSTALL, NOW, NOW + 72 * 3600));
         assert!(lease_user(&good, &pk, INSTALL, NOW + 3600, NOW + 3600).is_some());
         assert!(lease_user(&good, &pk, INSTALL, NOW + 3600 - CLOCK_SLACK_S, NOW + 3600).is_some(), "a little drift");
-        assert_eq!(lease_user(&good, &pk, INSTALL, NOW + 10, NOW + 3600), None, "clock set back after RoALT saw a later time");
+        assert_eq!(
+            lease_user(&good, &pk, INSTALL, NOW + 10, NOW + 3600),
+            None,
+            "clock set back after RoALT saw a later time"
+        );
     }
 
     #[test]
@@ -582,7 +626,11 @@ mod tests {
         remember(&db, Seen { until: NOW + RETRY_FAILED_MS, ids: ids.to_vec(), visible: false });
         assert_eq!(known_visible(&db, &ids, NOW + RETRY_FAILED_MS), None, "a failed lookup is retried after an hour");
         assert_eq!(known_visible(&db, &ids, NOW), Some(false));
-        db.set_setting_value(SESSION_KEY, Some(&json(&Session { token: "t".into(), user: QaUser { id: "5".into(), name: "n".into() } }))).unwrap();
+        db.set_setting_value(
+            SESSION_KEY,
+            Some(&json(&Session { token: "t".into(), user: QaUser { id: "5".into(), name: "n".into() } })),
+        )
+        .unwrap();
         assert_eq!(known_visible(&db, &ids, NOW), Some(true), "signed in");
         forget(&db).unwrap();
         assert_eq!(known_visible(&db, &ids, NOW), Some(BUILD));

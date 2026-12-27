@@ -25,7 +25,10 @@ for (const [from, to, way] of [
   const run = trip(from, to);
   assert.ok(run.t < 1, `${way}: rests within 1 s (took ${run.t.toFixed(2)} s)`);
   assert.deepEqual([run.l, run.r], to, `${way}: rests exactly on its goal`);
-  assert.ok(run.lead < 0.08 * distance, `${way}: the leading edge overshoots ${run.lead.toFixed(1)} px, under 8% of ${distance}`);
+  assert.ok(
+    run.lead < 0.08 * distance,
+    `${way}: the leading edge overshoots ${run.lead.toFixed(1)} px, under 8% of ${distance}`,
+  );
   assert.ok(run.trail <= run.lead, `${way}: the trailing edge overshoots less (${run.trail.toFixed(1)} px)`);
 }
 

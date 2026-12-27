@@ -25,7 +25,26 @@ export function Counted({ k, n }: { k: Key; n: number }) {
   );
 }
 
-export function AccountsToolbar({ total, selected, groups, playable, friendable, mainSkipped, checking, befriending, onCheckAll, onCheck, onExport, onAdd, onPlay, onBefriend, onAddToGroup, onEdit, onRemove, onClear }: {
+export function AccountsToolbar({
+  total,
+  selected,
+  groups,
+  playable,
+  friendable,
+  mainSkipped,
+  checking,
+  befriending,
+  onCheckAll,
+  onCheck,
+  onExport,
+  onAdd,
+  onPlay,
+  onBefriend,
+  onAddToGroup,
+  onEdit,
+  onRemove,
+  onClear,
+}: {
   total: number;
   selected: number[];
   groups: Group[];
@@ -52,7 +71,8 @@ export function AccountsToolbar({ total, selected, groups, playable, friendable,
   const set = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     const el = root.current;
-    if (el?.contains(document.activeElement)) el.querySelector<HTMLElement>(n > 0 ? "[data-sel]" : "[data-rest]")?.focus();
+    if (el?.contains(document.activeElement))
+      el.querySelector<HTMLElement>(n > 0 ? "[data-sel]" : "[data-rest]")?.focus();
   }, [n > 0]);
 
   const [fold, setFold] = useState(false);
@@ -88,7 +108,12 @@ export function AccountsToolbar({ total, selected, groups, playable, friendable,
 
   const groupItems =
     groups.length === 0 ? (
-      <div role="menuitem" aria-disabled="true" tabIndex={-1} className="menu-item max-w-64 whitespace-normal text-[13px] text-fg-3">
+      <div
+        role="menuitem"
+        aria-disabled="true"
+        tabIndex={-1}
+        className="menu-item max-w-64 whitespace-normal text-[13px] text-fg-3"
+      >
         {t("accounts.noGroupsMenu")}
       </div>
     ) : (
@@ -106,7 +131,16 @@ export function AccountsToolbar({ total, selected, groups, playable, friendable,
     <>
       {total > 0 && (
         <>
-          <Button variant="ghost" size="md" icon="refresh" busy={checking} data-rest data-tip={t("accounts.validateAll")} data-tip-kbd="Ctrl+R" onClick={onCheckAll}>
+          <Button
+            variant="ghost"
+            size="md"
+            icon="refresh"
+            busy={checking}
+            data-rest
+            data-tip={t("accounts.validateAll")}
+            data-tip-kbd="Ctrl+R"
+            onClick={onCheckAll}
+          >
             {checking ? t("accounts.validating") : t("accounts.validateAll")}
           </Button>
           <Button variant="ghost" size="md" icon="download" onClick={() => onExport(null)}>
@@ -114,7 +148,15 @@ export function AccountsToolbar({ total, selected, groups, playable, friendable,
           </Button>
         </>
       )}
-      <Button variant="primary" size="md" icon="plus" data-rest={total === 0 || undefined} data-tip={t("accounts.add.title")} data-tip-kbd="Ctrl+N" onClick={onAdd}>
+      <Button
+        variant="primary"
+        size="md"
+        icon="plus"
+        data-rest={total === 0 || undefined}
+        data-tip={t("accounts.add.title")}
+        data-tip-kbd="Ctrl+N"
+        onClick={onAdd}
+      >
         {t("accounts.add.title")}
       </Button>
     </>
@@ -195,13 +237,25 @@ export function AccountsToolbar({ total, selected, groups, playable, friendable,
           )}
         />
       </div>
-      <Popover id={GROUP_MENU} anchor={groupMenu.name} placement="below-end" role="menu" label={t("accounts.addToGroup")}>
+      <Popover
+        id={GROUP_MENU}
+        anchor={groupMenu.name}
+        placement="below-end"
+        role="menu"
+        label={t("accounts.addToGroup")}
+      >
         {groupItems}
       </Popover>
       <Popover id={MORE_MENU} anchor={moreMenu.name} placement="below-end" role="menu" label={t("home.more")}>
-        <MenuItem icon="accounts" disabled={!canBefriend} onSelect={befriend}>{t("accounts.befriendEllipsis")}</MenuItem>
-        <MenuItem icon="download" onSelect={() => onExport(selected)}>{t("accounts.exportCookiesEllipsis")}</MenuItem>
-        <MenuItem icon="pencil" onSelect={onEdit}>{t("accounts.bulk.edit")}</MenuItem>
+        <MenuItem icon="accounts" disabled={!canBefriend} onSelect={befriend}>
+          {t("accounts.befriendEllipsis")}
+        </MenuItem>
+        <MenuItem icon="download" onSelect={() => onExport(selected)}>
+          {t("accounts.exportCookiesEllipsis")}
+        </MenuItem>
+        <MenuItem icon="pencil" onSelect={onEdit}>
+          {t("accounts.bulk.edit")}
+        </MenuItem>
         <MenuSeparator />
         <MenuLabel>{t("accounts.addToGroup")}</MenuLabel>
         {groupItems}

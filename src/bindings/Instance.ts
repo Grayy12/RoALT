@@ -8,12 +8,4 @@ import type { NextAction } from "./NextAction";
 import type { ReasonAdvice } from "./ReasonAdvice";
 import type { Tuned } from "./Tuned";
 
-export type Instance = { id: string, accountId: number, pid: number, state: InstanceState, target: LaunchTarget, placeId: number | null, jobId: string | null, startedAt: number, endedAt: number | null, viaBootstrapper: boolean, note: string | null, rejoins: number, limits: Limits, antiAfk: boolean, afkAt: number | null, throttled: boolean, micro: boolean, 
-/**
- * The FPS cap picked for this launch alone, which a rejoin or move passes on; not always the cap in force.
- */
-fpsCap: number | null, 
-/**
- * None when the client kept its own Roblox setting.
- */
-fpsInForce: number | null, fpsSource: FpsSource, relaunching: boolean, relaunchProblem: string | null, signInProblem: boolean, appliedLimits: Limits, held: boolean, advice: ReasonAdvice | null, next: Array<NextAction>, gpu: Gpu | null, gpuAdapter: string | null, tuned: Tuned | null, };
+export type Instance = { id: string, accountId: number, pid: number, state: InstanceState, target: LaunchTarget, placeId: number | null, jobId: string | null, startedAt: number, endedAt: number | null, viaBootstrapper: boolean, note: string | null, rejoins: number, limits: Limits, antiAfk: boolean, afkAt: number | null, throttled: boolean, micro: boolean, fpsCap: number | null, fpsInForce: number | null, fpsSource: FpsSource, relaunching: boolean, relaunchProblem: string | null, signInProblem: boolean, appliedLimits: Limits, held: boolean, advice: ReasonAdvice | null, next: Array<NextAction>, gpu: Gpu | null, gpuAdapter: string | null, tuned: Tuned | null, };

@@ -83,7 +83,11 @@ export function ModsView() {
               </div>
             </div>
             <div className="set-control">
-              <Switch checked={on} label={t("mods.useMods")} onChange={(v) => setSettings.mutate({ modsOn: v }, { onSuccess: () => void refresh() })} />
+              <Switch
+                checked={on}
+                label={t("mods.useMods")}
+                onChange={(v) => setSettings.mutate({ modsOn: v }, { onSuccess: () => void refresh() })}
+              />
             </div>
           </div>
         </div>
@@ -163,8 +167,16 @@ function ModList({ mods, dimmed }: { mods: ModItem[]; dimmed: boolean }) {
 
   return (
     <>
-      <span className="sr-only" aria-live="polite">{drag.moved}</span>
-      <div ref={drag.grid as Ref<HTMLDivElement>} className="mods-list sort-col" data-dimmed={dimmed || undefined} aria-label={t("mods.listLabel")} role="list">
+      <span className="sr-only" aria-live="polite">
+        {drag.moved}
+      </span>
+      <div
+        ref={drag.grid as Ref<HTMLDivElement>}
+        className="mods-list sort-col"
+        data-dimmed={dimmed || undefined}
+        aria-label={t("mods.listLabel")}
+        role="list"
+      >
         {mods.map((m) => (
           <ModRow
             key={m.id}
@@ -182,7 +194,15 @@ function ModList({ mods, dimmed }: { mods: ModItem[]; dimmed: boolean }) {
   );
 }
 
-function ModRow({ mod, grip, onToggle }: { mod: ModItem; grip: ReturnType<ReturnType<typeof useGridDrag>["grip"]>; onToggle: (on: boolean) => void }) {
+function ModRow({
+  mod,
+  grip,
+  onToggle,
+}: {
+  mod: ModItem;
+  grip: ReturnType<ReturnType<typeof useGridDrag>["grip"]>;
+  onToggle: (on: boolean) => void;
+}) {
   const qc = useQueryClient();
   const more = useAnchor();
   const menuId = `mod-${mod.id}`;
@@ -226,9 +246,13 @@ function ModRow({ mod, grip, onToggle }: { mod: ModItem; grip: ReturnType<Return
       <Switch checked={mod.on} label={mod.name} onChange={onToggle} />
       <IconButton icon="dots" label={t("home.more")} popoverTarget={menuId} style={more.style} />
       <Popover id={menuId} anchor={more.name} placement="below-end" role="menu" label={t("home.more")}>
-        <MenuItem icon="upload" onSelect={() => void exportZip()}>{t("mods.export")}</MenuItem>
+        <MenuItem icon="upload" onSelect={() => void exportZip()}>
+          {t("mods.export")}
+        </MenuItem>
         <MenuSeparator />
-        <MenuItem icon="trash" danger onSelect={() => setRemoving(true)}>{t("mods.remove")}</MenuItem>
+        <MenuItem icon="trash" danger onSelect={() => setRemoving(true)}>
+          {t("mods.remove")}
+        </MenuItem>
       </Popover>
       <ConfirmDialog
         open={removing}

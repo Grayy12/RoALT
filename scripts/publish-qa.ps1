@@ -1,15 +1,3 @@
-<#
-.SYNOPSIS
-  Publishes a QA build made by build-installer.ps1 -Qa: uploads the installer and its .sig to the
-  private R2 bucket, then points qa/latest.json at it. Testers on the QA channel are offered it at
-  their next update check. Refused in CI.
-
-.PARAMETER Version
-  The QA version, like 1.8.0-qa.2. Default: the newest RoALT-Setup-*-qa.*.exe in dist-installer\.
-
-.PARAMETER Notes
-  What testers should try in this build; shown with the update.
-#>
 param([string]$Version, [string]$Notes = '')
 
 $ErrorActionPreference = 'Stop'

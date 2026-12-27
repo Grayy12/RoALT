@@ -6,7 +6,6 @@ use zeroize::Zeroizing;
 use super::{Kdf, Secret};
 use crate::error::{AppError, Result};
 
-/// RFC 9106 second recommendation: 64 MiB, 3 passes, 4 lanes.
 pub const DEFAULT_M_KIB: u32 = 64 * 1024;
 pub const DEFAULT_T: u32 = 3;
 pub const DEFAULT_P: u32 = 4;
@@ -15,7 +14,6 @@ const NONCE_LEN: usize = 12;
 
 pub fn random_bytes<const N: usize>() -> [u8; N] {
     let mut b = [0u8; N];
-    // ProcessPrng (Windows 10+) is documented never to fail, so there is nothing to recover.
     getrandom::fill(&mut b).expect("OS random number generator failed");
     b
 }
@@ -27,7 +25,6 @@ pub fn new_kdf() -> Kdf {
 
 #[cfg(not(test))]
 const COST: (u32, u32, u32) = (DEFAULT_M_KIB, DEFAULT_T, DEFAULT_P);
-// Unoptimised Argon2 takes ~3 s at the default cost, so tests derive with a cheap one.
 #[cfg(test)]
 const COST: (u32, u32, u32) = (1024, 1, 1);
 
@@ -159,7 +156,17 @@ mod tests {
         for raw in ["abc-def-234", "ABCDEF234", " abc def 234\r\n", "a-b-c-d-e-f-2-3-4"] {
             assert_eq!(normalize_code(raw).unwrap().expose(), "ABC-DEF-234", "{raw:?}");
         }
-        for raw in ["", "ABC-DEF-23", "ABC-DEF-2345", "ABC-DEF-230", "OBC-DEF-234", "ILC-DEF-234", "ÄBC-DEF-234", "ABC_DEF_234", "Hello world, this is text"] {
+        for raw in [
+            "",
+            "ABC-DEF-23",
+            "ABC-DEF-2345",
+            "ABC-DEF-230",
+            "OBC-DEF-234",
+            "ILC-DEF-234",
+            "ÄBC-DEF-234",
+            "ABC_DEF_234",
+            "Hello world, this is text",
+        ] {
             assert!(normalize_code(raw).is_none(), "{raw:?}");
         }
     }

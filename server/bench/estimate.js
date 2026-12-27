@@ -56,7 +56,13 @@ export function estimate(query, verified) {
   const exact = verified.filter((r) => r.hw_key === key).map((r) => r.n);
   if (exact.length > 0) {
     const kept = withoutOutliers(exact);
-    return { n_p25: Math.floor(quantile(kept, 0.25)), n_median: Math.floor(quantile(kept, 0.5)), samples: kept.length, uncertainty: uncertainty(kept.length), basis: "exact" };
+    return {
+      n_p25: Math.floor(quantile(kept, 0.25)),
+      n_median: Math.floor(quantile(kept, 0.5)),
+      samples: kept.length,
+      uncertainty: uncertainty(kept.length),
+      basis: "exact",
+    };
   }
   if (verified.length === 0) return { basis: "none" };
   const scale = standardize([...verified, query]);
@@ -67,5 +73,11 @@ export function estimate(query, verified) {
     .slice(0, NEIGHBOURS)
     .map((r) => r.n)
     .sort((a, b) => a - b);
-  return { n_p25: Math.floor(quantile(near, 0.25)), n_median: Math.floor(quantile(near, 0.5)), samples: near.length, uncertainty: "high", basis: "similar" };
+  return {
+    n_p25: Math.floor(quantile(near, 0.25)),
+    n_median: Math.floor(quantile(near, 0.5)),
+    samples: near.length,
+    uncertainty: "high",
+    basis: "similar",
+  };
 }

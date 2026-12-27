@@ -52,7 +52,10 @@ function openDb(): Promise<IDBDatabase> {
       resolve(db);
     };
     req.onerror = () => reject(req.error);
-    req.onblocked = () => reject(new Error("Encrypted storage is held by another tab of this dashboard. Close the other tabs and try again."));
+    req.onblocked = () =>
+      reject(
+        new Error("Encrypted storage is held by another tab of this dashboard. Close the other tabs and try again."),
+      );
   }).catch((err: unknown) => {
     opened = null;
     throw err;
@@ -110,7 +113,12 @@ export async function newDeviceIdentity(): Promise<DeviceIdentity> {
 
 function isDevice(v: unknown): v is PairedDevice {
   const d = v as Partial<PairedDevice> | null;
-  return !!d && typeof d.deviceId === "string" && typeof d.roomToken === "string" && d.keyPair?.privateKey instanceof CryptoKey;
+  return (
+    !!d &&
+    typeof d.deviceId === "string" &&
+    typeof d.roomToken === "string" &&
+    d.keyPair?.privateKey instanceof CryptoKey
+  );
 }
 
 function isPairedPc(v: unknown): v is PairedPc {
@@ -143,9 +151,17 @@ export async function loadPairedPcs(): Promise<PairedPc[]> {
   });
 }
 
-const deviceOf = (p: PairedPc): PairedDevice => ({ deviceId: p.deviceId, keyPair: p.keyPair, roomToken: p.roomToken, role: p.role });
+const deviceOf = (p: PairedPc): PairedDevice => ({
+  deviceId: p.deviceId,
+  keyPair: p.keyPair,
+  roomToken: p.roomToken,
+  role: p.role,
+});
 
-export function devicesReplacedBy(list: PairedPc[], pc: Pick<PairedPc, "pcId" | "pcPubB64" | "deviceId">): PairedDevice[] {
+export function devicesReplacedBy(
+  list: PairedPc[],
+  pc: Pick<PairedPc, "pcId" | "pcPubB64" | "deviceId">,
+): PairedDevice[] {
   const old = list.find((p) => p.pcId === pc.pcId && p.pcPubB64 === pc.pcPubB64 && p.deviceId !== pc.deviceId);
   return old ? [deviceOf(old), ...(old.previous ? [old.previous] : [])].filter((d) => d.deviceId !== pc.deviceId) : [];
 }
@@ -208,7 +224,8 @@ export function isOfficialDashboard(): boolean {
 export function relayFor(at: Pick<Location, "hostname" | "host" | "search">): string {
   if (at.hostname === OFFICIAL_HOST) return `wss://${OFFICIAL_HOST}/ws/remote`;
   const param = new URLSearchParams(at.search).get("relay");
-  if (param && (param.startsWith("wss://") || param.startsWith("ws://localhost") || param.startsWith("ws://127.0.0.1"))) return param;
+  if (param && (param.startsWith("wss://") || param.startsWith("ws://localhost") || param.startsWith("ws://127.0.0.1")))
+    return param;
   const local = at.hostname === "localhost" || at.hostname === "127.0.0.1";
   return local ? "ws://127.0.0.1:8788/ws/remote" : `wss://${at.host}/ws/remote`;
 }

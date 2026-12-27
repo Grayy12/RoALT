@@ -1,5 +1,5 @@
 import type { Dispatch, SetStateAction } from "react";
-import { api, type ErrorPayload, type LaunchTarget, type ParsedInput, type UserRef } from "../../api";
+import { api, type ErrorPayload, type Instance, type LaunchTarget, type ParsedInput, type UserRef } from "../../api";
 import { t } from "../../i18n";
 import { copyText } from "../../ui/Toast";
 
@@ -36,6 +36,8 @@ export function targetText(t: LaunchTarget): string {
       return `roblox://navigation/game_details?gameId=${t.universeId}`;
     case "followUser":
       return `roblox://experiences/start?userId=${t.userId}`;
+    case "home":
+      return "roblox://navigation/home";
   }
 }
 
@@ -50,15 +52,24 @@ export function copyRoaltLink(target: LaunchTarget) {
   if (link) void copyText(link, t("share.copied"));
 }
 
+export const returnTarget = (i: Pick<Instance, "target" | "placeId">): LaunchTarget =>
+  i.target.kind === "home" && i.placeId ? { kind: "place", placeId: i.placeId, launchData: null } : i.target;
+
+export const showsAsLook = (t: LaunchTarget) => t.kind === "privateAccess" || t.kind === "home";
+
 export function draftFor(target: LaunchTarget, favId: number | null = null, note: string | null = null): Draft {
-  const look = target.kind === "privateAccess" ? describeTarget(target) : null;
-  const text = look ? `${look.kind} · ${look.detail}` : targetText(target);
+  const text = showsAsLook(target) ? lookText(describeTarget(target)) : targetText(target);
   return { ...EMPTY_DRAFT, text, parsed: { text, value: { kind: "target", target } }, favId, note };
 }
 
 export function draftForUser(ref: UserRef): Draft {
   const text = `@${ref.username}`;
-  return { ...EMPTY_DRAFT, text, parsed: { text, value: { kind: "username", name: ref.username } }, user: { name: ref.username, ref } };
+  return {
+    ...EMPTY_DRAFT,
+    text,
+    parsed: { text, value: { kind: "username", name: ref.username } },
+    user: { name: ref.username, ref },
+  };
 }
 
 export function placeOf(s: string): number | null {
@@ -71,6 +82,8 @@ export const targetPlace = (tg: LaunchTarget): number | null => ("placeId" in tg
 
 export type Tone = "ok" | "info" | "bad";
 export type Look = { kind: string; detail: string; tone: Tone };
+
+export const lookText = (look: Pick<Look, "kind" | "detail">) => [look.kind, look.detail].filter(Boolean).join(" · ");
 
 const job = (j: string) => `${j.slice(0, 8)}…${j.slice(-4)}`;
 const ok = (kind: string, detail: string): Look => ({ kind, detail, tone: "ok" });
@@ -97,13 +110,28 @@ const withGame = (detail: string, gameName?: string | null) => (gameName ? `${ga
 export function describeTarget(tg: LaunchTarget, gameName?: string | null): Look {
   switch (tg.kind) {
     case "place":
-      return ok(t("launch.target.game"), withGame(t(tg.launchData ? "launch.target.placeWithData" : "launch.target.place", { place: tg.placeId }), gameName));
+      return ok(
+        t("launch.target.game"),
+        withGame(
+          t(tg.launchData ? "launch.target.placeWithData" : "launch.target.place", { place: tg.placeId }),
+          gameName,
+        ),
+      );
     case "server":
-      return ok(t("launch.target.server"), withGame(t("launch.target.placeJob", { place: tg.placeId, job: job(tg.jobId) }), gameName));
+      return ok(
+        t("launch.target.server"),
+        withGame(t("launch.target.placeJob", { place: tg.placeId, job: job(tg.jobId) }), gameName),
+      );
     case "privateLink":
-      return ok(t("launch.target.privateServer"), withGame(t("launch.target.linkCode", { place: tg.placeId }), gameName));
+      return ok(
+        t("launch.target.privateServer"),
+        withGame(t("launch.target.linkCode", { place: tg.placeId }), gameName),
+      );
     case "privateAccess":
-      return ok(t("launch.target.privateServer"), withGame(t("launch.target.accessCode", { place: tg.placeId }), gameName));
+      return ok(
+        t("launch.target.privateServer"),
+        withGame(t("launch.target.accessCode", { place: tg.placeId }), gameName),
+      );
     case "shareLink":
       return ok(t("launch.target.shareLink"), shareLinkDetail(tg.linkType));
     case "shareLinkV2":
@@ -112,6 +140,8 @@ export function describeTarget(tg: LaunchTarget, gameName?: string | null): Look
       return ok(t("launch.target.game"), t("launch.target.universe", { universe: tg.universeId }));
     case "followUser":
       return ok(t("launch.target.joinUser"), t("launch.target.user", { user: tg.userId }));
+    case "home":
+      return ok(t("launch.target.home"), "");
   }
 }
 
@@ -121,10 +151,18 @@ function describe(p: ParsedInput, place: number | null, user: UserRef | null, ga
       return describeTarget(p.target, gameName);
     case "jobIdOnly":
       return place === null
-        ? { kind: t("launch.target.server"), detail: t("launch.target.jobNeedsPlace", { job: job(p.jobId) }), tone: "info" }
+        ? {
+            kind: t("launch.target.server"),
+            detail: t("launch.target.jobNeedsPlace", { job: job(p.jobId) }),
+            tone: "info",
+          }
         : ok(t("launch.target.server"), withGame(t("launch.target.placeJob", { place, job: job(p.jobId) }), gameName));
     case "username":
-      return { kind: t("launch.target.joinUser"), detail: `@${p.name}${user ? ` (${user.displayName})` : ""}`, tone: user ? "ok" : "info" };
+      return {
+        kind: t("launch.target.joinUser"),
+        detail: `@${p.name}${user ? ` (${user.displayName})` : ""}`,
+        tone: user ? "ok" : "info",
+      };
     case "invalid":
       return { kind: t("launch.target.notRecognised"), detail: p.reason, tone: "bad" };
     case "unsupported":
@@ -136,7 +174,7 @@ const userFor = (d: Draft, name: string) =>
   d.user && d.user.name.toLowerCase() === name.toLowerCase() ? d.user.ref : null;
 
 export function readDraft(d: Draft, gameName?: string | null) {
-  const parsed = d.text.trim() ? d.parsed?.value ?? null : null;
+  const parsed = d.text.trim() ? (d.parsed?.value ?? null) : null;
   const place = placeOf(d.place);
   const user = parsed?.kind === "username" ? userFor(d, parsed.name) : null;
   const look = parsed && describe(parsed, place, user, gameName);
@@ -146,7 +184,11 @@ export function readDraft(d: Draft, gameName?: string | null) {
 
 const invalid = (message: string): ErrorPayload => ({ kind: "invalid", message });
 
-export async function resolveTarget(d: Draft, setDraft: Dispatch<SetStateAction<Draft>>, onLookup?: (name: string) => void): Promise<LaunchTarget> {
+export async function resolveTarget(
+  d: Draft,
+  setDraft: Dispatch<SetStateAction<Draft>>,
+  onLookup?: (name: string) => void,
+): Promise<LaunchTarget> {
   const p = d.parsed?.text === d.text ? d.parsed.value : await api.targetParse(d.text);
   switch (p.kind) {
     case "target":

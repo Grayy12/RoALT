@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { applyAccent, contrast, GROUNDS } from "../app/theme";
+import { applyAccent, GROUNDS } from "../app/theme";
 import { Button, IconButton } from "../ui/Button";
 import { Chip, Disclosure, Kbd, Skeleton } from "../ui/Bits";
 import { OffOrNumberField, NumberField, Segmented, Switch, TextField } from "../ui/controls";
@@ -15,44 +15,7 @@ import { RANGES } from "../ui/ranges";
 import { StatusPill, type Tone } from "../ui/Status";
 import { Tabs } from "../ui/Tabs";
 import { toast } from "../ui/Toast";
-
-const PAIRS: [string, string, number][] = [
-  ["--fg", "--ground", 4.5], ["--fg-2", "--ground", 4.5], ["--fg-3", "--ground", 4.5], ["--fg-3", "--surface-1", 4.5], ["--fg-3", "--surface-2", 4.5],
-  ["--fg", "--surface-3", 4.5], ["--fg-2", "--surface-3", 4.5], ["--on-accent", "--accent", 4.5], ["--accent", "--island", 3],
-  ["--edge", "--ground", 3], ["--edge", "--surface-2", 3], ["--focus", "--ground", 3], ["--ok", "--ground", 4.5], ["--info", "--ground", 4.5],
-  ["--attention", "--ground", 4.5], ["--warn", "--ground", 4.5], ["--err", "--ground", 4.5],
-];
-
-function hex(v: string) {
-  const c = document.createElement("span");
-  c.style.color = v;
-  document.body.append(c);
-  const rgb = getComputedStyle(c).color.match(/\d+/g)!.slice(0, 3).map(Number);
-  c.remove();
-  return `#${rgb.map((n) => n.toString(16).padStart(2, "0")).join("")}`;
-}
-
-function ContrastTable({ tick }: { tick: number }) {
-  const css = getComputedStyle(document.documentElement);
-  void tick;
-  return (
-    <table className="text-[13px]">
-      <tbody>
-        {PAIRS.map(([fg, bg, need]) => {
-          const [a, b] = [hex(css.getPropertyValue(fg).trim()), hex(css.getPropertyValue(bg).trim())];
-          const r = contrast(a, b);
-          return (
-            <tr key={fg + bg} style={{ color: r >= need ? "var(--fg-2)" : "var(--err)" }}>
-              <td className="pe-4">{fg} on {bg}</td>
-              <td className="pe-4 mono">{a} / {b}</td>
-              <td className="mono">{r.toFixed(2)} {r >= need ? "ok" : `< ${need}`}</td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
-  );
-}
+import { ContrastTable } from "./ContrastTable";
 
 const Section = ({ title, children }: { title: string; children: ReactNode }) => (
   <section className="panel flex flex-col gap-4 p-5">
@@ -97,18 +60,56 @@ export function Gallery() {
     return () => clearInterval(t);
   }, []);
 
-  const leaf = (id: string, icon: "home" | "play" | "accounts" | "globe" | "terminal", label: string) => ({ id, icon, label, current: current === id, onSelect: () => setCurrent(id), shortcut: "Ctrl+1" });
+  const leaf = (id: string, icon: "home" | "play" | "accounts" | "globe" | "terminal", label: string) => ({
+    id,
+    icon,
+    label,
+    current: current === id,
+    onSelect: () => setCurrent(id),
+    shortcut: "Ctrl+1",
+  });
   const model: IslandModel = {
     label: "Sections",
-    main: [leaf("home", "home", "Home"), leaf("play", "play", "Play"), leaf("debug", "terminal", "Debug"), leaf("browse", "globe", "Browse"), leaf("accounts", "accounts", "Accounts")],
+    main: [
+      leaf("home", "home", "Home"),
+      leaf("play", "play", "Play"),
+      leaf("debug", "terminal", "Debug"),
+      leaf("browse", "globe", "Browse"),
+      leaf("accounts", "accounts", "Accounts"),
+    ],
     mainOrder: { ids: [], onOrder: () => {} },
     groups: [
-      { id: "tools", icon: "tools", label: "More tools", children: [
-        { id: "servers", icon: "servers", label: "Servers", current: current === "servers", onSelect: () => setCurrent("servers") },
-        { id: "monitor", icon: "monitor", label: "Monitor", current: current === "monitor", onSelect: () => setCurrent("monitor") },
-      ] },
+      {
+        id: "tools",
+        icon: "tools",
+        label: "More tools",
+        children: [
+          {
+            id: "servers",
+            icon: "servers",
+            label: "Servers",
+            current: current === "servers",
+            onSelect: () => setCurrent("servers"),
+          },
+          {
+            id: "monitor",
+            icon: "monitor",
+            label: "Monitor",
+            current: current === "monitor",
+            onSelect: () => setCurrent("monitor"),
+          },
+        ],
+      },
     ],
-    end: [{ id: "settings", icon: "settings", label: "Settings", current: current === "settings", onSelect: () => setCurrent("settings") }],
+    end: [
+      {
+        id: "settings",
+        icon: "settings",
+        label: "Settings",
+        current: current === "settings",
+        onSelect: () => setCurrent("settings"),
+      },
+    ],
   };
   const tones: Tone[] = ["ok", "info", "attention", "warn", "err", "neutral"];
 
@@ -116,8 +117,26 @@ export function Gallery() {
     <main className="scroll h-full page flex flex-col gap-5">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="page-title me-auto">Gallery</h1>
-        <Segmented label="Theme" value={theme} onChange={setTheme} options={[{ value: "dark", label: "Dark" }, { value: "light", label: "Light" }]} />
-        <Segmented label="Accent" value={accent} onChange={setAccent} options={[{ value: "", label: "Mono" }, { value: "#c6f432", label: "Lime" }, { value: "#ffd23f", label: "Gold" }, { value: "#3b82f6", label: "Blue" }]} />
+        <Segmented
+          label="Theme"
+          value={theme}
+          onChange={setTheme}
+          options={[
+            { value: "dark", label: "Dark" },
+            { value: "light", label: "Light" },
+          ]}
+        />
+        <Segmented
+          label="Accent"
+          value={accent}
+          onChange={setAccent}
+          options={[
+            { value: "", label: "Mono" },
+            { value: "#c6f432", label: "Lime" },
+            { value: "#ffd23f", label: "Gold" },
+            { value: "#3b82f6", label: "Blue" },
+          ]}
+        />
         <Checkbox label="RTL" checked={rtl} onChange={setRtl} />
         <Checkbox label="Reduced motion" checked={rm} onChange={setRm} />
       </div>
@@ -131,19 +150,27 @@ export function Gallery() {
       <div className="grid gap-5" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(420px, 1fr))" }}>
         <Section title="Buttons">
           <div className="flex flex-wrap gap-2">
-            <Button variant="primary" icon="play">Play with 3</Button>
+            <Button variant="primary" icon="play">
+              Play with 3
+            </Button>
             <Button>Secondary</Button>
             <Button variant="ghost">Ghost</Button>
-            <Button variant="danger" icon="trash">Remove</Button>
+            <Button variant="danger" icon="trash">
+              Remove
+            </Button>
             <Button disabled>Disabled</Button>
             <Button busy>Busy</Button>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Button size="md">Medium</Button>
-            <Button size="sm" icon="copy">Small</Button>
+            <Button size="sm" icon="copy">
+              Small
+            </Button>
             <IconButton icon="refresh" label="Refresh" shortcut="F5" />
             <IconButton icon="dots" label="More" />
-            <button className="wc" aria-label="Swap" onClick={() => setIcon((x) => !x)}><IconSwap name={icon ? "sun" : "moon"} /></button>
+            <button className="wc" aria-label="Swap" onClick={() => setIcon((x) => !x)}>
+              <IconSwap name={icon ? "sun" : "moon"} />
+            </button>
             <Kbd keys="Ctrl+Shift+F12" />
           </div>
         </Section>
@@ -152,12 +179,35 @@ export function Gallery() {
           <div className="flex flex-wrap items-center gap-3">
             <Switch label="Switch" checked={on} onChange={setOn} />
             <Switch label="Off" checked={false} onChange={() => {}} disabled />
-            <Segmented label="Segmented" value={seg} onChange={setSeg} options={[{ value: "a", label: "Off" }, { value: "b", label: "50%" }, { value: "c", label: "25%" }, { value: "d", label: "10%" }]} />
+            <Segmented
+              label="Segmented"
+              value={seg}
+              onChange={setSeg}
+              options={[
+                { value: "a", label: "Off" },
+                { value: "b", label: "50%" },
+                { value: "c", label: "25%" },
+                { value: "d", label: "10%" },
+              ]}
+            />
           </div>
-          <Tabs label="Tabs" value={tab} onChange={setTab} items={[{ value: 1, label: "Overview" }, { value: 2, label: "Overrides" }, { value: 3, label: "Cookie", count: 1 }]} />
+          <Tabs
+            label="Tabs"
+            value={tab}
+            onChange={setTab}
+            items={[
+              { value: 1, label: "Overview" },
+              { value: 2, label: "Overrides" },
+              { value: 3, label: "Cookie", count: 1 },
+            ]}
+          />
           <div className="flex flex-wrap gap-2">
-            <Chip pressed dot="#7AB0FF" count={12}>Farm</Chip>
-            <Chip dot="#5FE0C8" count={3}>AFK</Chip>
+            <Chip pressed dot="#7AB0FF" count={12}>
+              Farm
+            </Chip>
+            <Chip dot="#5FE0C8" count={3}>
+              AFK
+            </Chip>
             <Chip small>Small</Chip>
             <span className="tag">tag</span>
           </div>
@@ -169,13 +219,33 @@ export function Gallery() {
         <Section title="Fields">
           <Input leading="search" placeholder="Filter by name, @user, id" />
           <div className="flex flex-wrap items-center gap-3">
-            <TextField label="Launch arguments" value="" placeholder="none" onCommit={async () => {}} className="w-56" />
+            <TextField
+              label="Launch arguments"
+              value=""
+              placeholder="none"
+              onCommit={async () => {}}
+              className="w-56"
+            />
             <NumberField unit="seconds" short="s" min={2} max={60} value={6} onCommit={() => {}} />
-            <Select value="x1" onChange={() => {}} options={[{ value: "x1", label: "x1" }, { value: "x4", label: "x4" }]} />
+            <Select
+              value="x1"
+              onChange={() => {}}
+              options={[
+                { value: "x1", label: "x1" },
+                { value: "x4", label: "x4" },
+              ]}
+            />
           </div>
           <div className="flex items-center justify-between">
             <span>FPS cap</span>
-            <OffOrNumberField label="FPS cap" value={fps} range={RANGES.fpsCap} unit="FPS" short="FPS" onCommit={setFps} />
+            <OffOrNumberField
+              label="FPS cap"
+              value={fps}
+              range={RANGES.fpsCap}
+              unit="FPS"
+              short="FPS"
+              onCommit={setFps}
+            />
           </div>
           <input className="field" aria-invalid="true" defaultValue="Invalid" />
           <input type="range" className="range" min={0} max={100} defaultValue={40} />
@@ -183,12 +253,16 @@ export function Gallery() {
 
         <Section title="Status and data">
           <div className="flex flex-wrap gap-2">
-            {tones.map((t) => <StatusPill key={t} tone={t} label={t} pulse={t === "info"} />)}
+            {tones.map((t) => (
+              <StatusPill key={t} tone={t} label={t} pulse={t === "info"} />
+            ))}
           </div>
           <div className="flex items-center gap-6">
             <Dial value={cpu} label="CPU" />
             <Dial value={null} label="GPU" />
-            <span className="text-[28px] font-semibold"><Num value={cpu} format={(v) => `${Math.round(v)}%`} /></span>
+            <span className="text-[28px] font-semibold">
+              <Num value={cpu} format={(v) => `${Math.round(v)}%`} />
+            </span>
             <div className="flex-1 flex flex-col gap-2">
               <Meter value={cpu} label="CPU" />
               <Meter value={70} label="Memory" tone="attention" />
@@ -208,41 +282,82 @@ export function Gallery() {
             <Button onClick={() => setConfirm(true)}>Confirm</Button>
             <Button onClick={() => toast("Launched Alt 01.")}>Toast</Button>
             <Button onClick={() => toast("Couldn't reach Roblox.", "error")}>Error toast</Button>
-            <button className="btn" popoverTarget="g-menu" style={menu.style}>Menu</button>
+            <button className="btn" popoverTarget="g-menu" style={menu.style}>
+              Menu
+            </button>
           </div>
           <Popover id="g-menu" anchor={menu.name} role="menu" label="Menu">
-            <MenuItem icon="play" kbd="Enter" onSelect={() => {}}>Show</MenuItem>
-            <MenuItem icon="minimize" onSelect={() => {}}>Minimize</MenuItem>
+            <MenuItem icon="play" kbd="Enter" onSelect={() => {}}>
+              Show
+            </MenuItem>
+            <MenuItem icon="minimize" onSelect={() => {}}>
+              Minimize
+            </MenuItem>
             <MenuSeparator />
-            <MenuCheckItem checked onChange={() => {}}>Efficiency mode</MenuCheckItem>
-            <MenuRadioItem checked onSelect={() => {}}>CPU 25%</MenuRadioItem>
+            <MenuCheckItem checked onChange={() => {}}>
+              Efficiency mode
+            </MenuCheckItem>
+            <MenuRadioItem checked onSelect={() => {}}>
+              CPU 25%
+            </MenuRadioItem>
             <MenuSeparator />
-            <MenuItem icon="x" danger onSelect={() => {}}>Force close</MenuItem>
+            <MenuItem icon="x" danger onSelect={() => {}}>
+              Force close
+            </MenuItem>
           </Popover>
-          <Disclosure summary="More about anti-AFK">So Roblox doesn't disconnect idle clients after 20 minutes, each client in a game gets a key press.</Disclosure>
+          <Disclosure summary="More about anti-AFK">
+            So Roblox doesn't disconnect idle clients after 20 minutes, each client in a game gets a key press.
+          </Disclosure>
           <div>
-            <Button size="md" onClick={() => setOpen((o) => !o)}>{open ? "Collapse" : "Expand"}</Button>
+            <Button size="md" onClick={() => setOpen((o) => !o)}>
+              {open ? "Collapse" : "Expand"}
+            </Button>
             <Collapse open={open}>
-              <p className="pt-3 text-fg-2">This row appears because a switch above it is on; it opens to its height on a spring.</p>
+              <p className="pt-3 text-fg-2">
+                This row appears because a switch above it is on; it opens to its height on a spring.
+              </p>
             </Collapse>
           </div>
         </Section>
 
         <Section title="Lists and toolbars">
           <div className="flex gap-2">
-            <Button size="md" icon="plus" onClick={() => setItems((l) => [...l, (l.at(-1) ?? 0) + 1])}>Add</Button>
-            <Button size="md" icon="trash" onClick={() => setItems((l) => l.slice(1))}>Remove first</Button>
+            <Button size="md" icon="plus" onClick={() => setItems((l) => [...l, (l.at(-1) ?? 0) + 1])}>
+              Add
+            </Button>
+            <Button size="md" icon="trash" onClick={() => setItems((l) => l.slice(1))}>
+              Remove first
+            </Button>
           </div>
-          <ListPresence items={items} getKey={(i) => i} className="flex flex-col gap-1" render={(i) => <div className="well px-3 py-2">Client {i}</div>} />
+          <ListPresence
+            items={items}
+            getKey={(i) => i}
+            className="flex flex-col gap-1"
+            render={(i) => <div className="well px-3 py-2">Client {i}</div>}
+          />
           <PillToolbar label="Selection">
             <PillLabel>3 selected</PillLabel>
             <PillSeparator />
-            <Button size="md" variant="ghost" icon="play">Play…</Button>
-            <Button size="md" variant="ghost" icon="refresh">Check</Button>
-            <Button size="md" variant="ghost" icon="trash">Remove</Button>
+            <Button size="md" variant="ghost" icon="play">
+              Play…
+            </Button>
+            <Button size="md" variant="ghost" icon="refresh">
+              Check
+            </Button>
+            <Button size="md" variant="ghost" icon="trash">
+              Remove
+            </Button>
             <IconButton icon="x" label="Clear" />
           </PillToolbar>
-          <div className="flex items-center gap-2"><span>Count</span><Button size="sm" onClick={() => setN((x) => x + 7)}>+7</Button><span className="text-xl"><Num value={n} /></span></div>
+          <div className="flex items-center gap-2">
+            <span>Count</span>
+            <Button size="sm" onClick={() => setN((x) => x + 7)}>
+              +7
+            </Button>
+            <span className="text-xl">
+              <Num value={n} />
+            </span>
+          </div>
         </Section>
 
         <Section title="Contrast">
@@ -255,24 +370,57 @@ export function Gallery() {
           {step === 0 ? (
             <div className="dlg-body flex flex-col gap-3">
               <p className="text-fg-2">Anyone with this file can sign in as these 3 accounts.</p>
-              <div className="flex justify-end gap-2"><Button onClick={() => setDialog(false)}>Cancel</Button><Button variant="primary" data-autofocus onClick={() => setStep(1)}>Continue</Button></div>
+              <div className="flex justify-end gap-2">
+                <Button onClick={() => setDialog(false)}>Cancel</Button>
+                <Button variant="primary" data-autofocus onClick={() => setStep(1)}>
+                  Continue
+                </Button>
+              </div>
             </div>
           ) : step === 1 ? (
             <div className="dlg-body flex flex-col gap-3">
-              <label className="flex flex-col gap-1.5"><span className="label">Master password</span><input type="password" className="field" data-autofocus /></label>
-              <div className="flex justify-end gap-2"><Button onClick={() => setStep(0)}>Back</Button><Button variant="primary" onClick={() => setStep(2)}>Export</Button></div>
+              <label className="flex flex-col gap-1.5">
+                <span className="label">Master password</span>
+                <input type="password" className="field" data-autofocus />
+              </label>
+              <div className="flex justify-end gap-2">
+                <Button onClick={() => setStep(0)}>Back</Button>
+                <Button variant="primary" onClick={() => setStep(2)}>
+                  Export
+                </Button>
+              </div>
             </div>
           ) : (
             <div className="dlg-body flex flex-col gap-3">
               <p>Cookies exported: 3.</p>
               <input className="field mono" readOnly value="C:\Users\you\Desktop\roalt-cookies.txt" />
               <p className="text-fg-3 text-[13px]">RoALT deletes the file at 22:40.</p>
-              <div className="flex flex-wrap justify-end gap-2"><Button icon="copy">Copy path</Button><Button variant="danger">Delete now</Button><Button variant="primary" data-autofocus onClick={() => { setDialog(false); setStep(0); }}>Done</Button></div>
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button icon="copy">Copy path</Button>
+                <Button variant="danger">Delete now</Button>
+                <Button
+                  variant="primary"
+                  data-autofocus
+                  onClick={() => {
+                    setDialog(false);
+                    setStep(0);
+                  }}
+                >
+                  Done
+                </Button>
+              </div>
             </div>
           )}
         </DialogSteps>
       </Dialog>
-      <ConfirmDialog open={confirm} onClose={() => setConfirm(false)} onConfirm={() => setConfirm(false)} title="Remove 3 accounts?" text="Their cookies are deleted from this PC." confirmLabel="Remove 3 accounts" />
+      <ConfirmDialog
+        open={confirm}
+        onClose={() => setConfirm(false)}
+        onConfirm={() => setConfirm(false)}
+        title="Remove 3 accounts?"
+        text="Their cookies are deleted from this PC."
+        confirmLabel="Remove 3 accounts"
+      />
     </main>
   );
 }

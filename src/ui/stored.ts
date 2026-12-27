@@ -1,6 +1,5 @@
 import { useState } from "react";
 
-// localStorage can be missing, blocked or full: what it could not keep lives here until RoALT closes, and is read first.
 const unsaved = new Map<string, string | null>();
 
 export function readStored(key: string): string | null {
@@ -30,10 +29,17 @@ export function json(text: string | null): unknown {
   }
 }
 
-export function useStored<T>(key: string, parse: (text: string | null) => T, text: (v: T) => string): [T, (v: T) => void] {
+export function useStored<T>(
+  key: string,
+  parse: (text: string | null) => T,
+  text: (v: T) => string,
+): [T, (v: T) => void] {
   const [value, setValue] = useState(() => parse(readStored(key)));
-  return [value, (next) => {
-    setValue(next);
-    writeStored(key, text(next));
-  }];
+  return [
+    value,
+    (next) => {
+      setValue(next);
+      writeStored(key, text(next));
+    },
+  ];
 }

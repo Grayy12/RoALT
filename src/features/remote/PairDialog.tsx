@@ -5,6 +5,7 @@ import { t } from "../../i18n";
 import { Button } from "../../ui/Button";
 import { Segmented } from "../../ui/controls";
 import { Dialog } from "../../ui/Dialog";
+import { AccountsPicker, type DeviceGroups } from "./DeviceAccounts";
 import { hostOf } from "../settings/rows/developer";
 import { toast, toastError } from "../../ui/Toast";
 
@@ -21,7 +22,14 @@ function QrSvg({ value, size = 200 }: { value: string; size?: number }) {
     }
   }
   return (
-    <svg width={size} height={size} viewBox={`0 0 ${count} ${count}`} shapeRendering="crispEdges" role="img" aria-label={t("remote.qr")}>
+    <svg
+      width={size}
+      height={size}
+      viewBox={`0 0 ${count} ${count}`}
+      shapeRendering="crispEdges"
+      role="img"
+      aria-label={t("remote.qr")}
+    >
       <rect width={count} height={count} fill="#ffffff" />
       <path d={rects.join("")} fill="#111111" />
     </svg>
@@ -53,14 +61,17 @@ export function PairDialog({
   open,
   session,
   connected,
+  free,
   onClose,
 }: {
   open: boolean;
   session: RemotePairSession | null;
   connected: boolean;
+  free: boolean;
   onClose: () => void;
 }) {
   const [role, setRole] = useState<RemoteRole>("readonly");
+  const [groups, setGroups] = useState<DeviceGroups>(null);
   const [busy, setBusy] = useState(false);
   const [armed, setArmed] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -75,6 +86,7 @@ export function PairDialog({
 
   useEffect(() => {
     setRole("readonly");
+    setGroups(null);
     setArmed(false);
     const id = window.setTimeout(() => setArmed(true), 1000);
     return () => window.clearTimeout(id);
@@ -109,7 +121,7 @@ export function PairDialog({
     if (!pending) return;
     setBusy(true);
     try {
-      await api.remotePairApprove(pending.viewerId, approve, role, pending.sas);
+      await api.remotePairApprove(pending.viewerId, approve, role, groups, pending.sas);
       if (!approve) onClose();
     } catch (e) {
       toastError(e);
@@ -148,12 +160,18 @@ export function PairDialog({
                 onChange={(v) => setRole(v as RemoteRole)}
               />
             </div>
+            {!free && <AccountsPicker value={groups} before={null} free={false} onChange={setGroups} />}
             <div style={{ fontSize: 11.5, color: "var(--fg-3)" }}>{t("remote.secretsStay")}</div>
             <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
               <Button size="md" disabled={busy} onClick={() => void decide(false)}>
                 {t("remote.deny")}
               </Button>
-              <Button size="md" variant="primary" disabled={busy || !armed} onClick={() => void decide(true)}>
+              <Button
+                size="md"
+                variant="primary"
+                disabled={busy || !armed || groups?.length === 0}
+                onClick={() => void decide(true)}
+              >
                 {t("remote.approve")}
               </Button>
             </div>
@@ -181,7 +199,9 @@ export function PairDialog({
                 {t("common.copy")}
               </Button>
             </div>
-            <div style={{ fontSize: 12, color: "var(--fg-3)", textAlign: "center" }}>{t("remote.expires", { time: `${mm}:${ss}` })}</div>
+            <div style={{ fontSize: 12, color: "var(--fg-3)", textAlign: "center" }}>
+              {t("remote.expires", { time: `${mm}:${ss}` })}
+            </div>
           </div>
         )}
       </div>

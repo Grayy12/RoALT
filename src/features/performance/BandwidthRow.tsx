@@ -42,7 +42,6 @@ function Controls({ status }: { status: BandwidthStatus }) {
     setDraft(status.kbps);
   }
   const [busy, setBusy] = useState(false);
-  // Windows drops the policy on restart: the same limit may need applying again.
   const pending = draft !== status.kbps || (draft > 0 && !status.active);
 
   const apply = () => {
@@ -52,7 +51,8 @@ function Controls({ status }: { status: BandwidthStatus }) {
     api
       .bandwidthApply(draft)
       .then((st) => {
-        if (document.activeElement === button.current) button.current?.closest(".set-control")?.querySelector<HTMLElement>("[role=switch]")?.focus();
+        if (document.activeElement === button.current)
+          button.current?.closest(".set-control")?.querySelector<HTMLElement>("[role=switch]")?.focus();
         qc.setQueryData(qk.bandwidth, st);
         void qc.invalidateQueries({ queryKey: qk.settings });
       }, row.fail)
@@ -63,8 +63,18 @@ function Controls({ status }: { status: BandwidthStatus }) {
     <span className="flex items-center justify-end">
       <Morph>
         {pending && (
-          <Button ref={button} size="md" className="me-3" busy={busy} aria-disabled={busy || undefined} aria-description={t("settings.adminRights")} onClick={apply}>
-            <Swap k={busy ? "busy" : draft ? "apply" : "remove"}>{t(busy ? "settings.waitingWindows" : draft ? "settings.bandwidthApply" : "settings.bandwidthRemove")}</Swap>
+          <Button
+            ref={button}
+            size="md"
+            className="me-3"
+            busy={busy}
+            aria-disabled={busy || undefined}
+            aria-description={t("settings.adminRights")}
+            onClick={apply}
+          >
+            <Swap k={busy ? "busy" : draft ? "apply" : "remove"}>
+              {t(busy ? "settings.waitingWindows" : draft ? "settings.bandwidthApply" : "settings.bandwidthRemove")}
+            </Swap>
           </Button>
         )}
       </Morph>

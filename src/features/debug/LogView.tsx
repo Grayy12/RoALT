@@ -20,10 +20,19 @@ const LogRun = memo(
   function LogRun({ lines, find }: { lines: Line[]; find: RegExp | null }) {
     return lines.map((l) => <LogLine key={l.id} line={l} find={find} />);
   },
-  (a, b) => a.find === b.find && a.lines.length === b.lines.length && a.lines[0] === b.lines[0] && a.lines.at(-1) === b.lines.at(-1),
+  (a, b) =>
+    a.find === b.find &&
+    a.lines.length === b.lines.length &&
+    a.lines[0] === b.lines[0] &&
+    a.lines.at(-1) === b.lines.at(-1),
 );
 
-export function LogView({ lines, find, label, children }: {
+export function LogView({
+  lines,
+  find,
+  label,
+  children,
+}: {
   lines: Line[];
   find: RegExp | null;
   label: string;
@@ -41,7 +50,6 @@ export function LogView({ lines, find, label, children }: {
     follow.current = true;
     setSeen(null);
     el.scrollTop = el.scrollHeight;
-    // Else the next scroll event measures from before this jump, and a scroll up reads as one down.
     lastTop.current = el.scrollTop;
   };
   useLayoutEffect(stick, [lines]);
@@ -83,7 +91,16 @@ export function LogView({ lines, find, label, children }: {
 
   return (
     <div className="panel dbg-log">
-      <div ref={box} role="log" aria-live="off" aria-label={label} tabIndex={0} dir="ltr" className="dbg-scroll selectable mono" onScroll={onScroll}>
+      <div
+        ref={box}
+        role="log"
+        aria-live="off"
+        aria-label={label}
+        tabIndex={0}
+        dir="ltr"
+        className="dbg-scroll selectable mono"
+        onScroll={onScroll}
+      >
         <div>{children ?? runs.map((run) => <LogRun key={Math.floor(run[0].id / RUN)} lines={run} find={find} />)}</div>
       </div>
       <AnimatePresence>

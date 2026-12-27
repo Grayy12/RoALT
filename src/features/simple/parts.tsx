@@ -8,7 +8,9 @@ const FACES = 5;
 export function Faces({ list }: { list: AccountSummary[] }) {
   return (
     <span className="simple-faces" aria-hidden="true">
-      {list.slice(0, FACES).map((a) => <Avatar key={a.id} account={a} size={28} />)}
+      {list.slice(0, FACES).map((a) => (
+        <Avatar key={a.id} account={a} size={28} />
+      ))}
       {list.length > FACES && <span className="simple-more">+{list.length - FACES}</span>}
     </span>
   );
@@ -18,7 +20,9 @@ export function GameArt({ url, size }: { url: string | null | undefined; size?: 
   return url ? (
     <img src={url} alt="" className="simple-art" style={{ width: size }} loading="lazy" />
   ) : (
-    <span className="simple-art" aria-hidden="true" style={{ width: size }}><Icon name="play" size={20} /></span>
+    <span className="simple-art" aria-hidden="true" style={{ width: size }}>
+      <Icon name="play" size={20} />
+    </span>
   );
 }
 
@@ -34,7 +38,19 @@ export function Line({ label, hint, children }: { label: ReactNode; hint?: React
   );
 }
 
-export function Choice({ on, lead, title, text, onPick }: { on: boolean; lead: ReactNode; title: string; text: ReactNode; onPick: () => void }) {
+export function Choice({
+  on,
+  lead,
+  title,
+  text,
+  onPick,
+}: {
+  on: boolean;
+  lead: ReactNode;
+  title: string;
+  text: ReactNode;
+  onPick: () => void;
+}) {
   return (
     <button type="button" className="simple-line simple-choice" aria-pressed={on} onClick={onPick}>
       {lead}

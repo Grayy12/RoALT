@@ -43,8 +43,18 @@ function SelfUpdate() {
   }
   return (
     <>
-      <ActionButton busy={busy} label={t("settings.checkNow")} busyLabel={t("settings.checking")} onRun={() => void check()} />
-      <Switch label={t("settings.selfUpdate")} checked={row.ctx.s.selfUpdate} onChange={(selfUpdate) => void row.write({ selfUpdate })} describedBy={row.describedBy} />
+      <ActionButton
+        busy={busy}
+        label={t("settings.checkNow")}
+        busyLabel={t("settings.checking")}
+        onRun={() => void check()}
+      />
+      <Switch
+        label={t("settings.selfUpdate")}
+        checked={row.ctx.s.selfUpdate}
+        onChange={(selfUpdate) => void row.write({ selfUpdate })}
+        describedBy={row.describedBy}
+      />
     </>
   );
 }
@@ -102,7 +112,10 @@ function ReleaseChannel() {
       <Segmented
         label={t("settings.releaseChannel")}
         value={qa ? "qa" : "stable"}
-        options={[{ value: "stable", label: t("settings.channel.stable") }, { value: "qa", label: t("settings.channel.qa") }]}
+        options={[
+          { value: "stable", label: t("settings.channel.stable") },
+          { value: "qa", label: t("settings.channel.qa") },
+        ]}
         onChange={(c) => void pick(c)}
       />
       <BackToStable status={status} open={asking} onClose={() => setAsking(false)} />
@@ -113,7 +126,10 @@ function ReleaseChannel() {
 export function ReleaseChannelRow() {
   const user = useQaStatus().data?.user;
   return (
-    <SettingRow id="releaseChannel" detail={user ? <span data-private>{t("settings.channel.signedIn", { name: user.name })}</span> : undefined}>
+    <SettingRow
+      id="releaseChannel"
+      detail={user ? <span data-private>{t("settings.channel.signedIn", { name: user.name })}</span> : undefined}
+    >
       <ReleaseChannel />
     </SettingRow>
   );
@@ -122,7 +138,12 @@ export function ReleaseChannelRow() {
 function Releases() {
   const row = useRow();
   return (
-    <Button size="md" iconEnd="external" aria-describedby={row.describedBy} onClick={() => openUrl(RELEASES).catch(row.fail)}>
+    <Button
+      size="md"
+      iconEnd="external"
+      aria-describedby={row.describedBy}
+      onClick={() => openUrl(RELEASES).catch(row.fail)}
+    >
       {t("settings.openReleases")}
     </Button>
   );
@@ -131,7 +152,16 @@ function Releases() {
 export function VersionRow() {
   const version = import.meta.env.APP_VERSION;
   return (
-    <SettingRow id="version" name={`RoALT ${version}`} title={<span className="set-label">RoALT <span className="mono">{version}</span></span>} detail={t("settings.olderVersions")}>
+    <SettingRow
+      id="version"
+      name={`RoALT ${version}`}
+      title={
+        <span className="set-label">
+          RoALT <span className="mono">{version}</span>
+        </span>
+      }
+      detail={t("settings.olderVersions")}
+    >
       <Releases />
     </SettingRow>
   );
@@ -140,7 +170,9 @@ export function VersionRow() {
 export function ReplayTourRow() {
   return (
     <SettingRow id="replayTour">
-      <Button size="md" onClick={replayOnboarding}>{t("onboarding.replayButton")}</Button>
+      <Button size="md" onClick={replayOnboarding}>
+        {t("onboarding.replayButton")}
+      </Button>
     </SettingRow>
   );
 }
@@ -150,8 +182,12 @@ function Support() {
   const [donating, setDonating] = useState(false);
   return (
     <>
-      <Button size="md" iconEnd="external" onClick={() => openUrl(DISCORD_INVITE).catch(row.fail)}>{t("app.joinDiscord")}</Button>
-      <Button size="md" icon="heart" onClick={() => setDonating(true)}>{t("donate.button")}</Button>
+      <Button size="md" iconEnd="external" onClick={() => openUrl(DISCORD_INVITE).catch(row.fail)}>
+        {t("app.joinDiscord")}
+      </Button>
+      <Button size="md" icon="heart" onClick={() => setDonating(true)}>
+        {t("donate.button")}
+      </Button>
       <DonateDialog open={donating} onClose={() => setDonating(false)} />
     </>
   );
@@ -159,7 +195,8 @@ function Support() {
 
 export function SupportRow() {
   const names = useExtras(true).data?.supporters;
-  const detail = names && (names.length ? t("settings.supporters", { names: fmtList(names) }) : t("settings.supportersNone"));
+  const detail =
+    names && (names.length ? t("settings.supporters", { names: fmtList(names) }) : t("settings.supportersNone"));
   return (
     <SettingRow id="support" title={<span className="set-label">{t("donate.title")}</span>} detail={detail}>
       <Support />
@@ -167,7 +204,8 @@ export function SupportRow() {
   );
 }
 
-const useSelfHash = () => useQuery({ queryKey: qk.selfHash, queryFn: () => api.selfVerify(false), staleTime: Infinity });
+const useSelfHash = () =>
+  useQuery({ queryKey: qk.selfHash, queryFn: () => api.selfVerify(false), staleTime: Infinity });
 
 function VerifyCopy() {
   const row = useRow();
@@ -190,11 +228,29 @@ function VerifyCopy() {
   }
   return (
     <>
-      <ActionButton busy={busy} label={t("settings.verifyCopyCheck")} busyLabel={t("settings.checking")} describedBy={row.describedBy} onRun={() => void check()} />
+      <ActionButton
+        busy={busy}
+        label={t("settings.verifyCopyCheck")}
+        busyLabel={t("settings.checking")}
+        describedBy={row.describedBy}
+        onRun={() => void check()}
+      />
       {sha && (
         <>
-          <Button size="md" icon="copy" onClick={() => writeText(sha).then(() => row.setResult(t("debug.copied")), row.fail)}>{t("common.copy")}</Button>
-          <Button size="md" iconEnd="external" onClick={() => openUrl(`https://www.virustotal.com/gui/file/${sha}`).catch(row.fail)}>VirusTotal</Button>
+          <Button
+            size="md"
+            icon="copy"
+            onClick={() => writeText(sha).then(() => row.setResult(t("debug.copied")), row.fail)}
+          >
+            {t("common.copy")}
+          </Button>
+          <Button
+            size="md"
+            iconEnd="external"
+            onClick={() => openUrl(`https://www.virustotal.com/gui/file/${sha}`).catch(row.fail)}
+          >
+            VirusTotal
+          </Button>
         </>
       )}
     </>
@@ -203,7 +259,13 @@ function VerifyCopy() {
 
 export function VerifyCopyRow() {
   const sha = useSelfHash().data?.sha256;
-  const detail = sha ? <span className="mono truncate block selectable" title={sha}>SHA-256 {sha}</span> : <Skeleton width={220} height={10} />;
+  const detail = sha ? (
+    <span className="mono truncate block selectable" title={sha}>
+      SHA-256 {sha}
+    </span>
+  ) : (
+    <Skeleton width={220} height={10} />
+  );
   return (
     <SettingRow id="verifyCopy" detail={detail}>
       <VerifyCopy />
@@ -224,7 +286,9 @@ function RequestsButton() {
   const rows = ledger.data;
   return (
     <>
-      <Button size="md" aria-describedby={row.describedBy} onClick={show}>{t("settings.vaultActivityShow")}</Button>
+      <Button size="md" aria-describedby={row.describedBy} onClick={show}>
+        {t("settings.vaultActivityShow")}
+      </Button>
       <Dialog open={open} onClose={() => setOpen(false)} title={t("settings.requests")} width={560}>
         <div className="dlg-body scroll max-h-[60vh]">
           {!rows ? (
@@ -235,10 +299,18 @@ function RequestsButton() {
             <table className="w-full text-[13px]">
               <thead className="text-fg-2">
                 <tr>
-                  <th scope="col" className="text-start font-medium pb-1.5">{t("settings.requestsHost")}</th>
-                  <th scope="col" className="text-start font-medium pb-1.5">{t("settings.requestsFeature")}</th>
-                  <th scope="col" className="text-end font-medium pb-1.5">{t("settings.requestsCount")}</th>
-                  <th scope="col" className="text-end font-medium pb-1.5">{t("settings.requestsLast")}</th>
+                  <th scope="col" className="text-start font-medium pb-1.5">
+                    {t("settings.requestsHost")}
+                  </th>
+                  <th scope="col" className="text-start font-medium pb-1.5">
+                    {t("settings.requestsFeature")}
+                  </th>
+                  <th scope="col" className="text-end font-medium pb-1.5">
+                    {t("settings.requestsCount")}
+                  </th>
+                  <th scope="col" className="text-end font-medium pb-1.5">
+                    {t("settings.requestsLast")}
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -247,7 +319,13 @@ function RequestsButton() {
                     <td className="mono py-1.5 pe-3 selectable break-all">{r.host}</td>
                     <td className="py-1.5 pe-3">{t(`settings.requests.feature.${r.feature}`)}</td>
                     <td className="py-1.5 pe-3 text-end tabular-nums">{fmtNum(r.count)}</td>
-                    <td className="py-1.5 text-end tabular-nums whitespace-nowrap" data-tip={fmtDate(r.lastAt, { hour: "numeric", minute: "2-digit", second: "2-digit" })} tabIndex={0}>{ago(r.lastAt)}</td>
+                    <td
+                      className="py-1.5 text-end tabular-nums whitespace-nowrap"
+                      data-tip={fmtDate(r.lastAt, { hour: "numeric", minute: "2-digit", second: "2-digit" })}
+                      tabIndex={0}
+                    >
+                      {ago(r.lastAt)}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -255,7 +333,9 @@ function RequestsButton() {
           )}
         </div>
         <div className="dlg-foot">
-          <Button onClick={() => setOpen(false)} data-autofocus>{t("common.close")}</Button>
+          <Button onClick={() => setOpen(false)} data-autofocus>
+            {t("common.close")}
+          </Button>
         </div>
       </Dialog>
     </>

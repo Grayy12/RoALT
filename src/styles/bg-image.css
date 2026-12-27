@@ -1,6 +1,8 @@
 @layer components {
   :root[data-bg] body {
-    background: linear-gradient(var(--bg-dim), var(--bg-dim)), var(--bg-image) center / cover no-repeat fixed;
+    background:
+      linear-gradient(var(--bg-dim), var(--bg-dim)),
+      var(--bg-image) center / cover no-repeat fixed;
   }
   :root[data-bg] {
     --fg-3: var(--fg-2);
@@ -20,7 +22,8 @@
   :root[data-bg][data-theme="light"] :is(.titlebar .caption-btn, .titlebar .wc, .stage summary) svg {
     filter: drop-shadow(0 1px 2px rgb(255 255 255 / 0.85));
   }
-  :root[data-bg]:not([data-bg-live]):not([data-has-home-pic]):not([data-has-snow]) :is([popover]:not([data-passive]), dialog, .toast) {
+  :root[data-bg]:not([data-bg-live]):not([data-has-home-pic]):not([data-has-snow])
+    :is([popover]:not([data-passive]), dialog, .toast) {
     backdrop-filter: blur(16px) saturate(1.2);
   }
   :root[data-bg]:not([data-bg-live]):not([data-has-snow]) .island {

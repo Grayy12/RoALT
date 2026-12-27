@@ -43,11 +43,17 @@ export function AwayCard({ accounts }: { accounts: AccountSummary[] }) {
           <span aria-hidden="true" className="status-mark text-fg-2" data-shape="ring" />
           <div className="flex-[1_1_320px] min-w-0">
             <p className="font-medium">{t("home.away.title")}</p>
-            <p className="text-[13px] text-fg-2">{t("home.away.range", { from: fmtClock(shown.from), to: fmtClock(shown.to) })}</p>
+            <p className="text-[13px] text-fg-2">
+              {t("home.away.range", { from: fmtClock(shown.from), to: fmtClock(shown.to) })}
+            </p>
           </div>
           <div className="flex gap-1.5">
-            <Button size="md" icon="clock" onClick={seeActivity}>{t("home.away.seeActivity")}</Button>
-            <Button size="md" variant="ghost" onClick={dismiss}>{t("common.dismiss")}</Button>
+            <Button size="md" icon="clock" onClick={seeActivity}>
+              {t("home.away.seeActivity")}
+            </Button>
+            <Button size="md" variant="ghost" onClick={dismiss}>
+              {t("common.dismiss")}
+            </Button>
           </div>
           <ul className="home-trouble-list">
             {shown.rows.map((r) => {
@@ -56,7 +62,13 @@ export function AwayCard({ accounts }: { accounts: AccountSummary[] }) {
                 <li key={r.accountId} className="home-trouble-row">
                   {a && <Avatar account={a} size={20} />}
                   <span className="font-medium truncate">{a ? accountName(a) : `#${r.accountId}`}</span>
-                  <span className="flex-1 min-w-0 truncate text-[13px] text-fg-2" data-tip={r.lastReason ?? undefined} tabIndex={r.lastReason ? 0 : undefined}>{counts(r)}</span>
+                  <span
+                    className="flex-1 min-w-0 truncate text-[13px] text-fg-2"
+                    data-tip={r.lastReason ?? undefined}
+                    tabIndex={r.lastReason ? 0 : undefined}
+                  >
+                    {counts(r)}
+                  </span>
                   {r.needsYou && (
                     <span className="flex items-center gap-1.5 text-[13px] text-attention">
                       <span aria-hidden="true" className="status-mark" data-shape="diamond" />

@@ -6,7 +6,7 @@ import { Button } from "../../ui/Button";
 import { Collapse, ListPresence } from "../../ui/motion";
 import { toastError } from "../../ui/Toast";
 import { jumpTo } from "../settings/jumpTo";
-import { clientName } from "./ClientCard";
+import { clientName } from "./clientCard/clientName";
 
 export function Trouble({ list, byId }: { list: Instance[]; byId: Map<number, AccountSummary> }) {
   const now = list.filter((i) => i.relaunching && i.relaunchProblem);
@@ -36,8 +36,14 @@ export function Trouble({ list, byId }: { list: Instance[]; byId: Map<number, Ac
           )}
         </div>
         <div className="flex gap-1.5">
-          <Button size="md" icon="refresh" onClick={() => api.instancesRetryRelaunch().catch(toastError)}>{t("home.tryNow")}</Button>
-          {one && <Button size="md" variant="ghost" onClick={() => void stop(one)}>{t("home.stopTrying")}</Button>}
+          <Button size="md" icon="refresh" onClick={() => api.instancesRetryRelaunch().catch(toastError)}>
+            {t("home.tryNow")}
+          </Button>
+          {one && (
+            <Button size="md" variant="ghost" onClick={() => void stop(one)}>
+              {t("home.stopTrying")}
+            </Button>
+          )}
         </div>
         {!one && (
           <ListPresence
@@ -48,8 +54,15 @@ export function Trouble({ list, byId }: { list: Instance[]; byId: Map<number, Ac
             render={(i) => (
               <div className="home-trouble-row">
                 <span className="font-medium truncate">{nameOf(i)}</span>
-                <span className="flex-1 min-w-0 truncate text-[13px] text-fg-2" data-tip={i.relaunchProblem ?? undefined}>{i.relaunchProblem}</span>
-                <Button size="sm" variant="ghost" onClick={() => void stop(i)}>{t("home.stopTrying")}</Button>
+                <span
+                  className="flex-1 min-w-0 truncate text-[13px] text-fg-2"
+                  data-tip={i.relaunchProblem ?? undefined}
+                >
+                  {i.relaunchProblem}
+                </span>
+                <Button size="sm" variant="ghost" onClick={() => void stop(i)}>
+                  {t("home.stopTrying")}
+                </Button>
               </div>
             )}
           />
@@ -70,7 +83,9 @@ export function MultiBroken() {
           <p className="font-medium">{t("home.multiBroken", { version })}</p>
           <p className="text-[13px] text-fg-2">{t("home.multiBrokenText")}</p>
         </div>
-        <Button size="md" variant="ghost" icon="settings" onClick={() => jumpTo("multi")}>{t("app.nav.settings")}</Button>
+        <Button size="md" variant="ghost" icon="settings" onClick={() => jumpTo("multi")}>
+          {t("app.nav.settings")}
+        </Button>
       </section>
     </Collapse>
   );

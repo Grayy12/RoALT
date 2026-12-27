@@ -15,7 +15,11 @@ import { uptime } from "../launch/Running";
 import { copyRoaltLink } from "../launch/target";
 import "./browse.css";
 
-type Actions = { onOpen: (rootPlaceId: number) => void; onPlay: (placeId: number) => void; onDetails: (placeId: number) => void };
+type Actions = {
+  onOpen: (rootPlaceId: number) => void;
+  onPlay: (placeId: number) => void;
+  onDetails: (placeId: number) => void;
+};
 
 export function GameIcon({ url }: { url: string | null | undefined }) {
   return url ? (
@@ -30,8 +34,12 @@ export function GameIcon({ url }: { url: string | null | undefined }) {
 export function Problem({ error, onRetry }: { error: unknown; onRetry: () => void }) {
   return (
     <div className="flex flex-col items-start gap-3">
-      <p role="alert" className="alert">{friendly(asError(error))}</p>
-      <Button size="md" icon="refresh" onClick={onRetry}>{t("common.tryAgain")}</Button>
+      <p role="alert" className="alert">
+        {friendly(asError(error))}
+      </p>
+      <Button size="md" icon="refresh" onClick={onRetry}>
+        {t("common.tryAgain")}
+      </Button>
     </div>
   );
 }
@@ -47,7 +55,13 @@ export function PopularTab(actions: Actions) {
     <div className="flex flex-col gap-4">
       <div role="group" aria-label={t("browse.lists")} className="flex flex-wrap gap-1.5">
         {q.data.map((s) => (
-          <button key={s.id} type="button" className="chip" aria-pressed={s.id === current.id} onClick={() => setSort(s.id)}>
+          <button
+            key={s.id}
+            type="button"
+            className="chip"
+            aria-pressed={s.id === current.id}
+            onClick={() => setSort(s.id)}
+          >
             {s.name}
           </button>
         ))}
@@ -72,28 +86,55 @@ function PopularCard({ game: g, onOpen, onPlay, onDetails }: { game: PopularGame
         <div className="flex flex-col gap-0.5 min-w-0">
           <h3 className="font-medium truncate">{g.name}</h3>
           <span className="text-[13px] text-fg-2 truncate">
-            {tx("servers.playing", { count: g.playing, num: <span className="mono">{fmtNum(g.playing)}</span> }, { dim: (s) => <span className="text-fg-3">{s}</span> })}
+            {tx(
+              "servers.playing",
+              { count: g.playing, num: <span className="mono">{fmtNum(g.playing)}</span> },
+              { dim: (s) => <span className="text-fg-3">{s}</span> },
+            )}
             {votes > 0 && <> · {t("browse.liked", { n: Math.round((100 * g.upVotes) / votes) })}</>}
           </span>
         </div>
       </div>
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" icon="play" onClick={() => onPlay(g.rootPlaceId)}>{t("browse.play")}</Button>
-        <Button size="sm" variant="ghost" icon="globe" onClick={() => onOpen(g.rootPlaceId)}>{t("browse.open")}</Button>
-        <Button size="sm" variant="ghost" icon="info" onClick={() => onDetails(g.rootPlaceId)}>{t("game.details")}</Button>
-        <IconButton icon="link" size="sm" label={t("share.copyLink")} onClick={() => copyRoaltLink({ kind: "place", placeId: g.rootPlaceId, launchData: null })} />
+        <Button size="sm" icon="play" onClick={() => onPlay(g.rootPlaceId)}>
+          {t("browse.play")}
+        </Button>
+        <Button size="sm" variant="ghost" icon="globe" onClick={() => onOpen(g.rootPlaceId)}>
+          {t("browse.open")}
+        </Button>
+        <Button size="sm" variant="ghost" icon="info" onClick={() => onDetails(g.rootPlaceId)}>
+          {t("game.details")}
+        </Button>
+        <IconButton
+          icon="link"
+          size="sm"
+          label={t("share.copyLink")}
+          onClick={() => copyRoaltLink({ kind: "place", placeId: g.rootPlaceId, launchData: null })}
+        />
       </div>
     </article>
   );
 }
 
-type Played = { key: string; game: GameInfo | undefined; placeId: number; ms: number; last: number; byAccount: Map<number, number> };
+type Played = {
+  key: string;
+  game: GameInfo | undefined;
+  placeId: number;
+  ms: number;
+  last: number;
+  byAccount: Map<number, number>;
+};
 
 export function PlaytimeTab({ accounts, onOpen, onPlay, onDetails }: { accounts: AccountSummary[] } & Actions) {
   const q = useQuery({ queryKey: ["playtime"], queryFn: api.playtimeList, refetchInterval: 60_000 });
   const places = [...new Set((q.data ?? []).map((r) => r.placeId))];
   const games = useQueries({
-    queries: places.map((placeId) => ({ queryKey: qk.game(placeId), queryFn: () => api.gameInfo(placeId), staleTime: 10 * 60_000, retry: false })),
+    queries: places.map((placeId) => ({
+      queryKey: qk.game(placeId),
+      queryFn: () => api.gameInfo(placeId),
+      staleTime: 10 * 60_000,
+      retry: false,
+    })),
   });
   if (q.error) return <Problem error={q.error} onRetry={() => q.refetch()} />;
   if (!q.data) return <Skeleton width="100%" height={180} />;
@@ -104,7 +145,14 @@ export function PlaytimeTab({ accounts, onOpen, onPlay, onDetails }: { accounts:
   for (const r of q.data) {
     const game = info.get(r.placeId);
     const key = game ? `u${game.universeId}` : `p${r.placeId}`;
-    const g = byGame.get(key) ?? { key, game, placeId: game?.rootPlaceId ?? r.placeId, ms: 0, last: 0, byAccount: new Map() };
+    const g = byGame.get(key) ?? {
+      key,
+      game,
+      placeId: game?.rootPlaceId ?? r.placeId,
+      ms: 0,
+      last: 0,
+      byAccount: new Map(),
+    };
     g.ms += r.ms;
     g.last = Math.max(g.last, r.lastPlayed);
     g.byAccount.set(r.accountId, (g.byAccount.get(r.accountId) ?? 0) + r.ms);
@@ -145,10 +193,23 @@ export function PlaytimeTab({ accounts, onOpen, onPlay, onDetails }: { accounts:
               <span className="text-[13px] text-fg-3">{t("browse.lastPlayed", { when: ago(g.last) })}</span>
             </div>
             <div className="flex flex-col gap-1.5 flex-none">
-              <Button size="sm" icon="play" onClick={() => onPlay(g.placeId)}>{t("browse.play")}</Button>
-              <Button size="sm" variant="ghost" icon="globe" onClick={() => onOpen(g.placeId)}>{t("browse.open")}</Button>
-              <Button size="sm" variant="ghost" icon="info" onClick={() => onDetails(g.placeId)}>{t("game.details")}</Button>
-              <Button size="sm" variant="ghost" icon="link" onClick={() => copyRoaltLink({ kind: "place", placeId: g.placeId, launchData: null })}>{t("share.copyLink")}</Button>
+              <Button size="sm" icon="play" onClick={() => onPlay(g.placeId)}>
+                {t("browse.play")}
+              </Button>
+              <Button size="sm" variant="ghost" icon="globe" onClick={() => onOpen(g.placeId)}>
+                {t("browse.open")}
+              </Button>
+              <Button size="sm" variant="ghost" icon="info" onClick={() => onDetails(g.placeId)}>
+                {t("game.details")}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                icon="link"
+                onClick={() => copyRoaltLink({ kind: "place", placeId: g.placeId, launchData: null })}
+              >
+                {t("share.copyLink")}
+              </Button>
             </div>
           </li>
         ))}
@@ -159,7 +220,8 @@ export function PlaytimeTab({ accounts, onOpen, onPlay, onDetails }: { accounts:
 
 const SPANS = [7, 30, 90] as const;
 const dayOf = (d: Date) => d.getFullYear() * 10_000 + (d.getMonth() + 1) * 100 + d.getDate();
-const dateOf = (day: number) => new Date(Math.floor(day / 10_000), (Math.floor(day / 100) % 100) - 1, day % 100).getTime();
+const dateOf = (day: number) =>
+  new Date(Math.floor(day / 10_000), (Math.floor(day / 100) % 100) - 1, day % 100).getTime();
 
 function PlaytimeDays({ accounts }: { accounts: AccountSummary[] }) {
   const q = useQuery({ queryKey: ["playtimeDays"], queryFn: api.playtimeDays, refetchInterval: 60_000 });
@@ -185,16 +247,29 @@ function PlaytimeDays({ accounts }: { accounts: AccountSummary[] }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-medium">{t("playtime.byDay")}</h3>
         <span className="flex flex-wrap items-center gap-2">
-          <Segmented label={t("playtime.span")} value={span} onChange={setSpan} options={SPANS.map((n) => ({ value: n, label: t("playtime.days", { n }) }))} />
+          <Segmented
+            label={t("playtime.span")}
+            value={span}
+            onChange={setSpan}
+            options={SPANS.map((n) => ({ value: n, label: t("playtime.days", { n }) }))}
+          />
           {had.length > 1 && (
             <Select
               aria-label={t("monitor.account")}
               value={picked}
               onChange={setOnly}
-              options={[{ value: "", label: t("common.allAccounts") }, ...had.map((a) => ({ value: String(a.id), label: accountName(a) }))]}
+              options={[
+                { value: "", label: t("common.allAccounts") },
+                ...had.map((a) => ({ value: String(a.id), label: accountName(a) })),
+              ]}
             />
           )}
-          <Button size="sm" variant="ghost" icon="download" onClick={() => void exportCsv("RoALT-playtime", api.playtimeExport)}>
+          <Button
+            size="sm"
+            variant="ghost"
+            icon="download"
+            onClick={() => void exportCsv("RoALT-playtime", api.playtimeExport)}
+          >
             {t("common.exportCsv")}
           </Button>
         </span>
@@ -202,7 +277,15 @@ function PlaytimeDays({ accounts }: { accounts: AccountSummary[] }) {
       <div role="img" aria-label={summary} className="playtime-bars">
         {days.map((d) => {
           const ms = sum.get(d) ?? 0;
-          return <span key={d} className="playtime-bar" data-empty={ms ? undefined : ""} style={{ height: ms ? `${Math.max(4, (100 * ms) / most)}%` : undefined }} data-tip={`${formatDate(dateOf(d))} · ${uptime(0, ms)}`} />;
+          return (
+            <span
+              key={d}
+              className="playtime-bar"
+              data-empty={ms ? undefined : ""}
+              style={{ height: ms ? `${Math.max(4, (100 * ms) / most)}%` : undefined }}
+              data-tip={`${formatDate(dateOf(d))} · ${uptime(0, ms)}`}
+            />
+          );
         })}
       </div>
       <p className="meta">

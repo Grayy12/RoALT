@@ -25,10 +25,14 @@ export type Extra = { playtime: Map<number, number>; robux: Map<number, number>;
 
 function colValue(c: Col, a: AccountSummary, x: Extra): number | null {
   switch (c) {
-    case "added": return a.createdAt;
-    case "checked": return a.statusCheckedAt;
-    case "fps": return a.fpsCap;
-    default: return x[c].get(a.id) ?? null;
+    case "added":
+      return a.createdAt;
+    case "checked":
+      return a.statusCheckedAt;
+    case "fps":
+      return a.fpsCap;
+    default:
+      return x[c].get(a.id) ?? null;
   }
 }
 
@@ -36,17 +40,29 @@ export function colText(c: Col, a: AccountSummary, x: Extra, now: number): strin
   const v = colValue(c, a, x);
   if (v === null) return NONE;
   switch (c) {
-    case "added": return formatDate(v);
-    case "checked": return ago(v, now);
-    case "playtime": return uptime(0, v);
-    default: return fmtNum(v);
+    case "added":
+      return formatDate(v);
+    case "checked":
+      return ago(v, now);
+    case "playtime":
+      return uptime(0, v);
+    default:
+      return fmtNum(v);
   }
 }
 
-export function sorted(list: AccountSummary[], sort: Sort, x: Extra, name: (a: AccountSummary) => string): AccountSummary[] {
+export function sorted(
+  list: AccountSummary[],
+  sort: Sort,
+  x: Extra,
+  name: (a: AccountSummary) => string,
+): AccountSummary[] {
   if (sort.by === "order") return list;
   const dir = sort.desc ? -1 : 1;
-  if (sort.by === "name") return [...list].sort((a, b) => dir * name(a).localeCompare(name(b), undefined, { sensitivity: "base", numeric: true }));
+  if (sort.by === "name")
+    return [...list].sort(
+      (a, b) => dir * name(a).localeCompare(name(b), undefined, { sensitivity: "base", numeric: true }),
+    );
   const by = sort.by;
   return [...list].sort((a, b) => {
     const [va, vb] = [colValue(by, a, x), colValue(by, b, x)];
@@ -64,14 +80,23 @@ export function nextSort(sort: Sort, by: "name" | Col): Sort {
 const isCol = (v: unknown): v is Col => COLS.some((c) => c.id === v);
 
 export const useCols = () =>
-  useStored<Col[]>("roalt.accountCols", (s) => { const v = json(s); return Array.isArray(v) ? v.filter(isCol) : []; }, JSON.stringify);
+  useStored<Col[]>(
+    "roalt.accountCols",
+    (s) => {
+      const v = json(s);
+      return Array.isArray(v) ? v.filter(isCol) : [];
+    },
+    JSON.stringify,
+  );
 
 export const useSort = () =>
   useStored<Sort>(
     "roalt.accountSort",
     (s) => {
       const v = json(s) as Partial<Sort> | null;
-      return v && (v.by === "order" || v.by === "name" || isCol(v.by)) ? { by: v.by, desc: !!v.desc } : { by: "order", desc: false };
+      return v && (v.by === "order" || v.by === "name" || isCol(v.by))
+        ? { by: v.by, desc: !!v.desc }
+        : { by: "order", desc: false };
     },
     JSON.stringify,
   );

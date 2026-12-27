@@ -31,10 +31,22 @@ impl Preset {
     }
 
     pub fn profile(self, main: bool) -> Profile {
-        let base = Profile { low_graphics: Some(true), mute_on_launch: Some(true), minimize_on_launch: Some(false), tiny_on_launch: Some(false), ..Profile::default() };
+        let base = Profile {
+            low_graphics: Some(true),
+            mute_on_launch: Some(true),
+            minimize_on_launch: Some(false),
+            tiny_on_launch: Some(false),
+            ..Profile::default()
+        };
         match self {
             _ if judge::parked(self, main) => Profile { fps_cap: Some(10), minimize_on_launch: Some(true), ..base },
-            Preset::W => Profile { fps_cap: Some(15), tiny_on_launch: Some(true), micro_width: Some(240), micro_height: Some(180), ..base },
+            Preset::W => Profile {
+                fps_cap: Some(15),
+                tiny_on_launch: Some(true),
+                micro_width: Some(240),
+                micro_height: Some(180),
+                ..base
+            },
             Preset::A => Profile { fps_cap: Some(30), ..base },
             _ => Profile { fps_cap: Some(60), low_graphics: Some(false), mute_on_launch: Some(false), ..base },
         }
@@ -160,7 +172,10 @@ mod tests {
         let p = Preset::P.profile(false);
         assert_eq!((p.fps_cap, p.minimize_on_launch, p.low_graphics), (Some(10), Some(true), Some(true)));
         let w = Preset::W.profile(false);
-        assert_eq!((w.fps_cap, w.tiny_on_launch, w.micro_width, w.micro_height), (Some(15), Some(true), Some(240), Some(180)));
+        assert_eq!(
+            (w.fps_cap, w.tiny_on_launch, w.micro_width, w.micro_height),
+            (Some(15), Some(true), Some(240), Some(180))
+        );
         assert_eq!(Preset::A.profile(false).minimize_on_launch, Some(false));
         let main = Preset::M.profile(true);
         assert_eq!((main.fps_cap, main.low_graphics, main.minimize_on_launch), (Some(60), Some(false), Some(false)));

@@ -1,0 +1,13 @@
+@layer views {
+  @media (forced-colors: active) {
+    .home-tab-on,
+    .home-rail-on {
+      display: none;
+    }
+    .home-pill,
+    .home-act,
+    .home-card .grip {
+      border: 1px solid CanvasText;
+    }
+  }
+}

@@ -24,7 +24,10 @@ pub fn verify(path: &Path, signer: &str) -> Result<()> {
     let refused = |why: String| AppError::Invalid(tr!("The downloaded installer was not run: {why}.", why = why));
     let (status, name) = trust(path);
     if status != 0 {
-        return Err(refused(tr!("its signature didn't check out ({status})", status = format!("0x{:08X}", status as u32))));
+        return Err(refused(tr!(
+            "its signature didn't check out ({status})",
+            status = format!("0x{:08X}", status as u32)
+        )));
     }
     match name {
         Some(name) if name == signer || name.contains(signer) => Ok(()),
@@ -52,11 +55,7 @@ fn trust(path: &Path) -> (i32, Option<String>) {
         ..Default::default()
     };
     let mut action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
-    // INVALID_HANDLE_VALUE tells WinVerifyTrust there is no interactive user.
     let hwnd = HWND(INVALID_HANDLE_VALUE.0);
-    // SAFETY: `data` points at `file`, whose path is the live NUL-terminated `wide`; all three
-    // outlive both calls. The provider data, signer and certificate read in between belong to
-    // the state the first call left in `data` and are used only before the second call frees it.
     unsafe {
         let status = WinVerifyTrust(hwnd, &mut action, (&raw mut data).cast());
         let name = (status == 0).then(|| verified_signer(&data)).flatten();
@@ -67,10 +66,7 @@ fn trust(path: &Path) -> (i32, Option<String>) {
 }
 
 #[cfg(windows)]
-/// # Safety
-/// `data.hWVTStateData` is the live state of a verify call, not yet closed.
 unsafe fn verified_signer(data: &WINTRUST_DATA) -> Option<String> {
-    // SAFETY: see the function's contract; each pointer is checked before it is read.
     unsafe {
         let prov = WTHelperProvDataFromStateData(data.hWVTStateData);
         if prov.is_null() {
@@ -92,11 +88,7 @@ unsafe fn verified_signer(data: &WINTRUST_DATA) -> Option<String> {
 }
 
 #[cfg(windows)]
-/// # Safety
-/// `cert` is a live certificate context.
 unsafe fn name_of(cert: *const CERT_CONTEXT) -> Option<String> {
-    // SAFETY: the first call asks for the length (with the NUL), the second writes at most
-    // `name.len()` characters.
     let name = unsafe {
         let n = CertGetNameStringW(cert, CERT_NAME_SIMPLE_DISPLAY_TYPE, 0, None, None);
         let mut name = vec![0u16; n.max(1) as usize];
@@ -111,29 +103,20 @@ unsafe fn name_of(cert: *const CERT_CONTEXT) -> Option<String> {
     name
 }
 
-/// macOS code signature verification using `/usr/bin/codesign --verify --strict` + Authority check
-/// (uses macOS Security.framework under the hood, verifies Apple Developer ID chain + bundle seal).
 #[cfg(target_os = "macos")]
 fn trust(path: &Path) -> (i32, Option<String>) {
     use std::process::Command;
     if !path.exists() {
         return (-1, None);
     }
-    let Ok(verify_out) = Command::new("/usr/bin/codesign")
-        .args(["--verify", "--deep", "--strict"])
-        .arg(path)
-        .output()
+    let Ok(verify_out) = Command::new("/usr/bin/codesign").args(["--verify", "--deep", "--strict"]).arg(path).output()
     else {
         return (-1, None);
     };
     if !verify_out.status.success() {
         return (verify_out.status.code().unwrap_or(-1), None);
     }
-    let Ok(info) = Command::new("/usr/bin/codesign")
-        .args(["-dv", "--verbose=4"])
-        .arg(path)
-        .output()
-    else {
+    let Ok(info) = Command::new("/usr/bin/codesign").args(["-dv", "--verbose=4"]).arg(path).output() else {
         return (-1, None);
     };
     let stderr = String::from_utf8_lossy(&info.stderr);
@@ -143,9 +126,8 @@ fn trust(path: &Path) -> (i32, Option<String>) {
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_owned);
-    let apple_anchor = stderr
-        .lines()
-        .any(|l| l.contains("Apple Root CA") || l.contains("Developer ID Certification Authority"));
+    let apple_anchor =
+        stderr.lines().any(|l| l.contains("Apple Root CA") || l.contains("Developer ID Certification Authority"));
     if !apple_anchor {
         return (-2, authority);
     }
@@ -155,7 +137,6 @@ fn trust(path: &Path) -> (i32, Option<String>) {
 #[cfg(target_os = "linux")]
 #[allow(dead_code)]
 fn trust(_path: &Path) -> (i32, Option<String>) {
-    // Linux Roblox binaries are managed externally by Flatpak (Sober) or Cordial; never treat arbitrary files as signed Roblox executables.
     (-1, None)
 }
 
@@ -187,7 +168,8 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn system_exe_is_refused() {
-        let explorer = PathBuf::from(std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into())).join("explorer.exe");
+        let explorer =
+            PathBuf::from(std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into())).join("explorer.exe");
         assert!(explorer.is_file());
         assert_eq!(trust(&explorer), (0, Some("Microsoft Windows".into())));
         let e = verify(&explorer, ROBLOX).unwrap_err().to_string();

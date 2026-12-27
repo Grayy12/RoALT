@@ -1,6 +1,12 @@
 export function toCode(prefix: string, json: string) {
   const bytes = new TextEncoder().encode(json);
-  return prefix + btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return (
+    prefix +
+    btoa(String.fromCharCode(...bytes))
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/, "")
+  );
 }
 
 export function fromCode(prefix: string, code: string): string | null {

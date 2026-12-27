@@ -44,8 +44,17 @@ export function LaunchFlight() {
   return createPortal(
     <AnimatePresence onExitComplete={() => flight?.gone && setFlight(null)}>
       {f && !f.gone && (
-        <div key={f.key} className="launch-flight" style={{ left: f.rect.left, top: f.rect.top, width: f.rect.width, height: f.rect.height }}>
-          <motion.span layoutId={LAYOUT_IDS.launchLive} className="launch-pill" style={{ borderRadius: 999 }} exit={{ opacity: 0, transition: TWEEN.exit }}>
+        <div
+          key={f.key}
+          className="launch-flight"
+          style={{ left: f.rect.left, top: f.rect.top, width: f.rect.width, height: f.rect.height }}
+        >
+          <motion.span
+            layoutId={LAYOUT_IDS.launchLive}
+            className="launch-pill"
+            style={{ borderRadius: 999 }}
+            exit={{ opacity: 0, transition: TWEEN.exit }}
+          >
             <motion.span layout="position" className="launch-face">
               <Icon name="refresh" size={14} className="spin" />
               <span className="truncate">{f.text}</span>
@@ -58,7 +67,17 @@ export function LaunchFlight() {
   );
 }
 
-export function LaunchButton({ label, onLaunch, disabled = false, reason, noted, big, shortcut, icon = "play", className = "" }: {
+export function LaunchButton({
+  label,
+  onLaunch,
+  disabled = false,
+  reason,
+  noted,
+  big,
+  shortcut,
+  icon = "play",
+  className = "",
+}: {
   label: string;
   onLaunch: () => void;
   disabled?: boolean;
@@ -80,7 +99,7 @@ export function LaunchButton({ label, onLaunch, disabled = false, reason, noted,
   if (step) said.current.step = step;
   const [nudge, setNudge] = useState(0);
   const blocked = disabled || (step !== null && !pill);
-  const why = pill ? null : step ?? (disabled ? (reason ?? null) : null);
+  const why = pill ? null : (step ?? (disabled ? (reason ?? null) : null));
   if (why) said.current.why = why;
 
   const release = () => {
@@ -108,12 +127,15 @@ export function LaunchButton({ label, onLaunch, disabled = false, reason, noted,
   useEffect(() => {
     if (!pill) return;
     if (shownId !== null && shownId !== pill.before) {
-      const timer = setTimeout(() => {
-        const r = btn.current?.getBoundingClientRect();
-        holding.current = false;
-        setPill(null);
-        if (reduced || !r || !fly(r, said.current.step)) holdIsland(false);
-      }, Math.max(0, pill.at + HOLD_MS - performance.now()));
+      const timer = setTimeout(
+        () => {
+          const r = btn.current?.getBoundingClientRect();
+          holding.current = false;
+          setPill(null);
+          if (reduced || !r || !fly(r, said.current.step)) holdIsland(false);
+        },
+        Math.max(0, pill.at + HOLD_MS - performance.now()),
+      );
       return () => clearTimeout(timer);
     }
     if (step === null) {
@@ -166,7 +188,9 @@ export function LaunchButton({ label, onLaunch, disabled = false, reason, noted,
   }, [face]);
 
   return (
-    <div className={`launch-slot ${big ? "launch-slot-big" : ""} ${nudge ? (nudge % 2 ? "shake" : "shake2") : ""} ${className}`}>
+    <div
+      className={`launch-slot ${big ? "launch-slot-big" : ""} ${nudge ? (nudge % 2 ? "shake" : "shake2") : ""} ${className}`}
+    >
       <button
         ref={btn}
         type="button"
@@ -201,7 +225,9 @@ export function LaunchButton({ label, onLaunch, disabled = false, reason, noted,
       <div aria-live="polite" className="launch-reason-wrap">
         {pill && <span className="sr-only">{said.current.step}</span>}
         <Collapse open={!!why}>
-          <p id={reasonId} className="launch-reason">{why ?? said.current.why}</p>
+          <p id={reasonId} className="launch-reason">
+            {why ?? said.current.why}
+          </p>
         </Collapse>
       </div>
     </div>

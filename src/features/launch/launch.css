@@ -4,7 +4,6 @@
     flex-direction: column;
     gap: 16px;
     max-width: 1440px;
-    /* Here, not on <main>: a sticky bar stops short of its container's padding. */
     padding-bottom: 24px;
   }
   .play[data-wide] {
@@ -54,10 +53,9 @@
     min-height: 0;
     overflow-y: auto;
     scrollbar-width: thin;
-    mask: linear-gradient(#000 calc(100% - 32px), transparent) 0 0 / 100% calc(100% + 32px) no-repeat; /* taste-skill-ignore: an alpha mask, not a fill */
+    mask: linear-gradient(#000 calc(100% - 32px), transparent) 0 0 / 100% calc(100% + 32px) no-repeat;
     animation: play-more-below linear both;
     animation-timeline: scroll(self);
-    /* After the `animation` shorthand, which resets it. */
     animation-range: calc(100% - 32px) 100%;
   }
   @media (height < 680px) {

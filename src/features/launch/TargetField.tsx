@@ -1,4 +1,14 @@
-import { Fragment, useEffect, useRef, useState, type CSSProperties, type Dispatch, type KeyboardEvent, type ReactNode, type SetStateAction } from "react";
+import {
+  Fragment,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type Dispatch,
+  type KeyboardEvent,
+  type ReactNode,
+  type SetStateAction,
+} from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type GameInfo } from "../../api";
 import { qk, useFavourites, useGame } from "../../data";
@@ -9,7 +19,17 @@ import { useListbox } from "../../ui/listbox";
 import { Collapse, Swap } from "../../ui/motion";
 import { recentPlaces } from "./RecentGames";
 import { isBareWord, localMatches } from "./suggest";
-import { draftFor, draftForUser, placeOf, readDraft, targetPlace, targetText, type Draft, type Tone } from "./target";
+import {
+  draftFor,
+  draftForUser,
+  placeOf,
+  readDraft,
+  showsAsLook,
+  targetPlace,
+  targetText,
+  type Draft,
+  type Tone,
+} from "./target";
 import "./launch.css";
 
 const MARK: Record<Tone, CSSProperties> = {
@@ -38,7 +58,8 @@ function useSuggestions(text: string, open: boolean): { rows: Suggestion[]; stat
     placeholderData: keepPreviousData,
   });
   const favourites = useFavourites().data ?? [];
-  const playtime = useQuery({ queryKey: ["playtime"], queryFn: api.playtimeList, staleTime: 60_000, enabled: open }).data ?? [];
+  const playtime =
+    useQuery({ queryKey: ["playtime"], queryFn: api.playtimeList, staleTime: 60_000, enabled: open }).data ?? [];
   if (!open) return { rows: [], status: null };
   const recent = recentPlaces(playtime, 20).flatMap((placeId) => {
     const name = qc.getQueryData<GameInfo>(qk.game(placeId))?.name;
@@ -51,28 +72,48 @@ function useSuggestions(text: string, open: boolean): { rows: Suggestion[]; stat
       key: `f${f.id}`,
       group: "favourites" as const,
       draft: draftFor(f.target, f.id, f.name),
-      body: <><Icon name="star" size={14} fill /><span className="flex-1 min-w-0 truncate">{f.name}</span></>,
+      body: (
+        <>
+          <Icon name="star" size={14} fill />
+          <span className="flex-1 min-w-0 truncate">{f.name}</span>
+        </>
+      ),
     })),
     ...local.recent.map((r) => ({
       key: `r${r.placeId}`,
       group: "recent" as const,
       draft: draftFor({ kind: "place", placeId: r.placeId, launchData: null }),
-      body: <><Icon name="clock" size={14} /><span className="flex-1 min-w-0 truncate">{r.name}</span></>,
-    })),
-    ...(search.data?.games ?? []).filter((g) => !shown.has(g.rootPlaceId)).map((g) => ({
-      key: `g${g.universeId}`,
-      group: "games" as const,
-      draft: draftFor({ kind: "place", placeId: g.rootPlaceId, launchData: null }),
       body: (
         <>
-          {g.iconUrl ? <img src={g.iconUrl} alt="" width={20} height={20} className="fav-icon" loading="lazy" /> : <Icon name="play" size={14} />}
-          <span className="flex-1 min-w-0 truncate">{g.name}</span>
-          <span className="flex-none text-xs text-fg-2">
-            {tx("servers.playing", { count: g.playing, num: <span className="mono">{fmtNum(g.playing)}</span> }, { dim: (s) => <span className="text-fg-3">{s}</span> })}
-          </span>
+          <Icon name="clock" size={14} />
+          <span className="flex-1 min-w-0 truncate">{r.name}</span>
         </>
       ),
     })),
+    ...(search.data?.games ?? [])
+      .filter((g) => !shown.has(g.rootPlaceId))
+      .map((g) => ({
+        key: `g${g.universeId}`,
+        group: "games" as const,
+        draft: draftFor({ kind: "place", placeId: g.rootPlaceId, launchData: null }),
+        body: (
+          <>
+            {g.iconUrl ? (
+              <img src={g.iconUrl} alt="" width={20} height={20} className="fav-icon" loading="lazy" />
+            ) : (
+              <Icon name="play" size={14} />
+            )}
+            <span className="flex-1 min-w-0 truncate">{g.name}</span>
+            <span className="flex-none text-xs text-fg-2">
+              {tx(
+                "servers.playing",
+                { count: g.playing, num: <span className="mono">{fmtNum(g.playing)}</span> },
+                { dim: (s) => <span className="text-fg-3">{s}</span> },
+              )}
+            </span>
+          </>
+        ),
+      })),
     ...(search.data?.players ?? []).map((p) => ({
       key: `p${p.userId}`,
       group: "players" as const,
@@ -81,7 +122,9 @@ function useSuggestions(text: string, open: boolean): { rows: Suggestion[]; stat
         <>
           <Icon name="accounts" size={14} />
           <span className="mono truncate">@{p.username}</span>
-          {p.displayName && p.displayName !== p.username && <span className="min-w-0 truncate text-fg-2">{p.displayName}</span>}
+          {p.displayName && p.displayName !== p.username && (
+            <span className="min-w-0 truncate text-fg-2">{p.displayName}</span>
+          )}
         </>
       ),
     })),
@@ -96,7 +139,14 @@ function useSuggestions(text: string, open: boolean): { rows: Suggestion[]; stat
   return { rows, status };
 }
 
-export function TargetField({ draft, setDraft, id = "launch-target", autoFocus, disabled, action }: {
+export function TargetField({
+  draft,
+  setDraft,
+  id = "launch-target",
+  autoFocus,
+  disabled,
+  action,
+}: {
   draft: Draft;
   setDraft: Dispatch<SetStateAction<Draft>>;
   id?: string;
@@ -108,13 +158,17 @@ export function TargetField({ draft, setDraft, id = "launch-target", autoFocus, 
   const pasted = useRef(false);
   const { text } = draft;
   const known = draft.parsed?.text === text && draft.parsed.value.kind === "target" ? draft.parsed.value.target : null;
-  const targetPlaceId = known ? targetPlace(known) : draft.parsed?.value.kind === "jobIdOnly" ? placeOf(draft.place) : null;
+  const targetPlaceId = known
+    ? targetPlace(known)
+    : draft.parsed?.value.kind === "jobIdOnly"
+      ? placeOf(draft.place)
+      : null;
   const game = useGame(targetPlaceId).data ?? null;
   const { parsed, place, look: now } = readDraft(draft, game?.name);
   const kept = useRef(now);
   if (now) kept.current = now;
   const look = now ?? (text.trim() ? null : kept.current);
-  const masked = known?.kind === "privateAccess" && targetText(known) !== text;
+  const masked = !!known && showsAsLook(known) && targetText(known) !== text;
   const [focused, setFocused] = useState(false);
   const [dismissed, setDismissed] = useState<string | null>(null);
   const unread = draft.parsed?.text !== text || draft.parsed.value.kind === "invalid";
@@ -148,7 +202,9 @@ export function TargetField({ draft, setDraft, id = "launch-target", autoFocus, 
   const tone = mark ?? "reading";
   return (
     <div className="flex flex-col gap-2">
-      <label className="label" htmlFor={id}>{t("launch.targetLabel")}</label>
+      <label className="label" htmlFor={id}>
+        {t("launch.targetLabel")}
+      </label>
       <Input
         ref={field}
         id={id}
@@ -169,7 +225,6 @@ export function TargetField({ draft, setDraft, id = "launch-target", autoFocus, 
           setFocused(true);
           if (masked) e.currentTarget.select();
         }}
-        // Else the click that focused it puts the caret back.
         onMouseUp={(e) => masked && e.preventDefault()}
         onChange={(e) => {
           const v = e.target.value;
@@ -179,15 +234,30 @@ export function TargetField({ draft, setDraft, id = "launch-target", autoFocus, 
       />
       {open && (
         <div className="launch-suggest" onMouseDown={(e) => e.preventDefault()}>
-          <ul id={box.listId} role="listbox" aria-label={t("launch.targetLabel")} className="scroll relative flex flex-col max-h-[300px]">
+          <ul
+            id={box.listId}
+            role="listbox"
+            aria-label={t("launch.targetLabel")}
+            className="scroll relative flex flex-col max-h-[300px]"
+          >
             {rows.map((r, i) => (
               <Fragment key={r.key}>
-                {r.group !== rows[i - 1]?.group && <li role="presentation" className="label text-fg-2 px-2.5 pt-2 pb-1">{t(`launch.search.${r.group}`)}</li>}
-                <li {...box.option(i)} className="menu-item launch-option">{r.body}</li>
+                {r.group !== rows[i - 1]?.group && (
+                  <li role="presentation" className="label text-fg-2 px-2.5 pt-2 pb-1">
+                    {t(`launch.search.${r.group}`)}
+                  </li>
+                )}
+                <li {...box.option(i)} className="menu-item launch-option">
+                  {r.body}
+                </li>
               </Fragment>
             ))}
           </ul>
-          {status && <p role="status" className="px-2.5 py-2 text-[13px] text-fg-2">{status}</p>}
+          {status && (
+            <p role="status" className="px-2.5 py-2 text-[13px] text-fg-2">
+              {status}
+            </p>
+          )}
         </div>
       )}
       <Collapse open={!!text.trim()}>
@@ -203,7 +273,10 @@ export function TargetField({ draft, setDraft, id = "launch-target", autoFocus, 
             ) : look ? (
               <>
                 <span className="font-semibold flex-none">{look.kind}</span>
-                <span className={`mono text-[13px] truncate ${look.tone === "bad" ? "text-attention" : "text-fg-2"}`} title={look.detail}>
+                <span
+                  className={`mono text-[13px] truncate ${look.tone === "bad" ? "text-attention" : "text-fg-2"}`}
+                  title={look.detail}
+                >
                   {look.detail}
                 </span>
               </>
@@ -217,7 +290,9 @@ export function TargetField({ draft, setDraft, id = "launch-target", autoFocus, 
       </Collapse>
       <Collapse open={parsed?.kind === "jobIdOnly"}>
         <div className="flex flex-col gap-1.5 pt-2 max-w-[320px]">
-          <label className="label" htmlFor={`${id}-place`}>{t("launch.placeId")}</label>
+          <label className="label" htmlFor={`${id}-place`}>
+            {t("launch.placeId")}
+          </label>
           <Input
             id={`${id}-place`}
             ref={(el) => {

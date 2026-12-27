@@ -63,8 +63,12 @@ function Setup() {
   const cli = `claude mcp add roalt -- "${exe.data}" --mcp`;
   return (
     <div className="mt-3 flex flex-wrap gap-2">
-      <Button size="sm" icon="copy" onClick={() => void copyText(json, t("settings.mcpCopied"))}>{t("settings.mcpCopyJson")}</Button>
-      <Button size="sm" icon="copy" onClick={() => void copyText(cli, t("settings.mcpCopied"))}>{t("settings.mcpCopyCli")}</Button>
+      <Button size="sm" icon="copy" onClick={() => void copyText(json, t("settings.mcpCopied"))}>
+        {t("settings.mcpCopyJson")}
+      </Button>
+      <Button size="sm" icon="copy" onClick={() => void copyText(cli, t("settings.mcpCopied"))}>
+        {t("settings.mcpCopyCli")}
+      </Button>
     </div>
   );
 }
@@ -86,8 +90,17 @@ function ApiLinks() {
   const row = useRow();
   return (
     <div className="flex flex-wrap gap-2">
-      <Button size="md" iconEnd="external" aria-describedby={row.describedBy} onClick={() => openUrl(API_PORTAL).catch(row.fail)}>{t("settings.devApiPortal")}</Button>
-      <Button size="md" iconEnd="external" onClick={() => openUrl(API_DOCS).catch(row.fail)}>{t("settings.devApiDocs")}</Button>
+      <Button
+        size="md"
+        iconEnd="external"
+        aria-describedby={row.describedBy}
+        onClick={() => openUrl(API_PORTAL).catch(row.fail)}
+      >
+        {t("settings.devApiPortal")}
+      </Button>
+      <Button size="md" iconEnd="external" onClick={() => openUrl(API_DOCS).catch(row.fail)}>
+        {t("settings.devApiDocs")}
+      </Button>
     </div>
   );
 }
@@ -117,14 +130,20 @@ function RelayEditor() {
   };
   return (
     <div className="mt-3 flex flex-col gap-2">
-      <label htmlFor={id} className="sr-only">{t("remote.relayLabel")}</label>
+      <label htmlFor={id} className="sr-only">
+        {t("remote.relayLabel")}
+      </label>
       <div className="flex gap-2">
         <Input id={id} mono value={draft} spellCheck={false} onChange={(e) => setDraft(e.target.value)} />
-        <Button size="sm" onClick={() => setAsking(draft.trim())} disabled={draft.trim() === current}>{t("common.save")}</Button>
+        <Button size="sm" onClick={() => setAsking(draft.trim())} disabled={draft.trim() === current}>
+          {t("common.save")}
+        </Button>
       </div>
       {current !== OFFICIAL_RELAY && (
         <div>
-          <Button size="sm" onClick={() => save("")}>{t("settings.relayOfficial")}</Button>
+          <Button size="sm" onClick={() => save("")}>
+            {t("settings.relayOfficial")}
+          </Button>
         </div>
       )}
       <ConfirmDialog
@@ -153,5 +172,9 @@ export function RelayRow() {
 function RelayState() {
   const row = useRow();
   const url = row.ctx.s.remote.relayUrl;
-  return url === OFFICIAL_RELAY ? <StatusPill tone="neutral" label={t("settings.relayIsOfficial")} /> : <StatusPill tone="attention" label={t("settings.relayIsCustom")} />;
+  return url === OFFICIAL_RELAY ? (
+    <StatusPill tone="neutral" label={t("settings.relayIsOfficial")} />
+  ) : (
+    <StatusPill tone="attention" label={t("settings.relayIsCustom")} />
+  );
 }

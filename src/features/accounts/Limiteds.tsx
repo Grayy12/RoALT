@@ -54,7 +54,11 @@ export function Limiteds({ account: a }: { account: AccountSummary }) {
 }
 
 export function ValueFacts({ v, rolimons, tips }: { v: AccountValue; rolimons: boolean; tips?: boolean }) {
-  const stats: Stat[] = [num("value.rap", v.rap), num("value.items", v.count), ...(rolimons ? [num("value.value", v.value)] : [])];
+  const stats: Stat[] = [
+    num("value.rap", v.rap),
+    num("value.items", v.count),
+    ...(rolimons ? [num("value.value", v.value)] : []),
+  ];
   return (
     <>
       <StatGrid stats={stats} tips={tips} />

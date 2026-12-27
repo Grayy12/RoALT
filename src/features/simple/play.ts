@@ -7,12 +7,28 @@ import { readStored, writeStored } from "../../ui/stored";
 import { launchBlocked, launchOne, launchSame, useLaunchStep } from "../launch/launchQueue";
 import { recentPlaces } from "../launch/RecentGames";
 import { isLive, isRunning } from "../launch/Running";
-import { firstMissing, friendPlace, joinFrom, joinTarget, launchable, searchable, type Game, type Join, type Step } from "./rules";
+import {
+  firstMissing,
+  friendPlace,
+  joinFrom,
+  joinTarget,
+  launchable,
+  searchable,
+  type Game,
+  type Join,
+  type Step,
+} from "./rules";
 
 const TOGETHER_KEY = "roalt.simple.together";
 const PUBLIC: Join = { kind: "public" };
+const HOME: Join = { kind: "home" };
 
-export function usePlay(accounts: AccountSummary[], picked: number[], setPicked: (ids: number[]) => void, onStarted: () => void) {
+export function usePlay(
+  accounts: AccountSummary[],
+  picked: number[],
+  setPicked: (ids: number[]) => void,
+  onStarted: () => void,
+) {
   const [at, setAt] = useState<Step>(0);
   const [pickedGame, setPickedGame] = useState<Game | null>(null);
   const [placeId, setPlaceId] = useState<number | undefined>(undefined);
@@ -40,6 +56,10 @@ export function usePlay(accounts: AccountSummary[], picked: number[], setPicked:
     setJoin(PUBLIC);
     setAt(2);
   };
+  const pickHome = () => {
+    setPlaceId(undefined);
+    setJoin(HOME);
+  };
   const pickFriend = (friend: Extract<Join, { kind: "friend" }>["friend"]) => {
     const place = friend && friendPlace(friend);
     if (place) setPlaceId(place);
@@ -59,33 +79,71 @@ export function usePlay(accounts: AccountSummary[], picked: number[], setPicked:
   const toggle = (id: number) => setPicked(picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id]);
   const allOn = usable.length > 0 && usable.every((a) => picked.includes(a.id));
 
-  const ready = [chosen.length > 0, placeId !== undefined || join.kind === "link" || (join.kind === "private" && !!join.link)];
+  const ready = [
+    chosen.length > 0,
+    placeId !== undefined || join.kind === "link" || (join.kind === "private" && !!join.link),
+  ];
   const blocked = launchBlocked(several, multi, batch);
   const missing = !ready[0]
     ? t("simple.nobody")
     : !target
-      ? t(join.kind === "friend" ? "simple.pickFriend" : join.kind === "private" ? "servers.pickServerFirst" : "simple.pickGame")
+      ? t(
+          join.kind === "friend"
+            ? "simple.pickFriend"
+            : join.kind === "private"
+              ? "servers.pickServerFirst"
+              : "simple.pickGame",
+        )
       : null;
   const start = async () => {
     if (missing || blocked || step !== null || !target) return;
     const sameServer = join.kind === "public" && together ? "pickFirst" : "off";
-    const started = chosen.length === 1 ? await launchOne(chosen[0], target) : await launchSame(chosen, target, { sameServer });
+    const started =
+      chosen.length === 1 ? await launchOne(chosen[0], target) : await launchSame(chosen, target, { sameServer });
     if (!started) return;
     setAt(0);
     onStarted();
   };
 
   return {
-    accounts, live, usable, chosen, picked, asker, toggle, allOn,
+    accounts,
+    live,
+    usable,
+    chosen,
+    picked,
+    asker,
+    toggle,
+    allOn,
     toggleAll: () => setPicked(allOn ? [] : usable.map((a) => a.id)),
-    at, setAt, ready, game, placeId, pickGame, pickFriend, follow,
-    join, setJoin, together, setTogether, needsMulti: several && !multi?.active, blocked, missing, step, start,
+    at,
+    setAt,
+    ready,
+    game,
+    placeId,
+    pickGame,
+    pickHome,
+    pickFriend,
+    follow,
+    join,
+    setJoin,
+    together,
+    setTogether,
+    needsMulti: several && !multi?.active,
+    blocked,
+    missing,
+    step,
+    start,
   };
 }
 export type Play = ReturnType<typeof usePlay>;
 
 type Listed = { rootPlaceId: number; name: string; iconUrl: string | null; playing: number };
-export const gameOf = (g: Listed): Game => ({ placeId: g.rootPlaceId, name: g.name, iconUrl: g.iconUrl, playing: g.playing });
+export const gameOf = (g: Listed): Game => ({
+  placeId: g.rootPlaceId,
+  name: g.name,
+  iconUrl: g.iconUrl,
+  playing: g.playing,
+});
 
 export function useRecents() {
   const rows = useQuery({ queryKey: ["playtime"], queryFn: api.playtimeList, staleTime: 60_000 }).data ?? [];
@@ -104,13 +162,36 @@ export function useGameSearch(text: string) {
     const timer = setTimeout(() => setQ(text.trim()), 300);
     return () => clearTimeout(timer);
   }, [text]);
-  const search = useQuery({ queryKey: ["gameSearch", q.toLowerCase()], queryFn: () => api.gamesSearch(q), enabled: searchable(text) && searchable(q), staleTime: 10 * 60_000, retry: false, placeholderData: keepPreviousData });
+  const search = useQuery({
+    queryKey: ["gameSearch", q.toLowerCase()],
+    queryFn: () => api.gamesSearch(q),
+    enabled: searchable(text) && searchable(q),
+    staleTime: 10 * 60_000,
+    retry: false,
+    placeholderData: keepPreviousData,
+  });
   const settled = q === text.trim() && !search.isFetching;
-  return { settled, failed: search.isError, retry: () => void search.refetch(), games: (search.data?.games ?? []).map(gameOf) };
+  return {
+    settled,
+    failed: search.isError,
+    retry: () => void search.refetch(),
+    games: (search.data?.games ?? []).map(gameOf),
+  };
 }
 
 export const useFriends = (id: number | undefined) =>
-  useQuery({ queryKey: [...qk.join, id ?? 0], queryFn: () => api.joinCandidates(id!), enabled: id !== undefined, staleTime: 30_000 });
+  useQuery({
+    queryKey: [...qk.join, id ?? 0],
+    queryFn: () => api.joinCandidates(id!),
+    enabled: id !== undefined,
+    staleTime: 30_000,
+  });
 
 export const usePrivateServers = (placeId: number | undefined, id: number | undefined) =>
-  useQuery({ queryKey: ["simplePrivateServers", placeId, id], queryFn: () => api.privateServersList(placeId!, id!), enabled: placeId !== undefined && id !== undefined, staleTime: 30_000, retry: false });
+  useQuery({
+    queryKey: [...qk.privateServers, "simple", placeId, id],
+    queryFn: () => api.privateServersList(placeId!, id!),
+    enabled: placeId !== undefined && id !== undefined,
+    staleTime: 30_000,
+    retry: false,
+  });

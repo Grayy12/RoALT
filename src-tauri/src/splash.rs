@@ -53,7 +53,6 @@ pub fn start(app: &AppHandle, w: &WebviewWindow, skip: bool, hidden: bool) -> ta
     if skip || hidden {
         w.set_size(PhysicalSize::new(rect.w as u32, rect.h as u32))?;
         w.set_position(PhysicalPosition::new(rect.x, rect.y))?;
-        // Maximizing would show a hidden window.
         settle(w, maximized && !hidden);
         if !hidden {
             w.show()?;
@@ -84,13 +83,6 @@ fn area(m: &tauri::Monitor) -> Rect {
     Rect { x: a.position.x, y: a.position.y, w: a.size.width as i32, h: a.size.height as i32 }
 }
 
-#[cfg(test)]
-fn lerp(a: Rect, b: Rect, t: f64) -> Rect {
-    let e = if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 };
-    let m = |p: i32, q: i32| p + (f64::from(q - p) * e).round() as i32;
-    Rect { x: m(a.x, b.x), y: m(a.y, b.y), w: m(a.w, b.w), h: m(a.h, b.h) }
-}
-
 fn grow(app: &AppHandle, fallback: bool) {
     let Some(target) = app.state::<Pending>().0.lock().unwrap_or_else(|e| e.into_inner()).take() else { return };
     if fallback {
@@ -105,7 +97,6 @@ fn grow(app: &AppHandle, fallback: bool) {
         let hwnd = w.hwnd().map(|h| HWND(h.0 as _)).inspect_err(|e| log::debug!("splash: no hwnd: {e}"));
         if let Ok(hwnd) = hwnd {
             let r = target.rect;
-            // SAFETY: moves and sizes our own top-level window instantly with no animation loop.
             let _ = unsafe { SetWindowPos(hwnd, None, r.x, r.y, r.w, r.h, SWP_NOZORDER | SWP_NOACTIVATE) };
         } else {
             place_window(&w, target.rect);
@@ -132,9 +123,7 @@ fn settle(w: &WebviewWindow, maximized: bool) {
     if let Err(e) = w.set_min_size(Some(LogicalSize::new(MIN.0, MIN.1))) {
         log::warn!("splash: could not set the minimum size: {e}");
     }
-    if maximized
-        && let Err(e) = w.maximize()
-    {
+    if maximized && let Err(e) = w.maximize() {
         log::warn!("splash: could not maximize the window: {e}");
     }
 }
@@ -151,12 +140,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn grows_from_the_splash_to_the_target() {
+    fn the_splash_is_centered_on_its_target() {
         let a = Rect { x: 740, y: 390, w: 440, h: 300 };
         let b = Rect { x: 320, y: 140, w: 1280, h: 800 };
-        assert_eq!(lerp(a, b, 0.0), a);
-        assert_eq!(lerp(a, b, 1.0), b);
-        assert_eq!(lerp(a, b, 0.5), Rect { x: 530, y: 265, w: 860, h: 550 });
         assert_eq!(centered(b, 440, 300), a);
     }
 }

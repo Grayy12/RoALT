@@ -55,8 +55,16 @@ fn restore() -> Result<()> {
 fn reg_set(key: &str, value: &str) -> Result<()> {
     let key = HSTRING::from(key);
     let data: Vec<u16> = value.encode_utf16().chain([0]).collect();
-    // SAFETY: `key` and `data` are live NUL-terminated wide strings; `data` is `data.len() * 2` bytes.
-    let r = unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, &key, windows::core::PCWSTR::null(), REG_SZ.0, Some(data.as_ptr().cast()), (data.len() * 2) as u32) };
+    let r = unsafe {
+        RegSetKeyValueW(
+            HKEY_CURRENT_USER,
+            &key,
+            windows::core::PCWSTR::null(),
+            REG_SZ.0,
+            Some(data.as_ptr().cast()),
+            (data.len() * 2) as u32,
+        )
+    };
     r.ok().map_err(|e| AppError::Internal(tr!("Could not change which program opens Roblox links: {why}", why = e)))
 }
 
@@ -70,10 +78,12 @@ fn restore() -> Result<()> {
     let bundle = CFString::from_str("com.roblox.RobloxPlayer");
     for scheme in SCHEMES {
         let cf_scheme = CFString::from_str(scheme);
-        // SAFETY: valid CFString references passed to CoreServices LaunchServices.
         let status = unsafe { LSSetDefaultHandlerForURLScheme(&cf_scheme, &bundle) };
         if status != 0 {
-            return Err(AppError::Internal(tr!("Could not change which program opens Roblox links: {why}", why = format!("OSStatus {status}"))));
+            return Err(AppError::Internal(tr!(
+                "Could not change which program opens Roblox links: {why}",
+                why = format!("OSStatus {status}")
+            )));
         }
     }
     Ok(())
@@ -82,14 +92,23 @@ fn restore() -> Result<()> {
 #[cfg(target_os = "linux")]
 fn restore() -> Result<()> {
     let exe = client::roblox_own().ok_or_else(client::not_installed)?;
-    let desktop_id = if exe.to_string_lossy().to_ascii_lowercase().contains("cordial") { "io.github.luohoa97.Cordial.desktop" } else { "org.vinegarhq.Sober.desktop" };
+    let desktop_id = if exe.to_string_lossy().to_ascii_lowercase().contains("cordial") {
+        "io.github.luohoa97.Cordial.desktop"
+    } else {
+        "org.vinegarhq.Sober.desktop"
+    };
     for scheme in SCHEMES {
         let status = crate::platform::host_command("xdg-mime")
             .args(["default", desktop_id, &format!("x-scheme-handler/{scheme}")])
             .status()
-            .map_err(|e| AppError::Internal(tr!("Could not change which program opens Roblox links: {why}", why = e)))?;
+            .map_err(|e| {
+                AppError::Internal(tr!("Could not change which program opens Roblox links: {why}", why = e))
+            })?;
         if !status.success() {
-            return Err(AppError::Internal(tr!("Could not change which program opens Roblox links: {why}", why = format!("xdg-mime exited with {:?}", status.code()))));
+            return Err(AppError::Internal(tr!(
+                "Could not change which program opens Roblox links: {why}",
+                why = format!("xdg-mime exited with {:?}", status.code())
+            )));
         }
     }
     Ok(())
@@ -116,7 +135,6 @@ mod tests {
         reg_set(&key, r#""C:\X\a.exe" %1"#).unwrap();
         let written = client::reg_string(HKEY_CURRENT_USER, &key, None);
         let root = HSTRING::from(root.as_str());
-        // SAFETY: a live NUL-terminated string naming only this test's key (its tree, then itself).
         let _ = unsafe { (RegDeleteTreeW(HKEY_CURRENT_USER, &root), RegDeleteKeyW(HKEY_CURRENT_USER, &root)) };
         assert_eq!(written.as_deref(), Some(r#""C:\X\a.exe" %1"#));
     }

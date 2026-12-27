@@ -21,12 +21,26 @@ export type Line = { key: Key; params: Record<string, string | number> };
 type Name = (accountId: number | null) => string;
 type Join = (names: string[]) => string;
 const comma: Join = (names) => names.join(", ");
-export type DecisionRow = { id: number; atMs: number; kind: DecisionKind; would: boolean; text: Line; details: Line[]; steps: number };
+export type DecisionRow = {
+  id: number;
+  atMs: number;
+  kind: DecisionKind;
+  would: boolean;
+  text: Line;
+  details: Line[];
+  steps: number;
+};
 
 export const MERGE_MS = 10_000;
 const HOLD: ReadonlySet<DecisionKind> = new Set<DecisionKind>(["squeeze", "tighten", "relapse"]);
 
-const PLAIN: Record<Exclude<DecisionKind, "squeeze" | "tighten" | "ease" | "relapse" | "capRefused" | "oldCaps" | "checked" | "rampStep" | "rampDone">, Key> = {
+const PLAIN: Record<
+  Exclude<
+    DecisionKind,
+    "squeeze" | "tighten" | "ease" | "relapse" | "capRefused" | "oldCaps" | "checked" | "rampStep" | "rampDone"
+  >,
+  Key
+> = {
   learned: "tuner.decision.learned",
   relearned: "tuner.decision.relearned",
   released: "tuner.decision.released",
@@ -129,7 +143,9 @@ export function decisionText(d: TunerDecision, name: Name): Line {
   const w = d.would;
   switch (d.kind) {
     case "squeeze":
-      return one ? line(w ? "tuner.would.squeezeOne" : "tuner.decision.squeezeOne", who) : line(w ? "tuner.would.squeeze" : "tuner.decision.squeeze", { count: d.n });
+      return one
+        ? line(w ? "tuner.would.squeezeOne" : "tuner.decision.squeezeOne", who)
+        : line(w ? "tuner.would.squeeze" : "tuner.decision.squeeze", { count: d.n });
     case "tighten":
       return one ? line("tuner.decision.tightenOne", who) : line("tuner.decision.tighten", { count: d.n });
     case "ease":
@@ -171,12 +187,12 @@ export function decisionDetails(d: TunerDecision, name: Name, join: Join = comma
   return out;
 }
 
-/** The knobs of a pick: what a Find my limit alt `launched` with, or what new alts get. */
 export function pickLines(p: TunerPick, launched = false): Line[] {
   const out: Line[] = [];
   if (p.fpsCap !== null) out.push(line(launched ? "tuner.ramp.cap" : "tuner.pick.cap", { cap: p.fpsCap }));
   if (p.gpu === "powerSaving") out.push(line(launched ? "tuner.ramp.lanePowerSaving" : "tuner.pick.lanePowerSaving"));
-  if (p.gpu === "highPerformance") out.push(line(launched ? "tuner.ramp.laneHighPerformance" : "tuner.pick.laneHighPerformance"));
+  if (p.gpu === "highPerformance")
+    out.push(line(launched ? "tuner.ramp.laneHighPerformance" : "tuner.pick.laneHighPerformance"));
   return out;
 }
 
@@ -187,7 +203,6 @@ const SAVES: Record<RoomLimit, Key> = {
   gpu: "tuner.suggest.savingGpu",
 };
 
-/** Why a suggestion is worth it: the share of the limiting resource each alt saves, when it does, and the room with it. */
 export function suggestionWhy(g: Pick<TunerSuggestion, "limit" | "savingPct" | "more">): Line[] {
   const saves = g.savingPct >= 1 ? [line(SAVES[g.limit], { pct: whole(g.savingPct) })] : [];
   return [...saves, line("tuner.suggest.room", { n: g.more })];
@@ -196,7 +211,6 @@ export function suggestionWhy(g: Pick<TunerSuggestion, "limit" | "savingPct" | "
 const RAMP_TAG = /^ramp:([a-zA-Z]+):(\d+)$/;
 const PICK_TAG = /^pick:(\d*):([a-zA-Z]*)$/;
 
-/** An Activity row of kind `tuned` from its detail: `ramp:<end>:<n>` or `pick:<fps cap>:<lane>`; empty when the detail is unknown. */
 export function tunedActivity(detail: string | null): Line[] {
   const ramp = detail?.match(RAMP_TAG);
   if (ramp && Object.hasOwn(RAMP_END, ramp[1])) return [line(RAMP_END[ramp[1] as RampEnd], { n: Number(ramp[2]) })];
@@ -209,7 +223,16 @@ export function tunedActivity(detail: string | null): Line[] {
 function merged(run: readonly TunerDecision[], name: Name, join: Join): DecisionRow {
   const newest = run[0];
   const oldest = run[run.length - 1];
-  if (run.length === 1) return { id: newest.id, atMs: newest.atMs, kind: newest.kind, would: newest.would, text: decisionText(newest, name), details: decisionDetails(newest, name, join), steps: 1 };
+  if (run.length === 1)
+    return {
+      id: newest.id,
+      atMs: newest.atMs,
+      kind: newest.kind,
+      would: newest.would,
+      text: decisionText(newest, name),
+      details: decisionDetails(newest, name, join),
+      steps: 1,
+    };
   const oldestFirst = [...run].reverse();
   const lead = {
     ...oldest,
@@ -229,13 +252,13 @@ function merged(run: readonly TunerDecision[], name: Name, join: Join): Decision
   };
 }
 
-/** Newest-first decisions to newest-first rows. Hold steps (squeeze, tighten, relapse) with the same `would`, each within `MERGE_MS` of the next, share one row. */
 export function decisionRows(list: readonly TunerDecision[], name: Name, join: Join = comma): DecisionRow[] {
   const rows: DecisionRow[] = [];
   let run: TunerDecision[] = [];
   for (const d of list) {
     const prev = run[run.length - 1];
-    const joins = prev && HOLD.has(prev.kind) && HOLD.has(d.kind) && prev.would === d.would && prev.atMs - d.atMs <= MERGE_MS;
+    const joins =
+      prev && HOLD.has(prev.kind) && HOLD.has(d.kind) && prev.would === d.would && prev.atMs - d.atMs <= MERGE_MS;
     if (prev && !joins) {
       rows.push(merged(run, name, join));
       run = [];
@@ -246,26 +269,24 @@ export function decisionRows(list: readonly TunerDecision[], name: Name, join: J
   return rows;
 }
 
-/** Why this alt is held back: the cause of the newest real hold step that covered it. */
 export function holdCause(list: readonly TunerDecision[], instanceId: string): Line | null {
-  const d = list.find((d) => HOLD.has(d.kind) && !d.would && d.cause && (d.instanceId === null || d.instanceId === instanceId));
+  const d = list.find(
+    (d) => HOLD.has(d.kind) && !d.would && d.cause && (d.instanceId === null || d.instanceId === instanceId),
+  );
   return d?.cause ? causeLine(d.cause) : null;
 }
 
-/** A card or Monitor tag for an alt: its hold-back (cap or eco only) or why the Tuner leaves it alone. */
 export function tunedTag(tuned: Tuned | null): Line | null {
   if (!tuned) return null;
   if (tuned.level > 0) return tuned.cap === null ? line("tuner.tag.eco") : line("tuner.tag.held", { cap: tuned.cap });
   return tuned.exempt ? line(EXEMPT[tuned.exempt]) : null;
 }
 
-/** True when every alt the Tuner may hold back is measured and too light for a CPU cap to bite. */
 export const ecoOnly = (alts: readonly AltTuning[]) => {
   const free = alts.filter((a) => a.exempt === null);
   return free.length > 0 && free.every((a) => a.cost !== null && a.top <= 1);
 };
 
-/** One line on what the Tuner is doing now, beyond its phase; null when the phase says it all. */
 export function nowLine(s: Pick<TunerStatus, "mode" | "phase" | "alts">): Line | null {
   const count = s.alts.filter((a) => a.level > 0 && (a.exempt === null || a.exempt === "refused")).length;
   const watch = s.mode === "watch";
@@ -291,7 +312,6 @@ export function nowLine(s: Pick<TunerStatus, "mode" | "phase" | "alts">): Line |
   }
 }
 
-/** Why a Quick check can't start now, in the order `tuner_check` refuses; null when it can. */
 export function checkBlock(s: Pick<TunerStatus, "phase" | "cpuOnly">): Key | null {
   switch (s.phase) {
     case "learning":
@@ -315,7 +335,6 @@ export function checkBlock(s: Pick<TunerStatus, "phase" | "cpuOnly">): Key | nul
   }
 }
 
-/** Why Find my limit can't start now, in the order `tuner_ramp_start` refuses; null when it can. */
 export function rampBlock(s: Pick<TunerStatus, "phase" | "cpuOnly">): Key | null {
   switch (s.phase) {
     case "steady":
@@ -338,17 +357,27 @@ export function rampBlock(s: Pick<TunerStatus, "phase" | "cpuOnly">): Key | null
   }
 }
 
-/** The launch knob each Find my limit alt asks for, given what the user set: which ones stay theirs and which may alternate. */
-export function rampKnobs(fpsCap: number, gpu: Gpu, cards: number, bootstrapper: boolean): { cap: Line | null; card: Line | null; free: Key | null } {
+export function rampKnobs(
+  fpsCap: number,
+  gpu: Gpu,
+  cards: number,
+  bootstrapper: boolean,
+): { cap: Line | null; card: Line | null; free: Key | null } {
   const lanes = cards >= 2 && gpu === "auto" && !bootstrapper;
   return {
     cap: fpsCap > 0 ? line("tuner.sheet.capKept", { cap: fpsCap }) : null,
     card: cards >= 2 && gpu !== "auto" ? line("tuner.sheet.cardKept") : null,
-    free: fpsCap > 0 ? (lanes ? "tuner.sheet.alternateCards" : null) : lanes ? "tuner.sheet.alternateBoth" : "tuner.sheet.alternateCaps",
+    free:
+      fpsCap > 0
+        ? lanes
+          ? "tuner.sheet.alternateCards"
+          : null
+        : lanes
+          ? "tuner.sheet.alternateBoth"
+          : "tuner.sheet.alternateCaps",
   };
 }
 
-/** Newest-first items grouped by local calendar day, each day keyed by its local midnight. */
 export function byDay<T extends { atMs: number }>(list: readonly T[]): { day: number; items: T[] }[] {
   const days: { day: number; items: T[] }[] = [];
   for (const item of list) {
@@ -363,5 +392,5 @@ export function byDay<T extends { atMs: number }>(list: readonly T[]): { day: nu
 
 export const ANNOUNCE_GAP_MS = 10_000;
 
-/** How long a new announcement waits so the live region speaks at most once per `ANNOUNCE_GAP_MS`. */
-export const announceWait = (lastAt: number | null, now: number) => (lastAt === null ? 0 : Math.max(0, lastAt + ANNOUNCE_GAP_MS - now));
+export const announceWait = (lastAt: number | null, now: number) =>
+  lastAt === null ? 0 : Math.max(0, lastAt + ANNOUNCE_GAP_MS - now);

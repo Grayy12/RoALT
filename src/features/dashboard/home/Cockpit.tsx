@@ -42,7 +42,16 @@ type StageSize = "full" | "compact" | null;
 const STAGE = "roalt.homeStage";
 const COMPACT_FROM = 10;
 
-export function Cockpit({ accounts, home, list, running, detailed, setDetailed, extra, lead }: {
+export function Cockpit({
+  accounts,
+  home,
+  list,
+  running,
+  detailed,
+  setDetailed,
+  extra,
+  lead,
+}: {
   accounts: AccountSummary[];
   home: HomeTabs;
   list: Instance[];
@@ -65,12 +74,25 @@ export function Cockpit({ accounts, home, list, running, detailed, setDetailed, 
   const shape = useCockpitShape(body, tuned);
   const head = useRef<HTMLElement>(null);
   const fold = useFold(head);
-  const [stage, setStage] = useStored<StageSize>(STAGE, (s) => (s === "full" || s === "compact" ? s : null), (v) => v ?? "");
+  const [stage, setStage] = useStored<StageSize>(
+    STAGE,
+    (s) => (s === "full" || s === "compact" ? s : null),
+    (v) => v ?? "",
+  );
   const compact = stage ? stage === "compact" : running.length >= COMPACT_FROM;
   const inGame = running.filter((i) => i.state === "inGame").length;
-  const coming = running.some((i) => i.state === "starting" || i.state === "joining" || (i.relaunching && i.state === "disconnected"));
-  const games = [...new Set(running.flatMap((i) => (i.state !== "inGame" || i.placeId === null ? [] : [i.placeId])))].map((id) => qc.getQueryData<GameInfo>(qk.game(id))?.name).filter((n): n is string => !!n);
-  const sub = [games.length > 0 && t("home.in", { games: fmtList(games) }), settings?.autoRejoin ? t("home.autoRejoinOn") : t("home.autoRejoinOff")].filter(Boolean).join(" ");
+  const coming = running.some(
+    (i) => i.state === "starting" || i.state === "joining" || (i.relaunching && i.state === "disconnected"),
+  );
+  const games = [...new Set(running.flatMap((i) => (i.state !== "inGame" || i.placeId === null ? [] : [i.placeId])))]
+    .map((id) => qc.getQueryData<GameInfo>(qk.game(id))?.name)
+    .filter((n): n is string => !!n);
+  const sub = [
+    games.length > 0 && t("home.in", { games: fmtList(games) }),
+    settings?.autoRejoin ? t("home.autoRejoinOn") : t("home.autoRejoinOff"),
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return (
     <>
@@ -78,11 +100,15 @@ export function Cockpit({ accounts, home, list, running, detailed, setDetailed, 
         <div className="min-w-0 flex-auto">
           <h1 className="page-title relative">
             <Swap k={inGame ? "playing" : coming ? "coming" : "none"}>
-              <span>{inGame ? <Counted k="home.playing" n={inGame} /> : coming ? t("home.gettingIn") : t("home.noneInGame")}</span>
+              <span>
+                {inGame ? <Counted k="home.playing" n={inGame} /> : coming ? t("home.gettingIn") : t("home.noneInGame")}
+              </span>
             </Swap>
           </h1>
           <p className="page-sub home-sub">
-            <span className="truncate" data-tip={sub}>{sub}</span>
+            <span className="truncate" data-tip={sub}>
+              {sub}
+            </span>
             {settings && !settings.autoRejoin && (
               <Button variant="ghost" size="sm" onClick={() => setSettings.mutate({ autoRejoin: true })}>
                 {t("launch.multi.turnOn")}
@@ -91,7 +117,9 @@ export function Cockpit({ accounts, home, list, running, detailed, setDetailed, 
           </p>
         </div>
         <div className="home-head-end">
-          {fold !== null && <HomeToolbar running={running.length} fold={fold} detailed={detailed} onDetailed={c.density} />}
+          {fold !== null && (
+            <HomeToolbar running={running.length} fold={fold} detailed={detailed} onDetailed={c.density} />
+          )}
           {extra}
         </div>
       </header>
@@ -103,10 +131,22 @@ export function Cockpit({ accounts, home, list, running, detailed, setDetailed, 
       <div ref={body} className="home-cockpit" data-shape={shape}>
         <div className="home-cockpit-main">
           {main ? (
-            <MainStage card={c.card(main)} status={status} compact={compact} onCompact={(on) => setStage(on ? "compact" : "full")} />
-          ) : staged && <MainSlot account={marked} alts={c.shown} />}
+            <MainStage
+              card={c.card(main)}
+              status={status}
+              compact={compact}
+              onCompact={(on) => setStage(on ? "compact" : "full")}
+            />
+          ) : (
+            staged && <MainSlot account={marked} alts={c.shown} />
+          )}
           {shape === "strip" && <TunerPanel byId={c.byId} shape="strip" />}
-          {shape === "compact" && <TunerCompact marked={!!marked} running={accounts.filter((a) => running.some((i) => i.accountId === a.id))} />}
+          {shape === "compact" && (
+            <TunerCompact
+              marked={!!marked}
+              running={accounts.filter((a) => running.some((i) => i.accountId === a.id))}
+            />
+          )}
           <AltsSection clients={c} headed={staged} />
           <EndedPanel accounts={accounts} />
         </div>

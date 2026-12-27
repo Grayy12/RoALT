@@ -17,6 +17,8 @@ use crate::error::AppError;
 use crate::error::Result;
 use crate::instances::metrics;
 #[cfg(windows)]
+use crate::instances::qos;
+#[cfg(windows)]
 use crate::launcher::client::{reg_dword, reg_multi, set_dword};
 use crate::model::{OsCheck, OsCheckId};
 
@@ -95,15 +97,23 @@ fn remote_gpu_script(value: &str) -> Option<String> {
 
 #[cfg(windows)]
 fn fix_remote_gpu(s: &App, undo: bool) -> Result<()> {
-    let current = reg_dword(HKEY_LOCAL_MACHINE, RDS_POLICY, HARDWARE_FIRST).map_or_else(|| ABSENT.to_owned(), |v| v.to_string());
-    let Some((value, keep)) = step(undo, s.db.setting_value(UNDO_REMOTE_GPU)?, Some(current), "1".to_owned()) else { return Ok(()) };
-    let script = remote_gpu_script(&value).ok_or_else(|| AppError::Internal(format!("saved Remote Desktop GPU value {value:?} is not a number")))?;
-    crate::instances::qos::run_elevated(
+    let current =
+        reg_dword(HKEY_LOCAL_MACHINE, RDS_POLICY, HARDWARE_FIRST).map_or_else(|| ABSENT.to_owned(), |v| v.to_string());
+    let Some((value, keep)) = step(undo, s.db.setting_value(UNDO_REMOTE_GPU)?, Some(current), "1".to_owned()) else {
+        return Ok(());
+    };
+    let script = remote_gpu_script(&value)
+        .ok_or_else(|| AppError::Internal(format!("saved Remote Desktop GPU value {value:?} is not a number")))?;
+    qos::run_elevated(
         &script,
-        crate::instances::qos::Refusals {
-            declined: tr!("Changing how Remote Desktop uses the graphics card needs admin rights; the prompt was declined."),
+        qos::Refusals {
+            declined: tr!(
+                "Changing how Remote Desktop uses the graphics card needs admin rights; the prompt was declined."
+            ),
             late: tr!("Windows didn't answer in time. Try again."),
-            refused: |code| tr!("Windows didn't change the Remote Desktop graphics policy (exit code {code}).", code = code),
+            refused: |code| {
+                tr!("Windows didn't change the Remote Desktop graphics policy (exit code {code}).", code = code)
+            },
         },
     )?;
     log::info!("Remote Desktop hardware graphics policy set to {value}");
@@ -146,15 +156,26 @@ fn checks(s: &App) -> Result<Vec<OsCheck>> {
         (Some(p), Some((_, total))) => {
             let (limit, ram) = (p.limit_mb as f64, (total >> 20) as f64);
             params.extend([("limitGb".to_owned(), gb(limit)), ("ramGb".to_owned(), gb(ram))]);
-            reg_multi(HKEY_LOCAL_MACHINE, MEMORY_MANAGEMENT, "PagingFiles").is_none_or(|l| commit_ok(limit, ram, &parse_paging_files(&l)))
+            reg_multi(HKEY_LOCAL_MACHINE, MEMORY_MANAGEMENT, "PagingFiles")
+                .is_none_or(|l| commit_ok(limit, ram, &parse_paging_files(&l)))
         }
         _ => true,
     };
     let undo = |key| s.db.setting_value(key).map(|v| v.is_some());
     let mut checks = vec![
         OsCheck { id: OsCheckId::Commit, ok: commit, params, undo: false },
-        OsCheck { id: OsCheckId::PowerPlan, ok: !active_scheme().is_some_and(|g| power_saver(&g)), params: BTreeMap::new(), undo: undo(UNDO_POWER)? },
-        OsCheck { id: OsCheckId::BackgroundRecording, ok: reg_dword(HKEY_CURRENT_USER, GAME_DVR, HISTORICAL_CAPTURE) != Some(1), params: BTreeMap::new(), undo: undo(UNDO_DVR)? },
+        OsCheck {
+            id: OsCheckId::PowerPlan,
+            ok: !active_scheme().is_some_and(|g| power_saver(&g)),
+            params: BTreeMap::new(),
+            undo: undo(UNDO_POWER)?,
+        },
+        OsCheck {
+            id: OsCheckId::BackgroundRecording,
+            ok: reg_dword(HKEY_CURRENT_USER, GAME_DVR, HISTORICAL_CAPTURE) != Some(1),
+            params: BTreeMap::new(),
+            undo: undo(UNDO_DVR)?,
+        },
     ];
     let remote_gpu_undo = undo(UNDO_REMOTE_GPU)?;
     if remote_gpu_undo || (crate::session::remote() && crate::instances::gpu::adapter().is_some()) {
@@ -193,11 +214,9 @@ fn linux_low_power() -> bool {
     }
     if let Ok(gov) = std::fs::read_to_string("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor")
         && gov.trim().eq_ignore_ascii_case("powersave")
+        && let Ok(epp) = std::fs::read_to_string("/sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference")
     {
-        // Only treat `powersave` as low-power if `energy_performance_preference` is also `power`.
-        if let Ok(epp) = std::fs::read_to_string("/sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference") {
-            return epp.trim().eq_ignore_ascii_case("power");
-        }
+        return epp.trim().eq_ignore_ascii_case("power");
     }
     false
 }
@@ -228,7 +247,13 @@ fn checks(_s: &App) -> Result<Vec<OsCheck>> {
 #[cfg(windows)]
 fn fix(s: &App, id: OsCheckId, undo: bool) -> Result<()> {
     let (key, current, fixed, write, failed): (_, _, _, fn(&str) -> windows::core::Result<()>, _) = match id {
-        OsCheckId::PowerPlan => (UNDO_POWER, active_scheme().map(hex), hex(BALANCED), set_scheme, tr!("Windows didn't switch the power plan. Pick one in Control Panel › Power Options.")),
+        OsCheckId::PowerPlan => (
+            UNDO_POWER,
+            active_scheme().map(hex),
+            hex(BALANCED),
+            set_scheme,
+            tr!("Windows didn't switch the power plan. Pick one in Control Panel › Power Options."),
+        ),
         OsCheckId::BackgroundRecording => (
             UNDO_DVR,
             reg_dword(HKEY_CURRENT_USER, GAME_DVR, HISTORICAL_CAPTURE).map(|v| v.to_string()),
@@ -262,7 +287,8 @@ pub async fn os_fix(app: AppHandle, id: OsCheckId, undo: bool) -> Result<Vec<OsC
     #[cfg(windows)]
     if id == OsCheckId::Commit {
         use tauri_plugin_opener::OpenerExt;
-        let exe = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_owned()) + r"\System32\SystemPropertiesPerformance.exe";
+        let exe = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_owned())
+            + r"\System32\SystemPropertiesPerformance.exe";
         app.opener().open_path(exe, None::<&str>).map_err(|e| {
             log::warn!("virtual memory settings not opened: {e}");
             AppError::Invalid(tr!("Couldn't open Performance Options. Press Win+R, run SystemPropertiesPerformance, then Advanced › Virtual memory › Change."))
@@ -296,9 +322,18 @@ mod tests {
         assert_eq!(parse_paging_files(&lines(&[r"?:\pagefile.sys"])), PageFile::Managed);
         assert_eq!(parse_paging_files(&lines(&[r"C:\PAGEFILE.SYS 0 0"])), PageFile::Managed);
         assert_eq!(parse_paging_files(&lines(&[r"c:\pagefile.sys"])), PageFile::Managed);
-        assert_eq!(parse_paging_files(&lines(&[r"  C:\pagefile.sys   2048   4096 "])), PageFile::Custom { max_mb: 4096 });
-        assert_eq!(parse_paging_files(&lines(&[r"C:\pagefile.sys 1024 2048", r"D:\pagefile.sys 512 4096"])), PageFile::Custom { max_mb: 6144 });
-        assert_eq!(parse_paging_files(&lines(&[r"D:\pagefile.sys 1024 2048", r"C:\pagefile.sys 0 0"])), PageFile::Managed);
+        assert_eq!(
+            parse_paging_files(&lines(&[r"  C:\pagefile.sys   2048   4096 "])),
+            PageFile::Custom { max_mb: 4096 }
+        );
+        assert_eq!(
+            parse_paging_files(&lines(&[r"C:\pagefile.sys 1024 2048", r"D:\pagefile.sys 512 4096"])),
+            PageFile::Custom { max_mb: 6144 }
+        );
+        assert_eq!(
+            parse_paging_files(&lines(&[r"D:\pagefile.sys 1024 2048", r"C:\pagefile.sys 0 0"])),
+            PageFile::Managed
+        );
     }
 
     #[test]

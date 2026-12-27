@@ -168,7 +168,8 @@
     }
   }
   @container titlebar (width < 1500px) {
-    :is(.titlebar:has(.capsule-detail), .titlebar:has(.adv-toggle[aria-checked="true"]):has(.island-capsule)) :is(.wc.title-donate, .online-count, .online-count-sep) {
+    :is(.titlebar:has(.capsule-detail), .titlebar:has(.adv-toggle[aria-checked="true"]):has(.island-capsule))
+      :is(.wc.title-donate, .online-count, .online-count-sep) {
       display: none;
     }
   }

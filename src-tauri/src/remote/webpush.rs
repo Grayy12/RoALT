@@ -20,14 +20,22 @@ use zeroize::Zeroizing;
 
 use super::crypto::{new_ephemeral_key, pubkey_bytes};
 use super::protocol::RemoteEvent;
+use super::scope::Scope;
 use crate::App;
 use crate::commands::now_ms;
 use crate::discord::Event;
 use crate::error::{AppError, Result};
 use crate::model::Feature;
+use crate::storage::Db;
 use crate::vault::master::random_bytes;
 
-const PUSH_HOSTS: [&str; 5] = ["fcm.googleapis.com", "updates.push.services.mozilla.com", "push.services.mozilla.com", "web.push.apple.com", "notify.windows.com"];
+const PUSH_HOSTS: [&str; 5] = [
+    "fcm.googleapis.com",
+    "updates.push.services.mozilla.com",
+    "push.services.mozilla.com",
+    "web.push.apple.com",
+    "notify.windows.com",
+];
 const RECORD_SIZE: u32 = 4096;
 const MAX_ENDPOINT: usize = 2048;
 const MAX_TEXT: usize = 1000;
@@ -45,7 +53,7 @@ pub struct PushSub {
     pub vapid: String,
 }
 
-struct Target {
+pub struct Target {
     endpoint: Url,
     ua: [u8; 65],
     auth: [u8; 16],
@@ -59,7 +67,10 @@ fn decoded<const N: usize>(b64: &str) -> Option<Zeroizing<[u8; N]>> {
 
 impl PushSub {
     fn target(&self) -> Option<Target> {
-        let endpoint = Some(&self.endpoint).filter(|e| e.len() <= MAX_ENDPOINT).and_then(|e| Url::parse(e).ok()).filter(allowed_endpoint)?;
+        let endpoint = Some(&self.endpoint)
+            .filter(|e| e.len() <= MAX_ENDPOINT)
+            .and_then(|e| Url::parse(e).ok())
+            .filter(allowed_endpoint)?;
         let ua = *decoded::<65>(&self.p256dh)?;
         PublicKey::from_sec1_bytes(&ua).ok()?;
         let auth = *decoded::<16>(&self.auth)?;
@@ -68,16 +79,65 @@ impl PushSub {
     }
 }
 
+impl Target {
+    pub fn endpoint(&self) -> &str {
+        self.endpoint.as_str()
+    }
+
+    pub fn seal(&self, plaintext: &[u8]) -> Option<Vec<u8>> {
+        encrypt(&self.ua, &self.auth, plaintext, random_bytes::<16>(), &new_ephemeral_key())
+    }
+
+    pub fn vapid(&self, now_s: u64) -> String {
+        vapid(&self.endpoint, &self.vapid, now_s)
+    }
+}
+
+pub struct Subscribed {
+    device: String,
+    pub stored: String,
+    scope: Scope,
+    pub target: Target,
+}
+
+impl Subscribed {
+    pub fn of(device: String, stored: String, scope: Scope) -> Option<Self> {
+        let target = serde_json::from_str::<PushSub>(&stored).ok()?.target()?;
+        Some(Self { device, stored, scope, target })
+    }
+}
+
+pub fn subscribed(db: &Db) -> Vec<Subscribed> {
+    match db.remote_device_pushes() {
+        Ok(rows) => rows.into_iter().filter_map(|(id, stored, scope)| Subscribed::of(id, stored, scope)).collect(),
+        Err(e) => {
+            log::warn!("webpush: subscriptions unreadable: {e}");
+            Vec::new()
+        }
+    }
+}
+
+pub fn title(pc_name: &str) -> String {
+    format!("RoALT · {pc_name}")
+}
+
 pub fn allowed_endpoint(u: &Url) -> bool {
     u.scheme() == "https"
         && u.port().is_none()
         && u.username().is_empty()
         && u.password().is_none()
-        && u.host_str().is_some_and(|h| PUSH_HOSTS.iter().any(|d| h == *d || h.strip_suffix(d).is_some_and(|rest| rest.ends_with('.'))))
+        && u.host_str().is_some_and(|h| {
+            PUSH_HOSTS.iter().any(|d| h == *d || h.strip_suffix(d).is_some_and(|rest| rest.ends_with('.')))
+        })
 }
 
-/// RFC 8291 §3.4: one aes128gcm record for `ua_public`, header and all.
-pub fn encrypt(ua_public: &[u8; 65], auth: &[u8; 16], plaintext: &[u8], salt: [u8; 16], eph: &SecretKey) -> Option<Vec<u8>> {
+pub fn encrypt(
+    ua_public: &[u8; 65],
+    auth: &[u8; 16],
+    plaintext: &[u8],
+    salt: [u8; 16],
+    eph: &SecretKey,
+) -> Option<Vec<u8>> {
     let ua = PublicKey::from_sec1_bytes(ua_public).ok()?;
     let as_public = pubkey_bytes(eph);
     let shared = diffie_hellman(eph.to_nonzero_scalar(), ua.as_affine());
@@ -101,7 +161,6 @@ pub fn encrypt(ua_public: &[u8; 65], auth: &[u8; 16], plaintext: &[u8], salt: [u
     Some(out)
 }
 
-/// RFC 8292: `vapid t=<ES256 JWT for the endpoint's origin>, k=<public key>`.
 pub fn vapid(endpoint: &Url, private: &SigningKey, now_s: u64) -> String {
     let b64 = |v: &[u8]| URL_SAFE_NO_PAD.encode(v);
     let header = b64(br#"{"typ":"JWT","alg":"ES256"}"#);
@@ -140,7 +199,8 @@ impl Bucket {
     }
 
     fn take(&mut self, now: Instant) -> Option<u32> {
-        self.tokens = (self.tokens + now.saturating_duration_since(self.at).as_secs_f64() / REFILL.as_secs_f64()).min(BURST);
+        self.tokens =
+            (self.tokens + now.saturating_duration_since(self.at).as_secs_f64() / REFILL.as_secs_f64()).min(BURST);
         self.at = now;
         if self.tokens < 1.0 {
             self.dropped = self.dropped.saturating_add(1);
@@ -158,7 +218,7 @@ fn buckets() -> MutexGuard<'static, HashMap<String, Bucket>> {
     BUCKETS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-pub fn notify(app: &AppHandle, event: &Event) {
+pub fn notify(app: &AppHandle, about: &[i64], event: &Event) {
     let db = &app.state::<App>().db;
     let Ok(v) = db.settings() else { return };
     if !v.remote.alerts || matches!(event, Event::Report { .. }) || !event.wanted(&v.discord) {
@@ -171,7 +231,7 @@ pub fn notify(app: &AppHandle, event: &Event) {
     if update.is_some() && db.setting_value(PUSH_TOLD_UPDATE).ok().flatten().as_deref() == update {
         return;
     }
-    if send(app, None, &event.line(), event.severity() == 2) > 0
+    if send(app, To::Reaching(about), &event.line(), event.severity() == 2, None) > 0
         && update.is_some()
         && let Err(e) = db.set_setting_value(PUSH_TOLD_UPDATE, update)
     {
@@ -179,65 +239,77 @@ pub fn notify(app: &AppHandle, event: &Event) {
     }
 }
 
+pub fn tell(app: &AppHandle, device_id: &str, line: &str) {
+    if app.state::<App>().db.settings().is_ok_and(|v| v.remote.alerts) {
+        send(app, To::Device(device_id), line, true, None);
+    }
+}
+
+pub fn tell_all(app: &AppHandle, line: &str, topic: &str) {
+    send(app, To::Everyone, line, true, Some(topic));
+}
+
 pub fn test(app: &AppHandle, device_id: &str) -> Result<()> {
-    match send(app, Some(device_id), &tr!("This is a test alert from RoALT."), false) {
+    match send(app, To::Device(device_id), &tr!("This is a test alert from RoALT."), false, None) {
         0 => Err(AppError::Invalid(tr!("This device doesn't get alerts. Turn on alerts on the device first."))),
         _ => Ok(()),
     }
 }
 
-fn send(app: &AppHandle, only: Option<&str>, line: &str, urgent: bool) -> usize {
+enum To<'a> {
+    Everyone,
+    Device(&'a str),
+    Reaching(&'a [i64]),
+}
+
+fn send(app: &AppHandle, to: To, line: &str, urgent: bool, topic: Option<&str>) -> usize {
     let s = app.state::<App>();
-    let subs: Vec<(String, Target)> = match s.db.remote_device_pushes() {
-        Ok(rows) => rows
-            .into_iter()
-            .filter(|(id, _)| only.is_none_or(|o| o == id))
-            .filter_map(|(id, raw)| Some((id, serde_json::from_str::<PushSub>(&raw).ok()?.target()?)))
-            .collect(),
-        Err(e) => {
-            log::warn!("webpush: subscriptions unreadable: {e}");
-            return 0;
-        }
-    };
+    let mut subs = subscribed(&s.db);
+    subs.retain(|d| match to {
+        To::Everyone => true,
+        To::Device(device) => device == d.device,
+        To::Reaching(about) => d.scope.resolve(&s.db).alert(about),
+    });
     if subs.is_empty() {
         return 0;
     }
     let remote = s.db.settings().unwrap_or_default().remote;
     let pc = super::relay_identity(&s, &remote.relay_url).map(|i| i.pc_id.to_string()).unwrap_or_default();
-    let title = format!("RoALT · {}", super::effective_pc_name(&remote));
+    let title = title(&super::effective_pc_name(&remote));
     let text: String = plain(line).chars().take(MAX_TEXT).collect();
     let (now, at) = (Instant::now(), now_ms());
     let n = subs.len();
     let mut buckets = buckets();
-    for (id, target) in subs {
+    for Subscribed { device: id, target, .. } in subs {
         let Some(dropped) = buckets.entry(id.clone()).or_insert_with(|| Bucket::full(now)).take(now) else { continue };
         let body = if dropped > 0 { format!("{text} (+{dropped})") } else { text.clone() };
         let json = serde_json::json!({ "pc": pc, "title": title, "body": body, "at": at }).to_string();
-        let app = app.clone();
-        tauri::async_runtime::spawn(async move { post(&app, &id, &target, json.as_bytes(), urgent).await });
+        let (app, topic) = (app.clone(), topic.map(str::to_owned));
+        tauri::async_runtime::spawn(async move { post(&app, &id, &target, json.as_bytes(), urgent, topic).await });
     }
     n
 }
 
-async fn post(app: &AppHandle, device_id: &str, t: &Target, plaintext: &[u8], urgent: bool) {
+async fn post(app: &AppHandle, device_id: &str, t: &Target, plaintext: &[u8], urgent: bool, topic: Option<String>) {
     let Some(client) = CLIENT.as_ref() else { return };
-    let Some(body) = encrypt(&t.ua, &t.auth, plaintext, random_bytes::<16>(), &new_ephemeral_key()) else {
+    let Some(body) = t.seal(plaintext) else {
         log::warn!("webpush: alert not sealed for device {device_id}");
         return;
     };
     let now_s = u64::try_from(now_ms() / 1000).unwrap_or_default();
     crate::http::note(t.endpoint.as_str(), Feature::Push);
-    let sent = client
+    let mut request = client
         .post(t.endpoint.clone())
         .header("Content-Encoding", "aes128gcm")
         .header("Content-Type", "application/octet-stream")
         .header("TTL", TTL_S.to_string())
         .header("Urgency", if urgent { "high" } else { "normal" })
-        .header("Authorization", vapid(&t.endpoint, &t.vapid, now_s))
-        .body(body)
-        .send()
-        .await;
-    match sent.map(|r| r.status()) {
+        .header("Authorization", t.vapid(now_s))
+        .body(body);
+    if let Some(topic) = topic {
+        request = request.header("Topic", topic);
+    }
+    match request.send().await.map(|r| r.status()) {
         Ok(st) if st.is_success() => {}
         Ok(StatusCode::NOT_FOUND | StatusCode::GONE) => {
             log::info!("webpush: device {device_id}'s subscription is gone, cleared");
@@ -254,7 +326,11 @@ async fn post(app: &AppHandle, device_id: &str, t: &Target, plaintext: &[u8], ur
 pub fn subscribe(app: &AppHandle, req_id: u32, device_id: &str, sub: Option<PushSub>) -> RemoteEvent {
     let s = app.state::<App>();
     if sub.is_some() && !s.db.settings().is_ok_and(|v| v.remote.alerts) {
-        return super::rpc_error(req_id, "alerts_off", "Alerts to paired devices are off on this PC. Turn them on in RoALT Settings → Remote.".into());
+        return super::rpc_error(
+            req_id,
+            "alerts_off",
+            "Alerts to paired devices are off on this PC. Turn them on in RoALT Settings → Remote.".into(),
+        );
     }
     if sub.as_ref().is_some_and(|p| p.target().is_none()) {
         return super::rpc_error(req_id, "bad_request", "This browser's push subscription can't be used.".into());
@@ -263,7 +339,13 @@ pub fn subscribe(app: &AppHandle, req_id: u32, device_id: &str, sub: Option<Push
     match s.db.remote_device_set_push(device_id, json.as_deref()) {
         Ok(_) => {
             super::emit_changed(app);
-            RemoteEvent::RpcResult { req_id, ok: true, data: Some(serde_json::json!({ "alerts": json.is_some() })), error: None, code: None }
+            RemoteEvent::RpcResult {
+                req_id,
+                ok: true,
+                data: Some(serde_json::json!({ "alerts": json.is_some() })),
+                error: None,
+                code: None,
+            }
         }
         Err(e) => {
             log::warn!("webpush: subscription not saved: {e}");
@@ -285,7 +367,10 @@ mod tests {
 
     #[test]
     fn rfc8291_appendix_a_vector() {
-        let ua: [u8; 65] = b64("BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4").try_into().unwrap();
+        let ua: [u8; 65] =
+            b64("BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4")
+                .try_into()
+                .unwrap();
         let auth: [u8; 16] = b64("BTBZMqHH6r4Tts7J_aSIgg").try_into().unwrap();
         let salt: [u8; 16] = b64("DGv6ra1nlYgDCS1FRnbzlw").try_into().unwrap();
         let eph = SecretKey::from_slice(&b64("yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw")).unwrap();
@@ -327,7 +412,10 @@ mod tests {
 
     #[test]
     fn plain_drops_bold_and_escapes() {
-        assert_eq!(plain(r"💥 **Bob \*star\* (@bob\_1)**: the client crashed."), "💥 Bob *star* (@bob_1): the client crashed.");
+        assert_eq!(
+            plain(r"💥 **Bob \*star\* (@bob\_1)**: the client crashed."),
+            "💥 Bob *star* (@bob_1): the client crashed."
+        );
     }
 
     #[test]
@@ -344,7 +432,12 @@ mod tests {
     #[test]
     fn a_subscription_needs_valid_keys_and_a_push_host() {
         let ua = "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4";
-        let good = PushSub { endpoint: "https://fcm.googleapis.com/wp/x".into(), p256dh: ua.into(), auth: "BTBZMqHH6r4Tts7J_aSIgg".into(), vapid: URL_SAFE_NO_PAD.encode([7u8; 32]) };
+        let good = PushSub {
+            endpoint: "https://fcm.googleapis.com/wp/x".into(),
+            p256dh: ua.into(),
+            auth: "BTBZMqHH6r4Tts7J_aSIgg".into(),
+            vapid: URL_SAFE_NO_PAD.encode([7u8; 32]),
+        };
         assert!(good.target().is_some());
         assert!(PushSub { endpoint: "https://example.com/x".into(), ..good.clone() }.target().is_none());
         assert!(PushSub { auth: "AAAA".into(), ..good.clone() }.target().is_none());

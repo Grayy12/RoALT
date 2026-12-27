@@ -49,7 +49,9 @@ function HallOfFameBody({ textId, onClose }: { textId: string; onClose: () => vo
   return (
     <>
       <div className="dlg-body flex flex-col gap-3">
-        <p id={textId} className="text-fg-2">{t("hallOfFame.text")}</p>
+        <p id={textId} className="text-fg-2">
+          {t("hallOfFame.text")}
+        </p>
         <div className="hof-grid" role="list" aria-label={t("hallOfFame.title")}>
           {CONTRIBUTORS.map((name, index) => {
             const isCopied = copied === name;

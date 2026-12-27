@@ -1,7 +1,16 @@
 import type { ReactNode } from "react";
 import { api, type AccountSummary, type Favourite } from "../../api";
 import { requestNavigation } from "../../app/navigation";
-import { publicBlock, useBulk, useFavourites, useGame, useInstances, useMultiStatus, useNetwork, useSettings } from "../../data";
+import {
+  publicBlock,
+  useBulk,
+  useFavourites,
+  useGame,
+  useInstances,
+  useMultiStatus,
+  useNetwork,
+  useSettings,
+} from "../../data";
 import { fmtList, t, type Key } from "../../i18n";
 import { Button } from "../../ui/Button";
 import { toastError } from "../../ui/Toast";
@@ -11,7 +20,7 @@ import { favouriteAccountIds, FavIcon } from "../launch/Favourites";
 import { LaunchButton } from "../launch/LaunchButton";
 import { launchBlocked, launchOne, launchSame, sessionFps } from "../launch/launchQueue";
 import { isLive } from "../launch/Running";
-import { describeTarget, draftFor, targetPlace } from "../launch/target";
+import { describeTarget, draftFor, lookText, targetPlace } from "../launch/target";
 
 const STEPS: [Key, Key][] = [
   ["home.step1", "home.step1Text"],
@@ -29,7 +38,9 @@ function FavHead({ f }: { f: Favourite }) {
       </span>
       <span className="flex-[1_1_180px] min-w-0 flex flex-col">
         <span className="font-medium truncate">{f.name}</span>
-        <span className="text-[13px] text-fg-2 truncate">{look.kind} · {game?.name ?? look.detail}</span>
+        <span className="text-[13px] text-fg-2 truncate">
+          {lookText({ ...look, detail: game?.name ?? look.detail })}
+        </span>
       </span>
     </>
   );
@@ -48,7 +59,9 @@ function QuickPlay({ accounts, onPick }: { accounts: AccountSummary[]; onPick?: 
   const byId = new Map(accounts.map((a) => [a.id, a]));
   return (
     <section aria-labelledby="home-favs" className="flex flex-col gap-2.5">
-      <h2 id="home-favs" className="section-title">{t("launch.fav.title")}</h2>
+      <h2 id="home-favs" className="section-title">
+        {t("launch.fav.title")}
+      </h2>
       <ListPresence
         as="ul"
         items={favs.data}
@@ -56,7 +69,9 @@ function QuickPlay({ accounts, onPick }: { accounts: AccountSummary[]; onPick?: 
         className="panel home-favs"
         itemClassName="home-fav"
         render={(f) => {
-          const who = favouriteAccountIds(f, accounts).map((id) => byId.get(id)).filter((a): a is AccountSummary => !!a);
+          const who = favouriteAccountIds(f, accounts)
+            .map((id) => byId.get(id))
+            .filter((a): a is AccountSummary => !!a);
           const ready = who.filter((a) => a.status === "valid" && !live.has(a.id));
           const where = { draft: draftFor(f.target, f.id, f.name), setDraft: () => {} };
           const block = publicBlock(network, settings) ?? launchBlocked(ready.length > 1, multi, batch);
@@ -86,7 +101,9 @@ function QuickPlay({ accounts, onPick }: { accounts: AccountSummary[]; onPick?: 
                     onLaunch={() => {
                       const go = () => {
                         const fpsCap = f.options.fpsCap ?? sessionFps();
-                        void (ready.length === 1 ? launchOne(ready[0], where, fpsCap) : launchSame(ready, where, { sameServer: f.options.sameServer ?? undefined, fpsCap }));
+                        void (ready.length === 1
+                          ? launchOne(ready[0], where, fpsCap)
+                          : launchSame(ready, where, { sameServer: f.options.sameServer ?? undefined, fpsCap }));
                       };
                       if (f.options.profile) api.favouriteApplyProfile(f.id).then(go, toastError);
                       else go();
@@ -102,7 +119,16 @@ function QuickPlay({ accounts, onPick }: { accounts: AccountSummary[]; onPick?: 
   );
 }
 
-export function Welcome({ accounts, toolbar, extra, notice, onAdd, onImport, onAccounts, onPickFavourite }: {
+export function Welcome({
+  accounts,
+  toolbar,
+  extra,
+  notice,
+  onAdd,
+  onImport,
+  onAccounts,
+  onPickFavourite,
+}: {
   accounts: AccountSummary[];
   toolbar: ReactNode;
   extra: ReactNode;
@@ -157,7 +183,14 @@ export function Welcome({ accounts, toolbar, extra, notice, onAdd, onImport, onA
   if (accounts.every((a) => a.status !== "valid"))
     return (
       <>
-        {head(t("home.signedOutTitle"), t("home.signedOutLead"), <>{toolbar}{extra}</>)}
+        {head(
+          t("home.signedOutTitle"),
+          t("home.signedOutLead"),
+          <>
+            {toolbar}
+            {extra}
+          </>,
+        )}
         <div>
           <Button variant="primary" icon="accounts" onClick={onAccounts}>
             {t("app.nav.accounts")}
@@ -168,7 +201,14 @@ export function Welcome({ accounts, toolbar, extra, notice, onAdd, onImport, onA
 
   return (
     <>
-      {head(t("home.idle"), t("home.idleLead"), <>{toolbar}{extra}</>)}
+      {head(
+        t("home.idle"),
+        t("home.idleLead"),
+        <>
+          {toolbar}
+          {extra}
+        </>,
+      )}
       <div>
         <Button variant="primary" icon="play" onClick={() => requestNavigation("launch")}>
           {t("home.chooseGame")}

@@ -16,7 +16,6 @@ use crate::error::{AppError, Result};
 
 #[cfg(windows)]
 pub async fn windows_hello(window: &tauri::WebviewWindow, message: &str) -> Result<()> {
-    // HWND is not Send; its address is.
     let hwnd = window.hwnd()?.0 as isize;
     let message = HSTRING::from(message);
     tauri::async_runtime::spawn_blocking(move || verify(HWND(hwnd as *mut _), &message))
@@ -43,10 +42,11 @@ pub async fn hello_available() -> bool {
 fn verify(hwnd: HWND, message: &HSTRING) -> Result<()> {
     let available = UserConsentVerifier::CheckAvailabilityAsync().and_then(|op| op.join()).map_err(failed)?;
     if available != UserConsentVerifierAvailability::Available {
-        return Err(AppError::Invalid(tr!("Windows Hello isn't set up. Set a master password in Settings to reveal, copy, or export cookies.")));
+        return Err(AppError::Invalid(tr!(
+            "Windows Hello isn't set up. Set a master password in Settings to reveal, copy, or export cookies."
+        )));
     }
     let interop = factory::<UserConsentVerifier, IUserConsentVerifierInterop>().map_err(failed)?;
-    // SAFETY: `hwnd` is the live main window; the call only reads it to parent the prompt.
     let op: IAsyncOperation<Outcome> =
         unsafe { interop.RequestVerificationForWindowAsync(hwnd, message) }.map_err(failed)?;
     match op.join().map_err(failed)? {
@@ -78,7 +78,6 @@ mod mac {
 
     use crate::error::{AppError, Result};
 
-    // LAPolicyDeviceOwnerAuthentication = 2 (Touch ID with automatic macOS account password fallback).
     const POLICY_DEVICE_OWNER: isize = 2;
     const LA_USER_CANCEL: isize = -2;
     const LA_SYSTEM_CANCEL: isize = -4;
@@ -89,7 +88,6 @@ mod mac {
 
     fn new_context() -> Option<Retained<AnyObject>> {
         let cls = AnyClass::get(c"LAContext")?;
-        // SAFETY: allocates and initializes a standard LAContext object.
         unsafe { msg_send![cls, new] }
     }
 
@@ -97,7 +95,6 @@ mod mac {
         tauri::async_runtime::spawn_blocking(|| {
             let Some(ctx) = new_context() else { return false };
             let mut err: *mut NSError = std::ptr::null_mut();
-            // SAFETY: queries LocalAuthentication availability with an out-error pointer.
             let ok: Bool = unsafe { msg_send![&*ctx, canEvaluatePolicy: POLICY_DEVICE_OWNER, error: &mut err] };
             ok.as_bool()
         })
@@ -114,20 +111,22 @@ mod mac {
 
     fn verify_macos(reason: &str) -> Result<()> {
         let ctx = new_context().ok_or_else(|| {
-            AppError::Invalid(tr!("Windows Hello isn't set up. Set a master password in Settings to reveal, copy, or export cookies."))
+            AppError::Invalid(tr!(
+                "Windows Hello isn't set up. Set a master password in Settings to reveal, copy, or export cookies."
+            ))
         })?;
         let mut err: *mut NSError = std::ptr::null_mut();
-        // SAFETY: checks whether Touch ID or macOS password auth is available.
         let can: Bool = unsafe { msg_send![&*ctx, canEvaluatePolicy: POLICY_DEVICE_OWNER, error: &mut err] };
         if !can.as_bool() {
-            return Err(AppError::Invalid(tr!("Windows Hello isn't set up. Set a master password in Settings to reveal, copy, or export cookies.")));
+            return Err(AppError::Invalid(tr!(
+                "Windows Hello isn't set up. Set a master password in Settings to reveal, copy, or export cookies."
+            )));
         }
         let (tx, rx) = mpsc::channel::<std::result::Result<(), (isize, String)>>();
         let reply = RcBlock::new(move |success: Bool, error: *mut NSError| {
             let res = if success.as_bool() {
                 Ok(())
             } else if !error.is_null() {
-                // SAFETY: `error` is a live NSError passed to the reply block.
                 let (code, msg) = unsafe { ((*error).code(), (*error).localizedDescription().to_string()) };
                 Err((code, msg))
             } else {
@@ -136,9 +135,9 @@ mod mac {
             let _ = tx.send(res);
         });
         let ns_reason = NSString::from_str(reason);
-        // SAFETY: `ctx`, `ns_reason`, and `reply` are valid ObjC objects; `reply` is copied by LAContext.
         unsafe {
-            let _: () = msg_send![&*ctx, evaluatePolicy: POLICY_DEVICE_OWNER, localizedReason: &*ns_reason, reply: &*reply];
+            let _: () =
+                msg_send![&*ctx, evaluatePolicy: POLICY_DEVICE_OWNER, localizedReason: &*ns_reason, reply: &*reply];
         }
         match rx.recv() {
             Ok(Ok(())) => Ok(()),

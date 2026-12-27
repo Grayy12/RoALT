@@ -8,12 +8,22 @@ import { ConfirmDialog } from "../../ui/Dialog";
 import { Morph } from "../../ui/motion";
 import { friendly, toast } from "../../ui/Toast";
 import { PasswordDialog } from "../vault/PasswordDialog";
-import { Section } from "./DetailOverview";
+import { Section } from "./DetailSection";
 
 const REVEAL_MS = 20_000;
 type Kind = "reveal" | "copy";
 
-export function DetailCookie({ account: a, vaultMode, clipboardSeconds, label }: { account: AccountSummary; vaultMode: VaultMode; clipboardSeconds: number; label?: string }) {
+export function DetailCookie({
+  account: a,
+  vaultMode,
+  clipboardSeconds,
+  label,
+}: {
+  account: AccountSummary;
+  vaultMode: VaultMode;
+  clipboardSeconds: number;
+  label?: string;
+}) {
   const caps = usePlatformCaps();
   const [cookie, setCookie] = useState<{ value: string; until: number } | null>(null);
   const [ask, setAsk] = useState<Kind | null>(null);
@@ -61,7 +71,9 @@ export function DetailCookie({ account: a, vaultMode, clipboardSeconds, label }:
 
   return (
     <Section label={label}>
-      <p className="meta">{a.status === "invalid" ? t("accounts.detail.cookieExpired") : t("accounts.detail.cookieEncrypted")}</p>
+      <p className="meta">
+        {a.status === "invalid" ? t("accounts.detail.cookieExpired") : t("accounts.detail.cookieEncrypted")}
+      </p>
       <Morph axis="height">
         {cookie ? (
           <div key="shown" className="enter well overflow-hidden">
@@ -79,13 +91,22 @@ export function DetailCookie({ account: a, vaultMode, clipboardSeconds, label }:
             </div>
           </div>
         ) : (
-          <div key="masked" aria-hidden="true" className="enter field mono flex items-center overflow-hidden text-fg-3 tracking-[0.14em]">
+          <div
+            key="masked"
+            aria-hidden="true"
+            className="enter field mono flex items-center overflow-hidden text-fg-3 tracking-[0.14em]"
+          >
             ••••••••••••••••••••••••
           </div>
         )}
       </Morph>
       <div className="flex flex-wrap gap-2">
-        <Button icon={cookie ? "eyeOff" : "eye"} className="flex-[1_1_0]" busy={busy === "reveal"} onClick={() => (cookie ? setCookie(null) : start("reveal"))}>
+        <Button
+          icon={cookie ? "eyeOff" : "eye"}
+          className="flex-[1_1_0]"
+          busy={busy === "reveal"}
+          onClick={() => (cookie ? setCookie(null) : start("reveal"))}
+        >
           {cookie ? t("accounts.detail.hide") : t("accounts.detail.reveal")}
         </Button>
         <Button icon="copy" className="flex-[1_1_0]" busy={busy === "copy"} onClick={() => start("copy")}>
@@ -111,7 +132,11 @@ export function DetailCookie({ account: a, vaultMode, clipboardSeconds, label }:
         open={ask !== null}
         onClose={() => setAsk(null)}
         title={ask === "copy" ? t("accounts.detail.copyTitle") : t("accounts.detail.revealTitle")}
-        text={ask === "copy" ? t("accounts.detail.copyText", { name: a.username }) : t("accounts.detail.revealText", { name: a.username })}
+        text={
+          ask === "copy"
+            ? t("accounts.detail.copyText", { name: a.username })
+            : t("accounts.detail.revealText", { name: a.username })
+        }
         submitLabel={ask === "copy" ? t("common.copy") : t("accounts.detail.reveal")}
         current
         onSubmit={({ current }) => run(ask ?? "reveal", current)}

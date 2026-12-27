@@ -25,7 +25,10 @@ export function checkedToast(list: AccountSummary[], started: number, ids?: numb
 
 export function MainBadge() {
   return (
-    <span className="tag flex-none text-[12px] font-semibold text-fg bg-transparent" style={{ boxShadow: "inset 0 0 0 1px var(--edge)" }}>
+    <span
+      className="tag flex-none text-[12px] font-semibold text-fg bg-transparent"
+      style={{ boxShadow: "inset 0 0 0 1px var(--edge)" }}
+    >
       {t("accounts.mainBadge")}
     </span>
   );
@@ -65,7 +68,11 @@ export function useRemoveAccounts(accounts: AccountSummary[], onRemoved?: (ids: 
         text={
           <>
             {ids.length === 1
-              ? tx("accounts.removeOneText", { name: <span className="text-fg font-medium">{one ? accountName(one) : t("accounts.thisAccount")}</span> })
+              ? tx("accounts.removeOneText", {
+                  name: (
+                    <span className="text-fg font-medium">{one ? accountName(one) : t("accounts.thisAccount")}</span>
+                  ),
+                })
               : t("accounts.removeManyText", { count: ids.length })}
             {main && <p className="alert mt-2">{t("accounts.removeMainWarning", { name: `@${main.username}` })}</p>}
           </>
@@ -90,13 +97,20 @@ export function useRemoveAccounts(accounts: AccountSummary[], onRemoved?: (ids: 
       return;
     }
     onRemoved?.(next);
-    removeLater("accounts", next, t("accounts.toast.removed", { count: next.length }), () => api.accountsRemove(next).then(() => forget(next)));
+    removeLater("accounts", next, t("accounts.toast.removed", { count: next.length }), () =>
+      api.accountsRemove(next).then(() => forget(next)),
+    );
   };
   return { ask, dialogs, open: step !== null };
 }
 
 function initials(a: AccountSummary) {
-  return accountName(a).replace(/[^\p{L}\p{N}]/gu, "").slice(0, 2).toUpperCase() || "?";
+  return (
+    accountName(a)
+      .replace(/[^\p{L}\p{N}]/gu, "")
+      .slice(0, 2)
+      .toUpperCase() || "?"
+  );
 }
 
 export const avatarColor = (a: AccountSummary) => SWATCHES[Math.abs(a.userId) % 6];
@@ -118,8 +132,13 @@ export function Avatar({ account, size, url }: { account: AccountSummary; size: 
     <span
       aria-hidden="true"
       className="relative flex-none grid place-content-center font-bold overflow-hidden rounded-full"
-      // Roblox headshots have a transparent background of their own.
-      style={{ width: size, height: size, background: done ? "transparent" : bg, color: inkOn(bg), fontSize: Math.round(size * 0.36) }}
+      style={{
+        width: size,
+        height: size,
+        background: done ? "transparent" : bg,
+        color: inkOn(bg),
+        fontSize: Math.round(size * 0.36),
+      }}
     >
       <span className={done ? "opacity-0" : undefined}>{initials(account)}</span>
       {show && (
@@ -159,8 +178,15 @@ const PRESENCE: Record<PresenceKind, Look> = {
 function Mark({ look, label, detail, pulse }: { look: Look; label: string; detail?: string; pulse?: boolean }) {
   return (
     <span className="inline-flex items-center gap-2 min-w-0 max-w-full" style={{ color: look.text }}>
-      <span aria-hidden="true" className={`status-mark acc-mark ${pulse ? "pulse" : ""}`} data-shape={look.shape} style={{ color: TONE_COLOR[look.tone] }} />
-      <span className="truncate flex-none max-w-[calc(100%-15px)]" title={label}>{label}</span>
+      <span
+        aria-hidden="true"
+        className={`status-mark acc-mark ${pulse ? "pulse" : ""}`}
+        data-shape={look.shape}
+        style={{ color: TONE_COLOR[look.tone] }}
+      />
+      <span className="truncate flex-none max-w-[calc(100%-15px)]" title={label}>
+        {label}
+      </span>
       {detail && <span className="mono text-xs text-fg-3 truncate">{detail}</span>}
     </span>
   );
@@ -175,7 +201,11 @@ export function StandingTag({ account: a }: { account: AccountSummary }) {
       ? t("accounts.standing.bannedUntil", { date: fmtDate(a.standingUntil, { dateStyle: "medium" }) })
       : t("accounts.standing.banned");
   return (
-    <span className="tag flex-none" style={{ color: "var(--attention)" }} title={t(banned ? "accounts.standing.bannedHint" : "accounts.standing.warnedHint")}>
+    <span
+      className="tag flex-none"
+      style={{ color: "var(--attention)" }}
+      title={t(banned ? "accounts.standing.bannedHint" : "accounts.standing.warnedHint")}
+    >
       <span aria-hidden="true" className="status-mark" data-shape={banned ? "diamond" : "triangle"} />
       {label}
     </span>
@@ -193,13 +223,22 @@ function Swapped({ k, children }: { k: string; children: ReactNode }) {
 }
 
 export function PresenceStatus({ presence: p }: { presence: Presence }) {
-  const label = p.kind === "inGame" && p.lastLocation ? t("accounts.presence.inGameAt", { place: p.lastLocation }) : t(PRESENCE[p.kind].label);
+  const label =
+    p.kind === "inGame" && p.lastLocation
+      ? t("accounts.presence.inGameAt", { place: p.lastLocation })
+      : t(PRESENCE[p.kind].label);
   return <Mark look={PRESENCE[p.kind]} label={label} />;
 }
 
 const CHECKING: Look = { label: "accounts.status.checking", tone: "neutral", shape: "ring", text: "var(--fg-3)" };
 
-export function Status({ status, presence, checking, detail, swap }: {
+export function Status({
+  status,
+  presence,
+  checking,
+  detail,
+  swap,
+}: {
   status: AccountStatus;
   presence?: Presence;
   checking?: boolean;

@@ -44,7 +44,12 @@ export function frameGraph(history: FrameSecond[], cap: number | null, cpu: bool
   const drawn = kept.filter((s) => value(s) !== null);
   const valid = cpu ? [] : drawn;
   const capMs = cap ? 1000 / cap : null;
-  const top = cpu ? 100 : Math.min(TOP_MAX_MS, Math.max(TOP_MIN_MS, Math.max(SIXTY_MS, capMs ?? 0, ...valid.map((s) => s.p99Ms)) * HEADROOM));
+  const top = cpu
+    ? 100
+    : Math.min(
+        TOP_MAX_MS,
+        Math.max(TOP_MIN_MS, Math.max(SIXTY_MS, capMs ?? 0, ...valid.map((s) => s.p99Ms)) * HEADROOM),
+      );
   const y = (v: number) => round(100 - (Math.min(v, top) / top) * 100);
 
   let line = "";
@@ -68,7 +73,8 @@ export function frameGraph(history: FrameSecond[], cap: number | null, cpu: bool
   const over = valid.length ? stutterMs(valid.map((s) => s.avgMs)) : Infinity;
   const guides: Guide[] = [];
   if (!cpu && capMs !== null && capMs <= top) guides.push({ y: y(capMs), fps: cap!, cap: true });
-  if (!cpu && (capMs === null || Math.abs(capMs - SIXTY_MS) > SAME_GUIDE_MS)) guides.push({ y: y(SIXTY_MS), fps: 60, cap: false });
+  if (!cpu && (capMs === null || Math.abs(capMs - SIXTY_MS) > SAME_GUIDE_MS))
+    guides.push({ y: y(SIXTY_MS), fps: 60, cap: false });
 
   return {
     line,

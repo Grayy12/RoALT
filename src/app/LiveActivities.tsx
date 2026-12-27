@@ -26,7 +26,15 @@ const NOTE: Partial<Record<BulkStage["kind"], Key>> = {
   joining: "launch.batch.joining",
 };
 
-export function LiveActivities({ accounts, settings, onPick }: { accounts: AccountSummary[]; settings: Settings; onPick: (ids: number[]) => void }) {
+export function LiveActivities({
+  accounts,
+  settings,
+  onPick,
+}: {
+  accounts: AccountSummary[];
+  settings: Settings;
+  onPick: (ids: number[]) => void;
+}) {
   return (
     <>
       <LaunchCapsule onPick={onPick} />
@@ -52,7 +60,15 @@ function LaunchCapsule({ onPick }: { onPick: (ids: number[]) => void }) {
     if (!a.done) return;
     if (told.current === a.id) {
       told.current = `${a.id}:done`;
-      announce([`${a.title}: ${a.ok}/${n}`, a.failed ? t("launch.batch.failed", { count: a.failed }) : null, t("launch.batch.finished")].filter(Boolean).join(" · "));
+      announce(
+        [
+          `${a.title}: ${a.ok}/${n}`,
+          a.failed ? t("launch.batch.failed", { count: a.failed }) : null,
+          t("launch.batch.finished"),
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      );
     }
     setLinger(true);
     const timer = setTimeout(() => setLinger(false), 6000);
@@ -72,12 +88,15 @@ function LaunchCapsule({ onPick }: { onPick: (ids: number[]) => void }) {
       )}
     >
       {a?.done ? <Icon name={a.failed ? "alert" : "check"} size={15} /> : <Ring value={n ? (a?.ok ?? 0) / n : 0} />}
-      <span>{a?.ok ?? 0}/{n}</span>
+      <span>
+        {a?.ok ?? 0}/{n}
+      </span>
       {a && !a.done && busy && NOTE[busy.stage.kind] && (
         <span className="capsule-detail">
           <Swap k={`${busy.accountId}:${busy.stage.kind}`} className="max-w-full">
             <span className="min-w-0 truncate">
-              {busy.account ? accountName(busy.account) : t("launch.accountN", { id: busy.accountId })} · {t(NOTE[busy.stage.kind]!)}
+              {busy.account ? accountName(busy.account) : t("launch.accountN", { id: busy.accountId })} ·{" "}
+              {t(NOTE[busy.stage.kind]!)}
             </span>
           </Swap>
         </span>
@@ -91,7 +110,11 @@ function RunningCapsule({ accounts }: { accounts: AccountSummary[] }) {
   const tools = useWindowTools();
   const lost = running.some((i) => i.state === "disconnected");
   const coming = running.some((i) => i.state === "starting" || i.state === "joining");
-  const [tone, state] = lost ? (["attention", "disconnected"] as const) : coming ? (["info", "joining"] as const) : (["ok", null] as const);
+  const [tone, state] = lost
+    ? (["attention", "disconnected"] as const)
+    : coming
+      ? (["info", "joining"] as const)
+      : (["ok", null] as const);
   const label = [t("app.running", { count: running.length }), state && STATES[state][0]].filter(Boolean).join(" · ");
   const byId = new Map(accounts.map((a) => [a.id, a]));
   return (
@@ -108,7 +131,9 @@ function RunningCapsule({ accounts }: { accounts: AccountSummary[] }) {
               return (
                 <li key={i.id} className="flex items-center gap-2.5 px-2 min-h-10 rounded-[10px]">
                   {a && <Avatar account={a} size={22} />}
-                  <span className="flex-1 min-w-0 truncate font-medium">{a ? accountName(a) : t("dashboard.account", { id: i.accountId })}</span>
+                  <span className="flex-1 min-w-0 truncate font-medium">
+                    {a ? accountName(a) : t("dashboard.account", { id: i.accountId })}
+                  </span>
                   <span className="inline-flex items-center gap-1.5 text-[12px] text-fg-2">
                     <span aria-hidden="true" className="led" style={{ color }} />
                     {label}
@@ -119,9 +144,15 @@ function RunningCapsule({ accounts }: { accounts: AccountSummary[] }) {
             {running.length > 8 && <li className="px-2 py-1.5 text-[12px] text-fg-3">+{running.length - 8}</li>}
           </ul>
           <div className="flex flex-wrap gap-2 px-3 pb-3">
-            <Button size="md" icon="home" onClick={() => (close(), requestNavigation("dashboard"))}>{t("app.nav.dashboard")}</Button>
-            <Button size="md" icon="minimize" disabled={tools.busy} onClick={() => void tools.minimizeAll()}>{t("dashboard.minimizeAll")}</Button>
-            <Button size="md" icon="grid" disabled={tools.busy} onClick={() => void tools.tile(false)}>{t("dashboard.tile")}</Button>
+            <Button size="md" icon="home" onClick={() => (close(), requestNavigation("dashboard"))}>
+              {t("app.nav.dashboard")}
+            </Button>
+            <Button size="md" icon="minimize" disabled={tools.busy} onClick={() => void tools.minimizeAll()}>
+              {t("dashboard.minimizeAll")}
+            </Button>
+            <Button size="md" icon="grid" disabled={tools.busy} onClick={() => void tools.tile(false)}>
+              {t("dashboard.tile")}
+            </Button>
           </div>
           <div className="px-3 pb-3">
             <KillAllButton onFired={close} />
@@ -129,7 +160,12 @@ function RunningCapsule({ accounts }: { accounts: AccountSummary[] }) {
         </div>
       )}
     >
-      <span aria-hidden="true" className={`status-mark ${coming ? "pulse" : ""}`} data-shape={TONE_SHAPE[tone]} style={{ color: TONE_COLOR[tone] }} />
+      <span
+        aria-hidden="true"
+        className={`status-mark ${coming ? "pulse" : ""}`}
+        data-shape={TONE_SHAPE[tone]}
+        style={{ color: TONE_COLOR[tone] }}
+      />
       <span>{running.length}</span>
     </Capsule>
   );
@@ -141,7 +177,12 @@ function NoticeCapsule({ settings }: { settings: Settings }) {
   const blocked = usePublicBlock(settings);
   const asks = (useInstances().data ?? []).some(isRunning);
   const kind = version ? "update" : blocked ? "network" : null;
-  const name = kind === "update" ? (install.busy ? t("settings.updateDownloading") : t("settings.updateAvailable", { version: version ?? "" })) : t("settings.publicNow");
+  const name =
+    kind === "update"
+      ? install.busy
+        ? t("settings.updateDownloading")
+        : t("settings.updateAvailable", { version: version ?? "" })
+      : t("settings.publicNow");
   return (
     <>
       <Capsule
@@ -153,21 +194,38 @@ function NoticeCapsule({ settings }: { settings: Settings }) {
             <div className="flex flex-col gap-3 p-4">
               <UpdateText version={version} busy={install.busy} />
               <div className="flex gap-2">
-                <Button variant="primary" size="md" icon="download" busy={install.busy} aria-disabled={install.busy || undefined} onClick={() => install.busy || (asks && close(), install.start())}>{t("settings.updateNow")}</Button>
-                <Button size="md" disabled={install.busy} onClick={() => (close(), install.later())}>{t("settings.updateLater")}</Button>
+                <Button
+                  variant="primary"
+                  size="md"
+                  icon="download"
+                  busy={install.busy}
+                  aria-disabled={install.busy || undefined}
+                  onClick={() => install.busy || (asks && close(), install.start())}
+                >
+                  {t("settings.updateNow")}
+                </Button>
+                <Button size="md" disabled={install.busy} onClick={() => (close(), install.later())}>
+                  {t("settings.updateLater")}
+                </Button>
               </div>
             </div>
           ) : (
             <div className="flex flex-col gap-3 p-4">
               <p>{t("settings.publicBannerBlocked")}</p>
               <div>
-                <Button size="md" icon="shield" onClick={() => (close(), jumpTo("publicNetworks"))}>{t("app.nav.settings")}</Button>
+                <Button size="md" icon="shield" onClick={() => (close(), jumpTo("publicNetworks"))}>
+                  {t("app.nav.settings")}
+                </Button>
               </div>
             </div>
           )
         }
       >
-        {kind === "update" && install.busy ? <Icon name="refresh" size={15} className="spin" /> : <Icon name={kind === "update" ? "download" : "globe"} size={15} />}
+        {kind === "update" && install.busy ? (
+          <Icon name="refresh" size={15} className="spin" />
+        ) : (
+          <Icon name={kind === "update" ? "download" : "globe"} size={15} />
+        )}
       </Capsule>
       {install.dialog}
     </>

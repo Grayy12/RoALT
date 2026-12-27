@@ -26,7 +26,9 @@ const UnlockScreen = lazy(() => import("./features/vault/UnlockScreen").then((m)
 const QaLock = lazy(() => import("./features/qa/QaLock").then((m) => ({ default: m.QaLock })));
 const QaStrip = lazy(() => import("./features/qa/QaMarks").then((m) => ({ default: m.QaStrip })));
 const DonateDialog = lazy(() => import("./features/donate/DonateDialog").then((m) => ({ default: m.DonateDialog })));
-const HallOfFameDialog = lazy(() => import("./features/hallOfFame/HallOfFameDialog").then((m) => ({ default: m.HallOfFameDialog })));
+const HallOfFameDialog = lazy(() =>
+  import("./features/hallOfFame/HallOfFameDialog").then((m) => ({ default: m.HallOfFameDialog })),
+);
 
 export default function App() {
   return (
@@ -72,7 +74,20 @@ function Root() {
 
   const markLocked = () => {
     qc.setQueryData<VaultStatus>(qk.vault, (old) => old && { ...old, locked: true });
-    for (const queryKey of [qk.accounts, qk.presence, ["info"], qk.favourites, qk.join, qk.privateServers, qk.discord, ["robux"], ["robuxTotals"], qk.values, ["playerValue"]]) qc.removeQueries({ queryKey });
+    for (const queryKey of [
+      qk.accounts,
+      qk.presence,
+      ["info"],
+      qk.favourites,
+      qk.join,
+      qk.privateServers,
+      qk.discord,
+      ["robux"],
+      ["robuxTotals"],
+      qk.values,
+      ["playerValue"],
+    ])
+      qc.removeQueries({ queryKey });
     resetLaunches();
   };
 
@@ -88,12 +103,13 @@ function Root() {
     let instancesTimer: ReturnType<typeof setTimeout> | undefined;
     const subs = [
       events.onAccountsChanged(() => {
-        for (const queryKey of [qk.accounts, qk.groups, qk.vault]) qc.invalidateQueries({ queryKey });
+        for (const queryKey of [qk.accounts, qk.groups, qk.vault, qk.timetable]) qc.invalidateQueries({ queryKey });
       }),
       events.onInstancesChanged(() => {
         instancesTimer ??= setTimeout(() => {
           instancesTimer = undefined;
-          for (const queryKey of [qk.instances, qk.outage, qk.multi, qk.crashes, qk.activity, ["serverHistory"]]) qc.invalidateQueries({ queryKey });
+          for (const queryKey of [qk.instances, qk.outage, qk.multi, qk.crashes, qk.activity, ["serverHistory"]])
+            qc.invalidateQueries({ queryKey });
         }, 150);
       }),
       events.onBulkProgress((p) => qc.setQueryData(qk.bulk, p)),
@@ -108,6 +124,7 @@ function Root() {
       events.onQaFailed((message) => toast(message, "error", true, "error")),
       events.onSettingsChanged(() => void qc.invalidateQueries({ queryKey: qk.settings })),
       events.onCloseAt(() => void qc.invalidateQueries({ queryKey: qk.closeAt })),
+      events.onTimetable(() => void qc.invalidateQueries({ queryKey: qk.timetable })),
       events.onPlayAgain(() => void import("./features/dashboard/playAgain").then((m) => m.playAllAgain(qc))),
       events.onCloseAsk(() => setCloseAsk(true)),
       events.onAway(() => void qc.invalidateQueries({ queryKey: qk.away })),
@@ -166,7 +183,8 @@ function Root() {
       }
     };
     const onMenu = (e: MouseEvent) => {
-      if (import.meta.env.PROD && !(e.target instanceof Element && e.target.closest("input, textarea, .selectable"))) e.preventDefault();
+      if (import.meta.env.PROD && !(e.target instanceof Element && e.target.closest("input, textarea, .selectable")))
+        e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     window.addEventListener("contextmenu", onMenu);
@@ -186,7 +204,15 @@ function Root() {
     <div className="app">
       <TitleBar
         islandSlot={setIslandSlot}
-        start={<AppMenu unlocked={unlocked} vaultMode={v?.mode} onRefresh={refresh} onDonate={() => setDonating(true)} onHallOfFame={() => setHallOfFame(true)} />}
+        start={
+          <AppMenu
+            unlocked={unlocked}
+            vaultMode={v?.mode}
+            onRefresh={refresh}
+            onDonate={() => setDonating(true)}
+            onHallOfFame={() => setHallOfFame(true)}
+          />
+        }
         tools={
           <TitleTools
             dark={dark}
@@ -195,9 +221,17 @@ function Root() {
             onLock={unlocked && v.mode === "master" ? lock : undefined}
             vaultMode={unlocked ? v.mode : undefined}
             sideTabs={s?.tabLayout === "side"}
-            onToggleTabs={unlocked && s?.advancedMode ? () => setSettings.mutate({ tabLayout: s.tabLayout === "side" ? "top" : "side" }) : undefined}
+            onToggleTabs={
+              unlocked && s?.advancedMode
+                ? () => setSettings.mutate({ tabLayout: s.tabLayout === "side" ? "top" : "side" })
+                : undefined
+            }
             streamer={streamer}
-            onToggleStreamer={unlocked && (s?.advancedMode || streamer) ? () => setSettings.mutate({ streamerMode: !streamer }) : undefined}
+            onToggleStreamer={
+              unlocked && (s?.advancedMode || streamer)
+                ? () => setSettings.mutate({ streamerMode: !streamer })
+                : undefined
+            }
           />
         }
       />
@@ -248,10 +282,16 @@ function CloseAskDialog({ open, onClose }: { open: boolean; onClose: () => void 
   };
   return (
     <Dialog open={open} onClose={onClose} title={t("app.closeAsk.title")} width={440} describedBy={textId}>
-      <div id={textId} className="dlg-body text-fg-2">{t("app.closeAsk.text")}</div>
+      <div id={textId} className="dlg-body text-fg-2">
+        {t("app.closeAsk.text")}
+      </div>
       <div className="dlg-foot">
-        <button type="button" className="btn btn-danger" onClick={() => answer(api.appQuit)}>{t("app.closeAsk.quit")}</button>
-        <button type="button" className="btn btn-primary" onClick={() => answer(api.windowToTray)} data-autofocus>{t("app.closeAsk.keep")}</button>
+        <button type="button" className="btn btn-danger" onClick={() => answer(api.appQuit)}>
+          {t("app.closeAsk.quit")}
+        </button>
+        <button type="button" className="btn btn-primary" onClick={() => answer(api.windowToTray)} data-autofocus>
+          {t("app.closeAsk.keep")}
+        </button>
       </div>
     </Dialog>
   );

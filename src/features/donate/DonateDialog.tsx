@@ -14,11 +14,46 @@ import "./donate.css";
 const STORE = "https://www.roblox.com/games/102259086923102/Donation-Experience#!/store";
 
 const ROWS: readonly (readonly (readonly [number, number])[])[] = [
-  [[5, 2060852594], [10, 2061458099], [20, 2058171272], [30, 2061926065], [40, 2057193496], [50, 2058261394]],
-  [[100, 2062783662], [250, 2061746072], [500, 2062957597], [1000, 2062309757], [1250, 2057727406], [1500, 2061758034]],
-  [[2000, 2061500143], [2500, 2061602170], [5000, 2062207829], [10000, 2062225892], [15000, 2062741712], [20000, 2062441750]],
-  [[25000, 2061578048], [50000, 2063041583], [100000, 2062261671], [150000, 2061962044], [200000, 2061122274], [250000, 2062627710]],
-  [[500000, 2061805974], [1000000, 2061878122], [1500000, 2058435366], [2000000, 2061524076], [5000000, 2062759727], [10000000, 2061878123]],
+  [
+    [5, 2060852594],
+    [10, 2061458099],
+    [20, 2058171272],
+    [30, 2061926065],
+    [40, 2057193496],
+    [50, 2058261394],
+  ],
+  [
+    [100, 2062783662],
+    [250, 2061746072],
+    [500, 2062957597],
+    [1000, 2062309757],
+    [1250, 2057727406],
+    [1500, 2061758034],
+  ],
+  [
+    [2000, 2061500143],
+    [2500, 2061602170],
+    [5000, 2062207829],
+    [10000, 2062225892],
+    [15000, 2062741712],
+    [20000, 2062441750],
+  ],
+  [
+    [25000, 2061578048],
+    [50000, 2063041583],
+    [100000, 2062261671],
+    [150000, 2061962044],
+    [200000, 2061122274],
+    [250000, 2062627710],
+  ],
+  [
+    [500000, 2061805974],
+    [1000000, 2061878122],
+    [1500000, 2058435366],
+    [2000000, 2061524076],
+    [5000000, 2062759727],
+    [10000000, 2061878123],
+  ],
 ];
 const COLS = 6;
 
@@ -56,7 +91,9 @@ function Amounts({ textId, onClose }: { textId: string; onClose: () => void }) {
   return (
     <>
       <div className="dlg-body flex flex-col gap-3">
-        <p id={textId} className="text-fg-2">{t("donate.text")}</p>
+        <p id={textId} className="text-fg-2">
+          {t("donate.text")}
+        </p>
         <p className="text-[13px] text-fg-3">{t("donate.perks")}</p>
         <div className="donate-grid" role="group" aria-label={t("donate.unit")} onKeyDown={keys}>
           {ROWS.map((row, r) => (
@@ -72,12 +109,14 @@ function Amounts({ textId, onClose }: { textId: string; onClose: () => void }) {
                     data-picked={picked === id || undefined}
                     tabIndex={active === id ? 0 : -1}
                     onFocus={() => setActive(id)}
-                    // Label in name (WCAG 2.5.3): voice control finds it by what shows.
                     aria-label={short ? `${short} · ${full}` : full}
                     data-tip={short ? full : undefined}
                     initial={{ opacity: 0, y: RISE.sm }}
                     animate={{ opacity: 1, y: 0, scale: picked === id ? 0.95 : 1 }}
-                    transition={{ ...SPRING.smooth, delay: picked === null ? DUR.instant / 1000 + staggerDelay(r + c) : 0 }}
+                    transition={{
+                      ...SPRING.smooth,
+                      delay: picked === null ? DUR.instant / 1000 + staggerDelay(r + c) : 0,
+                    }}
                     onClick={() => pick(id)}
                   >
                     {short ?? fmtNum(robux)}
@@ -91,7 +130,10 @@ function Amounts({ textId, onClose }: { textId: string; onClose: () => void }) {
       <div className="dlg-foot items-center justify-between">
         <span className="text-[13px] text-fg-3">{t("donate.unit")}</span>
         <span className="flex flex-wrap justify-end gap-2">
-          {[[COFFEE, "donate.coffee"], [STORE, "donate.store"]].map(([url, label]) => (
+          {[
+            [COFFEE, "donate.coffee"],
+            [STORE, "donate.store"],
+          ].map(([url, label]) => (
             <Button
               key={url}
               variant="ghost"

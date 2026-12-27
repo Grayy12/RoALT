@@ -46,7 +46,10 @@ export function toastUndo(text: string, onUndo: () => void, onGone: () => void) 
 
 const timers = new Map<number, number>();
 function later(id: number, ms: number) {
-  timers.set(id, window.setTimeout(() => dismiss(id), ms));
+  timers.set(
+    id,
+    window.setTimeout(() => dismiss(id), ms),
+  );
 }
 function hold(id: number) {
   clearTimeout(timers.get(id));
@@ -79,7 +82,17 @@ export function toastError(e: unknown) {
   if (err.kind !== "cancelled") toast(friendly(err), "error");
 }
 
-export function LoadFailed({ title, error, busy, onRetry }: { title?: string; error: unknown; busy?: boolean; onRetry: () => void }) {
+export function LoadFailed({
+  title,
+  error,
+  busy,
+  onRetry,
+}: {
+  title?: string;
+  error: unknown;
+  busy?: boolean;
+  onRetry: () => void;
+}) {
   return (
     <div className="flex-1 grid place-items-center p-8">
       <div role="alert" className="notice max-w-md" data-tone="attention">
@@ -87,13 +100,14 @@ export function LoadFailed({ title, error, busy, onRetry }: { title?: string; er
           {title && <h1 className="section-title">{title}</h1>}
           <p className="alert">{friendly(asError(error))}</p>
         </div>
-        <Button size="md" icon="refresh" busy={busy} onClick={onRetry}>{t("common.tryAgain")}</Button>
+        <Button size="md" icon="refresh" busy={busy} onClick={onRetry}>
+          {t("common.tryAgain")}
+        </Button>
       </div>
     </div>
   );
 }
 
-// A modal makes everything outside it inert: the toasts move into the top one.
 function useTopModal() {
   const [top, setTop] = useState<HTMLDialogElement | null>(null);
   useEffect(() => {
@@ -119,7 +133,6 @@ export function Toaster() {
   const reduced = useReducedMotionFlag();
   const away = (isRtl() ? -1 : 1) * 16;
   const top = useTopModal();
-  // One container moved by hand, not portalled anew into each modal: React never sees its parent change.
   const [box] = useState(() => {
     const el = document.createElement("div");
     el.popover = "manual";
@@ -130,14 +143,12 @@ export function Toaster() {
   });
   useEffect(() => () => box.remove(), [box]);
   const newest = list.at(-1)?.id;
-  // A move out of the document hides a popover: shown again after each move, which also raises it to the top.
   useLayoutEffect(() => {
-    const host = top ?? document.body;
+    const host = top?.isConnected ? top : document.body;
     if (box.parentNode !== host) host.append(box);
     if (box.matches(":popover-open")) box.hidePopover();
     box.showPopover();
   }, [box, top, newest]);
-  // Each toast is its own live region: one around them would be read twice.
   return createPortal(
     <AnimatePresence initial={false}>
       {list.map((item) => (
@@ -147,7 +158,13 @@ export function Toaster() {
           role={item.tone === "error" ? "alert" : "status"}
           className={`toast ${item.tone === "error" ? "toast-error" : ""}`}
           initial={{ opacity: 0, y: reduced ? 0 : 28, scaleX: reduced ? 1 : 0.7, scaleY: reduced ? 1 : 0.85 }}
-          animate={{ opacity: 1, y: 0, scaleX: 1, scaleY: 1, transition: { ...SPRING.snappy, bounce: 0.45, visualDuration: 0.42, opacity: TWEEN.fade } }}
+          animate={{
+            opacity: 1,
+            y: 0,
+            scaleX: 1,
+            scaleY: 1,
+            transition: { ...SPRING.snappy, bounce: 0.45, visualDuration: 0.42, opacity: TWEEN.fade },
+          }}
           exit={{ opacity: 0, x: reduced ? 0 : away, scale: reduced ? 1 : 0.6, transition: TWEEN.exit }}
           onPointerEnter={() => hold(item.id)}
           onPointerLeave={() => resume(item.id)}

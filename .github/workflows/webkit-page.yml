@@ -1,0 +1,54 @@
+name: Page in WebKitGTK
+
+on:
+  push:
+    branches: ["release/**"]
+    paths:
+      - src/**
+      - scripts/webkit-page.py
+      - .github/workflows/webkit-page.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: webkit-page-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  page:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install WebKitGTK
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 xvfb dbus-x11 xdotool
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Build the page with example data
+        run: npm ci && npm run build:demo
+      - name: Point at every icon and open every menu
+        run: |
+          python3 -m http.server 8080 --directory dist-demo >/dev/null 2>&1 &
+          failed=0
+          check() {
+            local ended=0
+            xvfb-run -a -e /dev/stderr -s "-screen 0 1280x800x24" dbus-run-session -- \
+              /usr/bin/python3 -X faulthandler scripts/webkit-page.py "http://localhost:8080/?linux" "$1" || ended=$?
+            echo "ended with $ended"
+            [ "$ended" = 0 ] || failed=1
+          }
+          for try in 1 2; do check "accelerated, try $try"; done
+          export WEBKIT_DISABLE_DMABUF_RENDERER=1 WEBKIT_DISABLE_COMPOSITING_MODE=1 LIBGL_ALWAYS_SOFTWARE=1
+          for try in 1 2; do check "graphics off as on NVIDIA, try $try"; done
+          export ROALT_WITHOUT_GPU=1
+          for try in 1 2; do check "with RoALT's Wayland settings, try $try"; done
+          exit $failed

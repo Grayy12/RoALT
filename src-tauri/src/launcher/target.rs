@@ -90,7 +90,9 @@ fn parse_at(input: &str, depth: u8) -> ParsedInput {
     }
     let Some((scheme, rest)) = s.split_once(':').filter(|(x, _)| is_scheme(x)) else {
         if !s.contains('.') && !s.contains('/') {
-            return invalid(tr!("To search for a game by name, use Browse games. To join a player, put @ before their username."));
+            return invalid(tr!(
+                "To search for a game by name, use Browse games. To join a player, put @ before their username."
+            ));
         }
         return web(&format!("https://{s}"), depth);
     };
@@ -106,7 +108,6 @@ fn parse_at(input: &str, depth: u8) -> ParsedInput {
     }
 }
 
-// WHATWG host parsing: `evil.com\@www.roblox.com` is evil.com.
 fn web(s: &str, depth: u8) -> ParsedInput {
     let Ok(u) = Url::parse(s) else { return invalid(not_roblox_why()) };
     let host = u.host_str().unwrap_or("").trim_end_matches('.').to_ascii_lowercase();
@@ -135,7 +136,6 @@ fn web(s: &str, depth: u8) -> ParsedInput {
     }
 }
 
-// ro.blox.com is AppsFlyer: the real link is in the query.
 fn apps_flyer(q: &Query, depth: u8) -> ParsedInput {
     if depth > 0 {
         return invalid(nested_why());
@@ -146,7 +146,6 @@ fn apps_flyer(q: &Query, depth: u8) -> ParsedInput {
     }
 }
 
-// The legacy form `roblox://placeId=1&..` has no `?`.
 fn deeplink(rest: &str) -> ParsedInput {
     let (mut path, mut raw) = rest.split_once('?').unwrap_or((rest, ""));
     if raw.is_empty() && path.contains('=') {
@@ -155,6 +154,7 @@ fn deeplink(rest: &str) -> ParsedInput {
     let q = query(raw);
     match path.trim_matches('/').to_ascii_lowercase().as_str() {
         "" | "experiences/start" => from_query(&q),
+        "navigation/home" => target(LaunchTarget::Home),
         "navigation/share_links" => share(&q),
         "navigation/game_details" => q
             .get("gameid")
@@ -180,12 +180,13 @@ fn roalt(path: &str, q: &Query) -> ParsedInput {
 fn from_query(q: &Query) -> ParsedInput {
     match get(q, &["placeid", "id"]) {
         Some(p) => id(p).map_or_else(|| invalid(place_why()), |place_id| with_place(place_id, q, true)),
-        None if q.contains_key("userid") => q.get("userid").and_then(|u| id(u)).map_or_else(|| invalid(user_why()), follow),
+        None if q.contains_key("userid") => {
+            q.get("userid").and_then(|u| id(u)).map_or_else(|| invalid(user_why()), follow)
+        }
         None => invalid(place_why()),
     }
 }
 
-// The website's own precedence: link code, then access code, then job id.
 fn with_place(place_id: i64, q: &Query, start: bool) -> ParsedInput {
     if let Some(c) = get(q, &["linkcode", "privateserverlinkcode"]) {
         if !is_digits(c, 64) {
@@ -222,7 +223,6 @@ fn share(q: &Query) -> ParsedInput {
     }
 }
 
-// `+` stays a literal plus, as in Roblox's own parser.
 fn query(raw: &str) -> Query {
     let mut q = Query::new();
     for (k, v) in form_urlencoded::parse(raw.replace('+', "%2B").as_bytes()) {
@@ -414,7 +414,7 @@ mod tests {
             ("https://www.roblox.com/en-us/games/1", place(1, None)),
             ("roblox://navigation/profile?userId=156", follow(156)),
             ("roblox://navigation/game_details", invalid(universe_why())),
-            ("roblox://navigation/home", unsupported(not_game_why())),
+            ("roblox://navigation/home", target(LaunchTarget::Home)),
             ("roblox:placeId=1", invalid(not_roblox_why())),
             ("ROBLOX-STUDIO:1+launchmode:edit", invalid(launch_uri_why())),
             ("ftp://www.roblox.com/games/1", invalid(not_roblox_why())),
@@ -459,7 +459,9 @@ mod tests {
     #[test]
     fn usernames() {
         let name = |n: &str| ParsedInput::Username { name: n.into() };
-        let bare_hint = invalid(tr!("To search for a game by name, use Browse games. To join a player, put @ before their username."));
+        let bare_hint = invalid(tr!(
+            "To search for a game by name, use Browse games. To join a player, put @ before their username."
+        ));
         let cases = [
             ("@builderman", name("builderman")),
             ("  @builderman ", name("builderman")),

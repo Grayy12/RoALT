@@ -7,9 +7,18 @@ import { signal } from "../../ui/signal";
 import { json, readStored, writeStored } from "../../ui/stored";
 import { toastError } from "../../ui/Toast";
 
-export type FeedItem = Omit<NewsItem, "source" | "url"> & { source: NewsSource | "client"; url: string | null; unread: boolean };
+export type FeedItem = Omit<NewsItem, "source" | "url"> & {
+  source: NewsSource | "client";
+  url: string | null;
+  unread: boolean;
+};
 
-export const SOURCE_KEY = { roalt: "news.src.roalt", devforum: "news.src.devforum", newsroom: "news.src.newsroom", client: "news.src.client" } as const;
+export const SOURCE_KEY = {
+  roalt: "news.src.roalt",
+  devforum: "news.src.devforum",
+  newsroom: "news.src.newsroom",
+  client: "news.src.client",
+} as const;
 
 const SEEN = "roalt.newsSeen";
 const KEEP = 400;
@@ -47,10 +56,21 @@ export function useNewsFeed() {
   const read = useSeen();
   const now = Date.now();
   const unread = (id: string, published: string) => !read.has(id) && isFresh(published, now);
-  const items: FeedItem[] = on ? (news.data?.items ?? []).map((i) => ({ ...i, unread: unread(i.id, i.published) })) : [];
+  const items: FeedItem[] = on
+    ? (news.data?.items ?? []).map((i) => ({ ...i, unread: unread(i.id, i.published) }))
+    : [];
   if (latest && on) {
     const id = `client:${latest}`;
-    const client: FeedItem = { id, source: "client", title: t("news.clientTitle", { version: latest }), summary: t("news.clientText"), url: null, published: "", version: null, unread: unread(id, "") };
+    const client: FeedItem = {
+      id,
+      source: "client",
+      title: t("news.clientTitle", { version: latest }),
+      summary: t("news.clientText"),
+      url: null,
+      published: "",
+      version: null,
+      unread: unread(id, ""),
+    };
     if (client.unread) items.unshift(client);
     else items.push(client);
   }

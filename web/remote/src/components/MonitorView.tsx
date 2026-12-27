@@ -1,6 +1,10 @@
 import { useState } from "react";
-import type { PcRuntime, RemoteManager } from "../transport";
+import { accountName } from "../fleet";
+import { CRASH_KIND, fmtWhen } from "../format";
+import { has, isFree, PLUS_HINT, type PcRuntime, type RemoteManager } from "../transport";
 import type { TunerPhase } from "../types";
+import { CrashSheet } from "./CrashSheet";
+import { PlusTag } from "./Sheet";
 
 const TUNER_PHASE: Record<TunerPhase, string> = {
   off: "Off",
@@ -31,6 +35,9 @@ export function MonitorView({
   const readonly = snap.role === "readonly";
   const [shutdownMins, setShutdownMins] = useState("60");
   const [panicConfirm, setPanicConfirm] = useState(false);
+  const [openCrash, setOpenCrash] = useState<{ id: number; name: string } | null>(null);
+  const free = isFree(rt);
+  const details = has(rt, "crash");
 
   const run = async (cmd: Record<string, unknown>, okMsg: string) => {
     try {
@@ -41,7 +48,9 @@ export function MonitorView({
     }
   };
 
-  const memPct = snap.systemUsage ? Math.min(100, (snap.systemUsage.memUsedMb / Math.max(1, snap.systemUsage.memTotalMb)) * 100) : 0;
+  const memPct = snap.systemUsage
+    ? Math.min(100, (snap.systemUsage.memUsedMb / Math.max(1, snap.systemUsage.memTotalMb)) * 100)
+    : 0;
 
   return (
     <div className="space-y-4">
@@ -52,7 +61,10 @@ export function MonitorView({
             {snap.systemUsage?.cpuPct != null ? `${Math.round(snap.systemUsage.cpuPct)}%` : "—"}
           </div>
           <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/10">
-            <div className="h-full bg-lime-400 transition-all" style={{ width: `${Math.min(100, snap.systemUsage?.cpuPct ?? 0)}%` }} />
+            <div
+              className="h-full bg-lime-400 transition-all"
+              style={{ width: `${Math.min(100, snap.systemUsage?.cpuPct ?? 0)}%` }}
+            />
           </div>
         </div>
         <div className="glass-card rounded-2xl p-4">
@@ -80,7 +92,7 @@ export function MonitorView({
         </div>
       )}
 
-      {!readonly && (
+      {!readonly && !snap.limited && (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="glass-card space-y-3 rounded-2xl p-4">
             <div className="text-sm font-semibold text-white">Scheduled PC Shutdown</div>
@@ -112,7 +124,11 @@ export function MonitorView({
                   type="button"
                   onClick={() =>
                     void run(
-                      { op: "shutdownSchedule", inSecs: Math.max(60, Math.round(Number(shutdownMins) * 60) || 0), closeClients: true },
+                      {
+                        op: "shutdownSchedule",
+                        inSecs: Math.max(60, Math.round(Number(shutdownMins) * 60) || 0),
+                        closeClients: true,
+                      },
                       `PC shutdown scheduled in ${shutdownMins} min`,
                     )
                   }
@@ -128,7 +144,8 @@ export function MonitorView({
             <div>
               <div className="text-sm font-semibold text-red-300">Panic Kill All</div>
               <p className="mt-1 text-xs text-zinc-400">
-                Cancels batches, disables auto-rejoin, and immediately terminates every Roblox client on <bdi>{rt.pc.pcName}</bdi>.
+                Cancels batches, disables auto-rejoin, and immediately terminates every Roblox client on{" "}
+                <bdi>{rt.pc.pcName}</bdi>.
               </p>
             </div>
             {!panicConfirm ? (
@@ -165,26 +182,43 @@ export function MonitorView({
       )}
 
       <div className="glass-card rounded-2xl p-4">
-        <div className="mb-3 text-sm font-semibold text-white">Recent crashes & disconnects ({snap.crashes.length})</div>
+        <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-white">
+          Recent crashes & disconnects ({snap.crashes.length}){details && free && <PlusTag />}
+        </div>
         {snap.crashes.length === 0 ? (
           <div className="text-xs text-zinc-500">No recorded crashes.</div>
         ) : (
           <div className="space-y-1.5">
             {snap.crashes.slice(0, 20).map((c) => {
-              const acc = snap.accounts.find((a) => a.id === c.accountId);
+              const name = accountName(snap, c.accountId);
               return (
-                <div key={c.id} className="flex items-center justify-between gap-3 rounded-xl bg-black/30 px-3 py-2 text-xs">
-                  <div className="min-w-0">
-                    <span className="font-medium text-zinc-200">{acc?.alias || acc?.username || `#${c.accountId}`}</span>
-                    <span className="ml-2 text-zinc-400">{c.reason || c.kind}</span>
-                  </div>
-                  <span className="shrink-0 font-mono text-[11px] text-zinc-500">{new Date(c.at).toLocaleTimeString()}</span>
-                </div>
+                <button
+                  key={c.id}
+                  type="button"
+                  disabled={!details}
+                  onClick={() => (free ? onToast(PLUS_HINT, true) : setOpenCrash({ id: c.id, name }))}
+                  className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl bg-black/30 px-3 py-2 text-left text-xs enabled:hover:bg-white/5"
+                >
+                  <span className="min-w-0 break-words">
+                    <span className="font-medium text-zinc-200">{name}</span>
+                    <span className="ml-2 text-zinc-400">{c.reason || CRASH_KIND[c.kind]}</span>
+                  </span>
+                  <span className="shrink-0 text-[11px] tabular-nums text-zinc-400">{fmtWhen(c.at)}</span>
+                </button>
               );
             })}
           </div>
         )}
       </div>
+      {openCrash && (
+        <CrashSheet
+          key={openCrash.id}
+          manager={manager}
+          pcId={rt.pc.pcId}
+          {...openCrash}
+          onClose={() => setOpenCrash(null)}
+        />
+      )}
     </div>
   );
 }

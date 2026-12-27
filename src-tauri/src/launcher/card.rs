@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 use aerozine::brand::{Layer, Pt, Shape};
 use aerozine::model::{Account, Failure, LaunchEvent, Server};
@@ -10,12 +10,15 @@ use crate::App;
 use crate::error::AppError;
 use crate::model::{LaunchInfo, LaunchTarget, Launcher, LookBase, Settings, Theme};
 
-const HEADSHOT_FRESH: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+const HEADSHOT_FRESH: Duration = Duration::from_secs(24 * 60 * 60);
 
 const MARK: &[Layer] = &[
     Layer { shapes: &[Shape::Rect { x: 1.0, y: 1.0, w: 9.0, h: 9.0, r: 1.6 }], color: 0xf5f5f5, turn: None },
     Layer {
-        shapes: &[Shape::Rect { x: 7.5, y: 7.5, w: 8.0, h: 8.0, r: 1.6 }, Shape::Rect { x: 10.3, y: 10.3, w: 2.4, h: 2.4, r: 0.5 }],
+        shapes: &[
+            Shape::Rect { x: 7.5, y: 7.5, w: 8.0, h: 8.0, r: 1.6 },
+            Shape::Rect { x: 10.3, y: 10.3, w: 2.4, h: 2.4, r: 0.5 },
+        ],
         color: 0x949494,
         turn: Some((15.0, Pt(11.5, 11.5))),
     },
@@ -31,7 +34,9 @@ pub fn show(app: &AppHandle, v: &Settings, account_id: i64, target: &LaunchTarge
     }
     let card = aerozine::show(look(v), brand(app));
     let _ = card.send(LaunchEvent::Clicked(aerozine::now_ms()));
-    let _ = card.send(LaunchEvent::Server(server_of(target)));
+    if let Some(server) = server_of(target) {
+        let _ = card.send(LaunchEvent::Server(server));
+    }
     if let Some(place) = place_of(target) {
         game(app, place, card.clone());
     }
@@ -61,13 +66,25 @@ pub fn follow(app: &AppHandle, card: Option<Events>, info: &LaunchInfo, target: 
         let _ = card.send(LaunchEvent::Dismiss);
         return;
     };
-    let f = aerozine::Follow { logs, browser_tracker_id: info.browser_tracker_id, since, via_bootstrapper: info.via_bootstrapper, place_known: place_of(target).is_some() };
+    let f = aerozine::Follow {
+        logs,
+        browser_tracker_id: info.browser_tracker_id,
+        since,
+        via_bootstrapper: info.via_bootstrapper,
+        place_known: place_of(target).is_some(),
+    };
     let (pid, pid_start, app) = (info.pid, info.pid_start, app.clone());
     let exited = move || {
         use crate::instances::process;
         pid_start.is_some_and(|t| t != process::UNREAD_START && process::start_time(pid) != Some(t))
     };
+    let home = *target == LaunchTarget::Home;
     let started = std::thread::Builder::new().name("launch-follow".into()).spawn(move || {
+        if home {
+            wait_for_home_page(&f, pid, exited);
+            let _ = card.send(LaunchEvent::Dismiss);
+            return;
+        }
         aerozine::follow(&f, &card, exited, |found| match found {
             Found::Place(place) => game(&app, place, card.clone()),
             Found::Datacenter { id, server } => region(&app, id, server, card.clone()),
@@ -75,6 +92,21 @@ pub fn follow(app: &AppHandle, card: Option<Events>, info: &LaunchInfo, target: 
     });
     if let Err(e) = started {
         log::warn!("launch card: the launch isn't followed: {e}");
+    }
+}
+
+const HOME_PAGE_WAIT: Duration = Duration::from_secs(5 * 60);
+const HOME_PAGE_POLL: Duration = Duration::from_millis(500);
+
+fn wait_for_home_page(f: &aerozine::Follow, pid: u32, exited: impl Fn() -> bool) {
+    let begun = Instant::now();
+    let opened = || {
+        crate::instances::process::main_window(pid).is_some()
+            || crate::instances::logwatch::find_log(&f.logs, f.browser_tracker_id, f.since).is_some()
+    };
+    let gone = || !f.via_bootstrapper && exited();
+    while begun.elapsed() < HOME_PAGE_WAIT && !opened() && !gone() {
+        std::thread::sleep(HOME_PAGE_POLL);
     }
 }
 
@@ -90,25 +122,40 @@ fn look(v: &Settings) -> Look {
         Theme::System => None,
         Theme::Custom => Some(v.look.base == LookBase::Light),
     };
-    Look { light, corners: v.corners, accent: v.accent.clone(), language: crate::i18n::current().to_owned(), reduced: None }
+    Look {
+        light,
+        corners: v.corners,
+        accent: v.accent.clone(),
+        language: crate::i18n::current().to_owned(),
+        reduced: None,
+    }
 }
 
-fn server_of(target: &LaunchTarget) -> Server {
-    match target {
+fn server_of(target: &LaunchTarget) -> Option<Server> {
+    Some(match target {
         LaunchTarget::Server { .. } => Server::Specific,
         LaunchTarget::PrivateLink { .. } | LaunchTarget::PrivateAccess { .. } => Server::Private,
         LaunchTarget::ShareLink { link_type, .. } if link_type == "Server" => Server::Private,
         LaunchTarget::FollowUser { .. } => Server::Friend(None),
-        LaunchTarget::Place { .. } | LaunchTarget::Universe { .. } | LaunchTarget::ShareLink { .. } | LaunchTarget::ShareLinkV2 { .. } => Server::Public,
-    }
+        LaunchTarget::Place { .. }
+        | LaunchTarget::Universe { .. }
+        | LaunchTarget::ShareLink { .. }
+        | LaunchTarget::ShareLinkV2 { .. } => Server::Public,
+        LaunchTarget::Home => return None,
+    })
 }
 
 fn place_of(t: &LaunchTarget) -> Option<i64> {
     match t {
-        LaunchTarget::Place { place_id, .. } | LaunchTarget::Server { place_id, .. } | LaunchTarget::PrivateLink { place_id, .. } | LaunchTarget::PrivateAccess { place_id, .. } => {
-            Some(*place_id)
-        }
-        LaunchTarget::ShareLink { .. } | LaunchTarget::ShareLinkV2 { .. } | LaunchTarget::Universe { .. } | LaunchTarget::FollowUser { .. } => None,
+        LaunchTarget::Place { place_id, .. }
+        | LaunchTarget::Server { place_id, .. }
+        | LaunchTarget::PrivateLink { place_id, .. }
+        | LaunchTarget::PrivateAccess { place_id, .. } => Some(*place_id),
+        LaunchTarget::ShareLink { .. }
+        | LaunchTarget::ShareLinkV2 { .. }
+        | LaunchTarget::Universe { .. }
+        | LaunchTarget::FollowUser { .. }
+        | LaunchTarget::Home => None,
     }
 }
 
@@ -184,17 +231,24 @@ mod tests {
 
     #[test]
     fn server_chip_and_place_from_the_target() {
-        assert_eq!(server_of(&LaunchTarget::Place { place_id: 1, launch_data: None }), Server::Public);
-        assert_eq!(server_of(&LaunchTarget::Server { place_id: 1, job_id: "j".into() }), Server::Specific);
-        assert_eq!(server_of(&LaunchTarget::PrivateAccess { place_id: 1, access_code: "c".into() }), Server::Private);
-        assert_eq!(server_of(&LaunchTarget::FollowUser { user_id: 3 }), Server::Friend(None));
+        assert_eq!(server_of(&LaunchTarget::Place { place_id: 1, launch_data: None }), Some(Server::Public));
+        assert_eq!(server_of(&LaunchTarget::Server { place_id: 1, job_id: "j".into() }), Some(Server::Specific));
+        assert_eq!(
+            server_of(&LaunchTarget::PrivateAccess { place_id: 1, access_code: "c".into() }),
+            Some(Server::Private)
+        );
+        assert_eq!(server_of(&LaunchTarget::FollowUser { user_id: 3 }), Some(Server::Friend(None)));
+        assert_eq!((server_of(&LaunchTarget::Home), place_of(&LaunchTarget::Home)), (None, None));
         assert_eq!(place_of(&LaunchTarget::PrivateLink { place_id: 6, link_code: "x".into() }), Some(6));
         assert_eq!(place_of(&LaunchTarget::FollowUser { user_id: 1 }), None);
     }
 
     #[test]
     fn settings_from_older_versions_still_load() {
-        let old: Settings = serde_json::from_str(r#"{"askBrowserLinks":true,"stayInTrayAfterLink":false,"layoutMonitor":"DISPLAY1","theme":"light"}"#).unwrap();
+        let old: Settings = serde_json::from_str(
+            r#"{"askBrowserLinks":true,"stayInTrayAfterLink":false,"layoutMonitor":"DISPLAY1","theme":"light"}"#,
+        )
+        .unwrap();
         assert_eq!(old.launcher, Launcher::Aerozine);
         assert_eq!(old.launch_monitor, "", "a pick made for the layout alone does not decide where games open");
         assert_eq!(look(&old).light, Some(true));

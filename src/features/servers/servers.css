@@ -63,6 +63,11 @@
   }
   .srv-send-go {
     grid-area: go;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
   }
   @container srv-send (width < 680px) {
     .srv-send-grid {

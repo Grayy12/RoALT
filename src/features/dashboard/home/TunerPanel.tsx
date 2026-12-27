@@ -9,7 +9,15 @@ import type { Room } from "../../../bindings/Room";
 import type { TunerMode } from "../../../bindings/TunerMode";
 import type { TunerPhase } from "../../../bindings/TunerPhase";
 import type { TunerStatus } from "../../../bindings/TunerStatus";
-import { useInstances, useSetSettings, useSettings, useSystemUsage, useTuner, useTunerPick, useUpdateAccount } from "../../../data";
+import {
+  useInstances,
+  useSetSettings,
+  useSettings,
+  useSystemUsage,
+  useTuner,
+  useTunerPick,
+  useUpdateAccount,
+} from "../../../data";
 import { fmtList, fmtNum, t, type Key } from "../../../i18n";
 import { announce } from "../../../ui/a11y";
 import { Disclosure } from "../../../ui/Bits";
@@ -64,9 +72,12 @@ const say = (l: Line) => t(l.key, l.params);
 const ms = (n: number) => Math.round(n);
 
 function Readout({ main }: { main: MainTuning }) {
-  const tail = main.tailMs === null ? null : main.usualTailMs === null
-    ? t("tuner.tail", { ms: ms(main.tailMs) })
-    : t("tuner.tailUsual", { ms: ms(main.tailMs), usual: ms(main.usualTailMs) });
+  const tail =
+    main.tailMs === null
+      ? null
+      : main.usualTailMs === null
+        ? t("tuner.tail", { ms: ms(main.tailMs) })
+        : t("tuner.tailUsual", { ms: ms(main.tailMs), usual: ms(main.usualTailMs) });
   return (
     <span className="tuner-readout">
       {main.fps !== null && (
@@ -75,7 +86,11 @@ function Readout({ main }: { main: MainTuning }) {
           <span className="tuner-unit">{t("monitor.fps")}</span>
         </span>
       )}
-      {tail && <span className={main.verdict === "bad" ? "text-attention" : undefined} data-tip={t("tuner.tailHint")}>{tail}</span>}
+      {tail && (
+        <span className={main.verdict === "bad" ? "text-attention" : undefined} data-tip={t("tuner.tailHint")}>
+          {tail}
+        </span>
+      )}
     </span>
   );
 }
@@ -84,9 +99,13 @@ function Row({ row, now }: { row: DecisionRow; now: number }) {
   const detail = row.details.map(say).join(" · ");
   return (
     <span className="tuner-row" data-would={row.would || undefined}>
-      <span className="tuner-row-text" data-tip={detail || undefined}>{say(row.text)}</span>
+      <span className="tuner-row-text" data-tip={detail || undefined}>
+        {say(row.text)}
+      </span>
       {detail && <span className="tuner-row-detail">{detail}</span>}
-      <time className="tuner-row-time" dateTime={new Date(row.atMs).toISOString()}>{ago(row.atMs, now)}</time>
+      <time className="tuner-row-time" dateTime={new Date(row.atMs).toISOString()}>
+        {ago(row.atMs, now)}
+      </time>
     </span>
   );
 }
@@ -99,10 +118,13 @@ function usePoliteAnnounce(text: string | null) {
       said.current.text = text;
       return;
     }
-    const id = setTimeout(() => {
-      said.current = { text, at: Date.now() };
-      announce(text);
-    }, announceWait(said.current.at, Date.now()));
+    const id = setTimeout(
+      () => {
+        said.current = { text, at: Date.now() };
+        announce(text);
+      },
+      announceWait(said.current.at, Date.now()),
+    );
     return () => clearTimeout(id);
   }, [text]);
 }
@@ -111,13 +133,20 @@ function LoadRows({ load }: { load: Load }) {
   const rows = [
     { key: "cpu", label: t("home.cpu"), tip: undefined, value: load.cpuPct },
     { key: "ram", label: t("home.memory"), tip: undefined, value: load.ramPct },
-    ...load.gpus.map((g, n) => ({ key: `gpu${n}`, label: g.name, tip: g.kind ? t(GPU_LABEL[g.kind]) : undefined, value: g.pct })),
+    ...load.gpus.map((g, n) => ({
+      key: `gpu${n}`,
+      label: g.name,
+      tip: g.kind ? t(GPU_LABEL[g.kind]) : undefined,
+      value: g.pct,
+    })),
   ];
   return (
     <dl className="tuner-load" aria-label={t("tuner.load")}>
       {rows.map((r) => (
         <div key={r.key} className="tuner-load-row">
-          <dt className="truncate" data-tip={r.tip ? `${r.label} · ${r.tip}` : r.label}>{r.label}</dt>
+          <dt className="truncate" data-tip={r.tip ? `${r.label} · ${r.tip}` : r.label}>
+            {r.label}
+          </dt>
           <dd>
             <Meter value={r.value} label={r.label} className="tuner-load-bar" />
             <Num value={r.value} format={pct} className="tuner-load-num tabular-nums" />
@@ -145,12 +174,18 @@ function TuneNow({ status }: { status: TunerStatus }) {
   const check = () => {
     setSheet(false);
     setAsking(true);
-    void api.tunerCheck().catch(toastError).finally(() => setAsking(false));
+    void api
+      .tunerCheck()
+      .catch(toastError)
+      .finally(() => setAsking(false));
   };
   const ramp = (plan: RampPlan) => {
     setSheet(false);
     setAsking(true);
-    void api.tunerRampStart(plan).catch(toastError).finally(() => setAsking(false));
+    void api
+      .tunerRampStart(plan)
+      .catch(toastError)
+      .finally(() => setAsking(false));
   };
   return (
     <>
@@ -166,7 +201,14 @@ function TuneNow({ status }: { status: TunerStatus }) {
           </Button>
         </span>
       ) : (
-        <Button variant="ghost" size="sm" busy={asking} disabled={asking} aria-haspopup="dialog" onClick={() => setSheet(true)}>
+        <Button
+          variant="ghost"
+          size="sm"
+          busy={asking}
+          disabled={asking}
+          aria-haspopup="dialog"
+          onClick={() => setSheet(true)}
+        >
           {t("tuner.tuneNow")}
         </Button>
       )}
@@ -180,7 +222,13 @@ function why(status: TunerStatus): Exclude<FrameWhy, "ok"> | null {
   return w && w !== "ok" ? w : null;
 }
 
-export function TunerPanel({ byId, shape }: { byId: ReadonlyMap<number, AccountSummary>; shape: Exclude<CockpitShape, "compact"> }) {
+export function TunerPanel({
+  byId,
+  shape,
+}: {
+  byId: ReadonlyMap<number, AccountSummary>;
+  shape: Exclude<CockpitShape, "compact">;
+}) {
   const status = useTuner().data;
   const settings = useSettings().data;
   const setSettings = useSetSettings();
@@ -196,7 +244,9 @@ export function TunerPanel({ byId, shape }: { byId: ReadonlyMap<number, AccountS
     .map((a) => `${name(instances?.find((i) => i.id === a.instanceId)?.accountId ?? null)} · ${pct(a.cost)}`);
   const lastCheck = status?.decisions.find((d) => d.kind === "checked" || d.kind === "rampDone")?.id;
   const rows = (status ? decisionRows(status.decisions, name, fmtList).slice(0, SHOWN[shape]) : []).map((r) =>
-    r.id === lastCheck && perAlt.length > 0 ? { ...r, details: [...r.details, { key: "tuner.check.perAlt" as const, params: { list: fmtList(perAlt) } }] } : r,
+    r.id === lastCheck && perAlt.length > 0
+      ? { ...r, details: [...r.details, { key: "tuner.check.perAlt" as const, params: { list: fmtList(perAlt) } }] }
+      : r,
   );
   const phase = status ? t(PHASE[status.phase][0]) : "";
   const live = status && status.phase !== "off" && status.phase !== "noMain";
@@ -205,7 +255,14 @@ export function TunerPanel({ byId, shape }: { byId: ReadonlyMap<number, AccountS
   const tone = PHASE[status.phase][1];
   const main = status.main;
   const fix = why(status);
-  const pill = <StatusPill tone={tone} label={phase} detail={status.mode === "watch" ? t("tuner.watchOnly") : undefined} pulse={status.phase === "learning" || status.phase === "protecting"} />;
+  const pill = (
+    <StatusPill
+      tone={tone}
+      label={phase}
+      detail={status.mode === "watch" ? t("tuner.watchOnly") : undefined}
+      pulse={status.phase === "learning" || status.phase === "protecting"}
+    />
+  );
   const mode = (
     <Segmented
       label={t("tuner.modeLabel")}
@@ -322,10 +379,14 @@ const PROMPT_TEXT: Record<Prompt, Key> = { noMain: "tuner.prompt.noMain", off: "
 const MAIN_MENU = "tuner-main-menu";
 
 const useDismissed = () =>
-  useStored(PROMPTS, (s) => {
-    const v = json(s);
-    return Array.isArray(v) ? v.filter((x): x is Prompt => x === "noMain" || x === "off") : [];
-  }, JSON.stringify);
+  useStored(
+    PROMPTS,
+    (s) => {
+      const v = json(s);
+      return Array.isArray(v) ? v.filter((x): x is Prompt => x === "noMain" || x === "off") : [];
+    },
+    JSON.stringify,
+  );
 
 export function TunerCompact({ marked, running }: { marked: boolean; running: AccountSummary[] }) {
   const settings = useSettings().data;
@@ -340,14 +401,21 @@ export function TunerCompact({ marked, running }: { marked: boolean; running: Ac
   return (
     <section className="notice tuner-compact" aria-label={t("tuner.load")}>
       <Mini label={t("home.cpu")} value={system?.cpuPct ?? null} />
-      <Mini label={t("home.memory")} value={system ? (system.memUsedMb / Math.max(1, system.memTotalMb)) * 100 : null} />
+      <Mini
+        label={t("home.memory")}
+        value={system ? (system.memUsedMb / Math.max(1, system.memTotalMb)) * 100 : null}
+      />
       {room && <RoomLine room={room} />}
       {shown && (
         <span className="tuner-compact-prompt">
           <Icon name="gauge" size={15} />
           <span className="min-w-0">{t(PROMPT_TEXT[shown])}</span>
           {shown === "off" && settings ? (
-            <Button variant="ghost" size="sm" onClick={() => setSettings.mutate({ tuner: { ...settings.tuner, mode: "watch" } })}>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setSettings.mutate({ tuner: { ...settings.tuner, mode: "watch" } })}
+            >
               {t("launch.multi.turnOn")}
             </Button>
           ) : shown === "noMain" && running.length > 0 ? (

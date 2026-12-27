@@ -1,5 +1,4 @@
 @layer views {
-  /* A classed subject: a bare `* + *` makes Chrome restyle every list's siblings. */
   .donate-row + .donate-row {
     border-top: 1px solid var(--line);
   }

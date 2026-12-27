@@ -17,7 +17,10 @@ import { Renderers, SettingRow, type RowRenderers } from "../settings/kit/Settin
 import { SettingSection } from "../settings/kit/SettingSection";
 import { DISCORD_ENTRIES } from "./entries";
 
-const ids = (group?: Key) => DISCORD_ENTRIES.filter((e) => !e.parent && ("group" in e.place ? e.place.group : undefined) === group).map((e) => e.id);
+const ids = (group?: Key) =>
+  DISCORD_ENTRIES.filter((e) => !e.parent && ("group" in e.place ? e.place.group : undefined) === group).map(
+    (e) => e.id,
+  );
 
 type Busy = "save" | "test" | "remove" | null;
 
@@ -36,7 +39,13 @@ function WebhookRow() {
   const test = useRef<HTMLButtonElement>(null);
   const lineId = useId();
   const locked = !!s?.configured && !s.webhook;
-  const line = status.isError ? friendly(asError(status.error)) : !s ? null : s.webhook ? t("discord.setId", { id: s.webhook }) : t(s.configured ? "discord.setLocked" : "discord.notSet");
+  const line = status.isError
+    ? friendly(asError(status.error))
+    : !s
+      ? null
+      : s.webhook
+        ? t("discord.setId", { id: s.webhook })
+        : t(s.configured ? "discord.setLocked" : "discord.notSet");
 
   const act = (row: RowApi, what: NonNullable<Busy>, run: () => Promise<DiscordStatus | void>, done: Key) => {
     setBusy(what);
@@ -67,7 +76,10 @@ function WebhookRow() {
       requestAnimationFrame(() => test.current?.focus());
     });
   };
-  const remove = (row: RowApi) => void act(row, "remove", () => api.discordSet(null), "discord.removed").then((ok) => ok && requestAnimationFrame(() => field.current?.focus()));
+  const remove = (row: RowApi) =>
+    void act(row, "remove", () => api.discordSet(null), "discord.removed").then(
+      (ok) => ok && requestAnimationFrame(() => field.current?.focus()),
+    );
   const why = locked ? lineId : undefined;
   const other = (what: NonNullable<Busy>) => busy !== null && busy !== what;
   const saveLabel: Key = busy === "save" ? "discord.saving" : s?.configured ? "discord.replace" : "common.save";
@@ -126,7 +138,14 @@ function WebhookRow() {
                 }}
               />
               <Morph>
-                <Button type="submit" size="md" variant={s?.configured ? "secondary" : "primary"} busy={busy === "save"} disabled={locked || other("save") || !url.trim()} aria-describedby={why}>
+                <Button
+                  type="submit"
+                  size="md"
+                  variant={s?.configured ? "secondary" : "primary"}
+                  busy={busy === "save"}
+                  disabled={locked || other("save") || !url.trim()}
+                  aria-describedby={why}
+                >
                   <Swap k={saveLabel}>{t(saveLabel)}</Swap>
                 </Button>
               </Morph>
@@ -147,11 +166,25 @@ function WebhookRow() {
                 {s?.configured && (
                   <>
                     <Morph>
-                      <Button ref={test} size="md" busy={busy === "test"} disabled={locked || other("test")} aria-describedby={why} onClick={() => !busy && void act(row, "test", api.discordTest, "discord.testSent")}>
+                      <Button
+                        ref={test}
+                        size="md"
+                        busy={busy === "test"}
+                        disabled={locked || other("test")}
+                        aria-describedby={why}
+                        onClick={() => !busy && void act(row, "test", api.discordTest, "discord.testSent")}
+                      >
                         <Swap k={testLabel}>{t(testLabel)}</Swap>
                       </Button>
                     </Morph>
-                    <Button size="md" variant="danger" busy={busy === "remove"} disabled={locked || other("remove")} aria-describedby={why} onClick={() => !busy && remove(row)}>
+                    <Button
+                      size="md"
+                      variant="danger"
+                      busy={busy === "remove"}
+                      disabled={locked || other("remove")}
+                      aria-describedby={why}
+                      onClick={() => !busy && remove(row)}
+                    >
                       {t("discord.removeWebhook")}
                     </Button>
                   </>
@@ -165,12 +198,19 @@ function WebhookRow() {
   );
 }
 
-const AS: Record<RpcActivity, Key> = { playing: "discord.rpc.asPlaying", watching: "discord.rpc.asWatching", listening: "discord.rpc.asListening", competing: "discord.rpc.asCompeting" };
+const AS: Record<RpcActivity, Key> = {
+  playing: "discord.rpc.asPlaying",
+  watching: "discord.rpc.asWatching",
+  listening: "discord.rpc.asListening",
+  competing: "discord.rpc.asCompeting",
+};
 
 function RpcPreviewRow() {
   const rpc = useSettings().data?.discordRpc;
   const p = useQuery({ queryKey: ["rpcPreview", rpc], queryFn: api.rpcPreview, refetchInterval: 5000 }).data;
-  const member = p && (p.statusText === "details" ? p.details : p.statusText === "state" ? (p.state ?? p.details) : t(AS[p.activity]));
+  const member =
+    p &&
+    (p.statusText === "details" ? p.details : p.statusText === "state" ? (p.state ?? p.details) : t(AS[p.activity]));
   return (
     <SettingRow
       id="rpcPreview"
@@ -192,7 +232,9 @@ function RpcPreviewRow() {
                   </div>
                 </div>
                 {p.buttons.map((b) => (
-                  <span key={b} className="dc-card-button">{b}</span>
+                  <span key={b} className="dc-card-button">
+                    {b}
+                  </span>
                 ))}
                 <p className="text-fg-2 text-xs">{t("discord.rpc.memberList", { text: member ?? "" })}</p>
               </>
@@ -205,10 +247,23 @@ function RpcPreviewRow() {
 }
 
 function RpcPicture({ src, text }: { src: string; text: string }) {
-  if (src === "roalt") return <span className="dc-card-img" title={text}><Logo /></span>;
-  if (/^https:\/\/[^/]*\.rbxcdn\.com\//.test(src)) return <img className="dc-card-img" src={src} alt="" loading="lazy" title={text} referrerPolicy="no-referrer" />;
-  return <span className="dc-card-img dc-card-own" title={`${text}
-${src}`}><Icon name="globe" size={24} /></span>;
+  if (src === "roalt")
+    return (
+      <span className="dc-card-img" title={text}>
+        <Logo />
+      </span>
+    );
+  if (/^https:\/\/[^/]*\.rbxcdn\.com\//.test(src))
+    return <img className="dc-card-img" src={src} alt="" loading="lazy" title={text} referrerPolicy="no-referrer" />;
+  return (
+    <span
+      className="dc-card-img dc-card-own"
+      title={`${text}
+${src}`}
+    >
+      <Icon name="globe" size={24} />
+    </span>
+  );
 }
 
 function RpcLooksRow() {
@@ -218,8 +273,32 @@ function RpcLooksRow() {
   const blank = { customDetails: "", customState: "", idleDetails: "", idleState: "" };
   const looks: [Key, DiscordRpc][] = [
     ["discord.rpc.lookDefault", { ...RPC_DEFAULT }],
-    ["discord.rpc.lookIdle", { ...s.discordRpc, ...blank, showGame: false, showCount: false, onlyInGame: false, image: "logo", statusText: "app", customDetails: t("discord.rpc.idlingWord") }],
-    ["discord.rpc.lookMinimal", { ...s.discordRpc, ...blank, showGame: false, showCount: false, showElapsed: false, showButtons: false, image: "logo", statusText: "app" }],
+    [
+      "discord.rpc.lookIdle",
+      {
+        ...s.discordRpc,
+        ...blank,
+        showGame: false,
+        showCount: false,
+        onlyInGame: false,
+        image: "logo",
+        statusText: "app",
+        customDetails: t("discord.rpc.idlingWord"),
+      },
+    ],
+    [
+      "discord.rpc.lookMinimal",
+      {
+        ...s.discordRpc,
+        ...blank,
+        showGame: false,
+        showCount: false,
+        showElapsed: false,
+        showButtons: false,
+        image: "logo",
+        statusText: "app",
+      },
+    ],
   ];
   return (
     <SettingRow id="rpcLooks">
@@ -235,9 +314,24 @@ function RpcLooksRow() {
 }
 
 const RPC_DEFAULT: DiscordRpc = {
-  showGame: true, showCount: true, showElapsed: true, showButtons: true, customDetails: "", customState: "",
-  activity: "playing", statusText: "app", image: "logo", imageUrl: "", imageText: "", idleDetails: "", idleState: "", onlyInGame: false,
-  button1Label: "", button1Url: "", button2Label: "", button2Url: "",
+  showGame: true,
+  showCount: true,
+  showElapsed: true,
+  showButtons: true,
+  customDetails: "",
+  customState: "",
+  activity: "playing",
+  statusText: "app",
+  image: "logo",
+  imageUrl: "",
+  imageText: "",
+  idleDetails: "",
+  idleState: "",
+  onlyInGame: false,
+  button1Label: "",
+  button1Url: "",
+  button2Label: "",
+  button2Url: "",
 };
 
 const RENDERERS: RowRenderers = { webhook: WebhookRow, rpcPreview: RpcPreviewRow, rpcLooks: RpcLooksRow };

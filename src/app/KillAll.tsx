@@ -16,7 +16,11 @@ export function KillAllButton({ role, onFired }: { role?: "menuitem"; onFired?: 
   const button = useRef<HTMLButtonElement>(null);
   useEffect(() => () => clearTimeout(timer.current), []);
   const fire = () => {
-    if (!prefersReducedMotion()) button.current?.animate([{ filter: "brightness(1.9)" }, { filter: "none" }], { duration: 350, easing: "ease-out" });
+    if (!prefersReducedMotion())
+      button.current?.animate([{ filter: "brightness(1.9)" }, { filter: "none" }], {
+        duration: 350,
+        easing: "ease-out",
+      });
     setHeld(false);
     setBusy(true);
     api
@@ -47,11 +51,9 @@ export function KillAllButton({ role, onFired }: { role?: "menuitem"; onFired?: 
       style={{ "--hold": `${HOLD_MS}ms` } as CSSProperties}
       data-held={held || undefined}
       data-busy={busy || undefined}
-      // Not `disabled`: a disabled button drops the focus of whoever pressed it.
       aria-disabled={busy || undefined}
       data-tip={t("launch.kill.hint")}
       data-tip-side="top"
-      // Screen readers and voice control activate without pressing anything to hold.
       onClick={(e) => e.detail === 0 && !busy && !held && fire()}
       onPointerDown={(e) => e.button === 0 && start()}
       onPointerUp={stop}
@@ -65,7 +67,9 @@ export function KillAllButton({ role, onFired }: { role?: "menuitem"; onFired?: 
       onBlur={stop}
     >
       <span aria-hidden="true" className="hold-fill" />
-      <span className="hold-label relative min-w-0">{busy ? t("launch.kill.killing") : held ? t("launch.kill.holding") : t("launch.kill.hold")}</span>
+      <span className="hold-label relative min-w-0">
+        {busy ? t("launch.kill.killing") : held ? t("launch.kill.holding") : t("launch.kill.hold")}
+      </span>
     </button>
   );
 }

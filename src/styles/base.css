@@ -42,7 +42,6 @@
   [tabindex="-1"]:focus-visible {
     outline: none;
   }
-  /* WebView2's own password reveal button, beside the app's. */
   input::-ms-reveal {
     display: none;
   }

@@ -16,7 +16,16 @@ let drawRest: (() => void) | null = null;
 function snapshot(): Ctx | null {
   const s = queryClient.getQueryData<Settings>(qk.settings);
   const vault = queryClient.getQueryData<VaultStatus>(qk.vault);
-  return s && vault ? { s, vault, background: !!queryClient.getQueryData<{ url: string | null }>(qk.background)?.url, gpus: !!queryClient.getQueryData<unknown[]>(qk.gpuAdapters)?.length, caps: getCachedCaps(), qa: !!queryClient.getQueryData<QaStatus>(qk.qa)?.visible } : null;
+  return s && vault
+    ? {
+        s,
+        vault,
+        background: !!queryClient.getQueryData<{ url: string | null }>(qk.background)?.url,
+        gpus: !!queryClient.getQueryData<unknown[]>(qk.gpuAdapters)?.length,
+        caps: getCachedCaps(),
+        qa: !!queryClient.getQueryData<QaStatus>(qk.qa)?.visible,
+      }
+    : null;
 }
 
 export function requestJump(id: string) {
@@ -60,7 +69,9 @@ function land(id: string) {
   if (pending !== id || !el?.isConnected) return;
   pending = null;
   const reduced = prefersReducedMotion();
-  const control = el.querySelector<HTMLElement>(`.set-control ${FOCUSABLE}`) ?? (el.matches(FOCUSABLE) ? el : el.querySelector<HTMLElement>(FOCUSABLE));
+  const control =
+    el.querySelector<HTMLElement>(`.set-control ${FOCUSABLE}`) ??
+    (el.matches(FOCUSABLE) ? el : el.querySelector<HTMLElement>(FOCUSABLE));
   if (!control) el.tabIndex = -1;
   (control ?? el).focus({ preventScroll: true });
   const scroller = el.closest<HTMLElement>(".scroll");
@@ -70,7 +81,6 @@ function land(id: string) {
   const release = reduced ? () => {} : drawForGlide(scroller, el);
   el.scrollIntoView({ block: "center", behavior: reduced ? "instant" : "smooth" });
   if (reduced) return flash(el, reduced);
-  // A short scroll may not fire scrollend.
   const done = () => {
     clearTimeout(timer);
     scroller.removeEventListener("scrollend", done);
@@ -81,11 +91,10 @@ function land(id: string) {
   scroller.addEventListener("scrollend", done);
 }
 
-// An off-screen block (content-visibility) keeps a guessed height: drawn here so a smooth glide aims right.
 export function drawForGlide(scroller: HTMLElement, target: HTMLElement) {
   const waiting = new Set(scroller.querySelectorAll<HTMLElement>(".set-area > .set-section"));
   const forced: HTMLElement[] = [];
-  for (let grew = true; grew; ) {
+  for (let grew = true; grew;) {
     grew = false;
     const view = scroller.getBoundingClientRect();
     const at = target.getBoundingClientRect().top;
@@ -115,8 +124,17 @@ function audit(id: string) {
   auditTimer = window.setTimeout(() => {
     const screen = screenOf(entry(id).place);
     const ctx = snapshot();
-    const missing = ENTRIES.filter((e: Entry) => screenOf(e.place) === screen && !("link" in e.place) && e.control.kind !== "shortcut" && !drawn.has(e.id) && !told.has(e.id) && (!ctx || shown(e, ctx)));
+    const missing = ENTRIES.filter(
+      (e: Entry) =>
+        screenOf(e.place) === screen &&
+        !("link" in e.place) &&
+        e.control.kind !== "shortcut" &&
+        !drawn.has(e.id) &&
+        !told.has(e.id) &&
+        (!ctx || shown(e, ctx)),
+    );
     for (const e of missing) told.add(e.id);
-    if (missing.length) console.warn(`settings registry: nothing on ${screen} drew ${missing.map((e) => e.id).join(", ")}`);
+    if (missing.length)
+      console.warn(`settings registry: nothing on ${screen} drew ${missing.map((e) => e.id).join(", ")}`);
   }, 1500);
 }

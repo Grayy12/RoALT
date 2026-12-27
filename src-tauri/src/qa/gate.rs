@@ -142,7 +142,12 @@ async fn read(mut resp: Response, route: &str, path: &str, max: u64) -> Result<V
     Ok(out)
 }
 
-async fn over_routes<T, F: Future<Output = Result<T, Miss>>>(routes: [&'static str; 2], first: &AtomicUsize, repeat: Repeat, attempt: impl Fn(&'static str) -> F) -> Result<T, Fail> {
+async fn over_routes<T, F: Future<Output = Result<T, Miss>>>(
+    routes: [&'static str; 2],
+    first: &AtomicUsize,
+    repeat: Repeat,
+    attempt: impl Fn(&'static str) -> F,
+) -> Result<T, Fail> {
     let start = first.load(Ordering::Relaxed);
     for i in [start, 1 - start] {
         match attempt(routes[i]).await {
@@ -171,9 +176,17 @@ fn client() -> Result<Client, Fail> {
     })
 }
 
-async fn call(repeat: Repeat, path: &str, max: u64, request: impl Fn(&Client, String) -> RequestBuilder) -> Result<Vec<u8>, Fail> {
+async fn call(
+    repeat: Repeat,
+    path: &str,
+    max: u64,
+    request: impl Fn(&Client, String) -> RequestBuilder,
+) -> Result<Vec<u8>, Fail> {
     let c = client()?;
-    over_routes(ROUTES, &FIRST_ROUTE, repeat, |route| fetch(request(&c, format!("{route}/v1/{path}")), route, path, max)).await
+    over_routes(ROUTES, &FIRST_ROUTE, repeat, |route| {
+        fetch(request(&c, format!("{route}/v1/{path}")), route, path, max)
+    })
+    .await
 }
 
 fn parse<T: DeserializeOwned>(body: &[u8]) -> Result<T, Fail> {
@@ -216,10 +229,14 @@ pub fn matches(bytes: &[u8], b: &Build) -> bool {
 
 pub async fn download(token: &str, b: &Build, name: &str) -> Result<(Vec<u8>, Vec<u8>), Fail> {
     let file = async |file: String, wait: u64, max: u64| {
-        call(Repeat::Safe, &format!("download/{file}"), max, |c, url| c.get(url).header(AUTHORIZATION, bearer(token)).timeout(Duration::from_secs(wait))).await
+        call(Repeat::Safe, &format!("download/{file}"), max, |c, url| {
+            c.get(url).header(AUTHORIZATION, bearer(token)).timeout(Duration::from_secs(wait))
+        })
+        .await
     };
     let sig = file(format!("{name}.sig"), 30, MAX_SIG).await?;
-    let sig = STANDARD.decode(String::from_utf8_lossy(&sig).trim()).ok().filter(|s| s.len() == 64).ok_or(Fail::Mismatch)?;
+    let sig =
+        STANDARD.decode(String::from_utf8_lossy(&sig).trim()).ok().filter(|s| s.len() == 64).ok_or(Fail::Mismatch)?;
     let bytes = file(name.to_owned(), 600, b.size.min(MAX_INSTALLER)).await?;
     if !matches(&bytes, b) {
         log::warn!("QA build {} doesn't match the size or SHA-256 the QA server listed", b.version);
@@ -238,12 +255,18 @@ mod tests {
     const A: &str = "https://a.test";
     const B: &str = "https://b.test";
 
-    async fn tried(first: &AtomicUsize, repeat: Repeat, a: Result<u8, Miss>, b: Result<u8, Miss>) -> (Result<u8, Fail>, Vec<&'static str>) {
+    async fn tried(
+        first: &AtomicUsize,
+        repeat: Repeat,
+        a: Result<u8, Miss>,
+        b: Result<u8, Miss>,
+    ) -> (Result<u8, Fail>, Vec<&'static str>) {
         let seen = RefCell::new(Vec::new());
         let answers = RefCell::new([Some(a), Some(b)]);
         let got = over_routes([A, B], first, repeat, |route| {
             seen.borrow_mut().push(route);
-            let answer = answers.borrow_mut()[usize::from(route == B)].take().expect("each route is tried once at most");
+            let answer =
+                answers.borrow_mut()[usize::from(route == B)].take().expect("each route is tried once at most");
             async move { answer }
         })
         .await;
@@ -257,7 +280,10 @@ mod tests {
         assert_eq!(tried(&first, Repeat::Safe, Ok(1), Ok(2)).await, (Ok(2), vec![B]), "the backup goes first now");
         assert_eq!(tried(&first, Repeat::Safe, Ok(1), Err(Miss::MaybeHandled)).await, (Ok(1), vec![B, A]));
         assert_eq!(first.load(Ordering::Relaxed), 0);
-        assert_eq!(tried(&first, Repeat::Safe, Err(Miss::NotSent), Err(Miss::NotSent)).await, (Err(Fail::Unreachable), vec![A, B]));
+        assert_eq!(
+            tried(&first, Repeat::Safe, Err(Miss::NotSent), Err(Miss::NotSent)).await,
+            (Err(Fail::Unreachable), vec![A, B])
+        );
     }
 
     #[tokio::test]
@@ -266,8 +292,15 @@ mod tests {
         for f in [Fail::NotQa, Fail::Busy, Fail::Roblox, Fail::Down, Fail::Mismatch] {
             assert_eq!(tried(&first, Repeat::Safe, Err(Miss::Answered(f)), Ok(2)).await, (Err(f), vec![A]));
         }
-        assert_eq!(tried(&first, Repeat::Once, Err(Miss::MaybeHandled), Ok(2)).await, (Err(Fail::Unreachable), vec![A]));
-        assert_eq!(tried(&first, Repeat::Once, Ok(1), Ok(2)).await, (Ok(2), vec![B]), "the next press takes the other route");
+        assert_eq!(
+            tried(&first, Repeat::Once, Err(Miss::MaybeHandled), Ok(2)).await,
+            (Err(Fail::Unreachable), vec![A])
+        );
+        assert_eq!(
+            tried(&first, Repeat::Once, Ok(1), Ok(2)).await,
+            (Ok(2), vec![B]),
+            "the next press takes the other route"
+        );
     }
 
     #[tokio::test]
@@ -301,12 +334,31 @@ mod tests {
 
     #[test]
     fn statuses_map_to_what_the_app_does() {
-        assert_eq!([400, 401, 403, 404, 409, 410, 429, 500, 502, 503].map(fail_of), [Fail::BadCode, Fail::Ended, Fail::NotQa, Fail::Gone, Fail::CodeMissing, Fail::CodeExpired, Fail::Busy, Fail::Down, Fail::Roblox, Fail::Down]);
+        assert_eq!(
+            [400, 401, 403, 404, 409, 410, 429, 500, 502, 503].map(fail_of),
+            [
+                Fail::BadCode,
+                Fail::Ended,
+                Fail::NotQa,
+                Fail::Gone,
+                Fail::CodeMissing,
+                Fail::CodeExpired,
+                Fail::Busy,
+                Fail::Down,
+                Fail::Roblox,
+                Fail::Down
+            ]
+        );
     }
 
     #[test]
     fn a_download_must_match_the_listing() {
-        let b = Build { version: "1.8.0-qa.1".into(), notes: String::new(), size: 3, sha256: hex::encode(Sha256::digest(b"abc")) };
+        let b = Build {
+            version: "1.8.0-qa.1".into(),
+            notes: String::new(),
+            size: 3,
+            sha256: hex::encode(Sha256::digest(b"abc")),
+        };
         assert!(matches(b"abc", &b));
         assert!(!matches(b"abd", &b), "other bytes");
         assert!(!matches(b"abcd", &b), "other size");
@@ -314,15 +366,21 @@ mod tests {
 
     #[test]
     fn reads_the_servers_answers() {
-        let s: Status = parse(br#"{"lease":"a.b","latest":{"version":"1.8.0-qa.2","notes":"try X","size":10,"sha256":"00"}}"#).unwrap();
+        let s: Status =
+            parse(br#"{"lease":"a.b","latest":{"version":"1.8.0-qa.2","notes":"try X","size":10,"sha256":"00"}}"#)
+                .unwrap();
         assert_eq!(s.lease, "a.b");
         assert_eq!(s.latest.unwrap().version, "1.8.0-qa.2");
         let none: Status = parse(br#"{"lease":"a.b","latest":null}"#).unwrap();
         assert!(none.latest.is_none());
         let l: Login = parse(br#"{"token":"t","user":{"id":"4864506063","name":"owner"}}"#).unwrap();
         assert_eq!((l.token.as_str(), l.user.id.as_str()), ("t", "4864506063"));
-        let c: CodeStart = parse(br#"{"ticket":"t","code":"apple river cloud maple stone","user":{"id":"1","name":"n"}}"#).unwrap();
-        assert_eq!((c.ticket.as_str(), c.code.as_str(), c.user.id.as_str()), ("t", "apple river cloud maple stone", "1"));
+        let c: CodeStart =
+            parse(br#"{"ticket":"t","code":"apple river cloud maple stone","user":{"id":"1","name":"n"}}"#).unwrap();
+        assert_eq!(
+            (c.ticket.as_str(), c.code.as_str(), c.user.id.as_str()),
+            ("t", "apple river cloud maple stone", "1")
+        );
         assert!(parse::<Status>(b"<html>").is_err());
     }
 }

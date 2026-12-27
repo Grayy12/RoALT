@@ -70,7 +70,10 @@ Reads browser launches (logs with WebClickELT) from %LOCALAPPDATA%\\Roblox\\logs
 
 function report(out) {
   if (!existsSync(out)) return console.log(`No results yet in ${out}.`);
-  const rows = readFileSync(out, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  const rows = readFileSync(out, "utf8")
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l));
   const labels = [...new Set(rows.map((r) => r.label))];
   const cols = ["clientStart", "boot", "preDm", "joining", "connected"];
   console.log(["label", "n", ...cols.map((c) => `${c} p50`)].join("\t"));

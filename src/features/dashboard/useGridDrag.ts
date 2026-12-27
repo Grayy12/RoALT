@@ -1,9 +1,22 @@
-import { useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type DragEvent,
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent,
+} from "react";
 import { isRtl } from "../../i18n";
 
 type Rect = Pick<DOMRect, "left" | "top" | "width">;
 
-function overAt<T extends { getBoundingClientRect(): Rect; offsetTop: number; offsetHeight: number }>(tiles: T[], dragged: T, x: number, y: number) {
+function overAt<T extends { getBoundingClientRect(): Rect; offsetTop: number; offsetHeight: number }>(
+  tiles: T[],
+  dragged: T,
+  x: number,
+  y: number,
+) {
   for (let n = 0; n < tiles.length; n++) {
     if (tiles[n] === dragged) continue;
     const r = tiles[n].getBoundingClientRect();
@@ -13,7 +26,11 @@ function overAt<T extends { getBoundingClientRect(): Rect; offsetTop: number; of
   return tiles.length;
 }
 
-function overRow<T extends { getBoundingClientRect(): Pick<DOMRect, "top" | "height"> }>(tiles: T[], dragged: T, y: number) {
+function overRow<T extends { getBoundingClientRect(): Pick<DOMRect, "top" | "height"> }>(
+  tiles: T[],
+  dragged: T,
+  y: number,
+) {
   for (let n = 0; n < tiles.length; n++) {
     if (tiles[n] === dragged) continue;
     const r = tiles[n].getBoundingClientRect();
@@ -22,7 +39,14 @@ function overRow<T extends { getBoundingClientRect(): Pick<DOMRect, "top" | "hei
   return tiles.length;
 }
 
-type Dragging = { tile: HTMLElement; x: number; y: number; scroller: Element | null; scroll: number; marked: HTMLElement | null };
+type Dragging = {
+  tile: HTMLElement;
+  x: number;
+  y: number;
+  scroller: Element | null;
+  scroll: number;
+  marked: HTMLElement | null;
+};
 type Pressed = { x: number; y: number };
 const DRAG_FROM = 5;
 
@@ -35,7 +59,8 @@ export function useGridDrag(onMove: (from: number, over: number) => void, column
   const [moved, setMoved] = useState("");
 
   const tiles = () => [...(grid.current?.children ?? [])] as HTMLElement[];
-  const over = (all: HTMLElement[], tile: HTMLElement, e: PointerEvent) => (column ? overRow(all, tile, e.clientY) : overAt(all, tile, e.clientX, e.clientY));
+  const over = (all: HTMLElement[], tile: HTMLElement, e: PointerEvent) =>
+    column ? overRow(all, tile, e.clientY) : overAt(all, tile, e.clientX, e.clientY);
   const snapshot = () => void (flip.current = new Map(tiles().map((el) => [el, el.getBoundingClientRect()])));
 
   const mark = (d: Dragging, target: HTMLElement | null, side?: "before" | "after") => {
@@ -45,7 +70,6 @@ export function useGridDrag(onMove: (from: number, over: number) => void, column
   };
 
   useLayoutEffect(() => {
-    // The pointer capture went with the closed client: no pointer up will come.
     const d = dragging.current;
     if (d && !d.tile.isConnected) {
       mark(d, null);
@@ -128,13 +152,15 @@ export function useGridDrag(onMove: (from: number, over: number) => void, column
     e.preventDefault();
     const grip = e.currentTarget;
     const from = all.findIndex((el) => el.contains(grip));
-    const same = (n: number, m: number) => !!all[n] && all[n].dataset.group !== undefined && all[n].dataset.group === all[m].dataset.group;
+    const same = (n: number, m: number) =>
+      !!all[n] && all[n].dataset.group !== undefined && all[n].dataset.group === all[m].dataset.group;
     let to = from + step;
     if (e.key === "ArrowUp" || e.key === "ArrowDown") {
       const tops = [...new Set(all.map((el) => el.offsetTop))].sort((a, b) => a - b);
       const row = tops[tops.indexOf(all[from].offsetTop) + step];
       if (row === undefined) return;
-      const off = (el: HTMLElement) => Math.abs(el.offsetLeft + el.offsetWidth / 2 - (all[from].offsetLeft + all[from].offsetWidth / 2));
+      const off = (el: HTMLElement) =>
+        Math.abs(el.offsetLeft + el.offsetWidth / 2 - (all[from].offsetLeft + all[from].offsetWidth / 2));
       to = all.reduce((best, el, n) => (el.offsetTop === row && (best < 0 || off(el) < off(all[best])) ? n : best), -1);
     }
     while (same(to, from)) to += step;
@@ -146,7 +172,6 @@ export function useGridDrag(onMove: (from: number, over: number) => void, column
     requestAnimationFrame(() => {
       const now = tiles();
       setMoved(`${name}: ${now.findIndex((el) => el.contains(grip)) + 1} / ${now.length}`);
-      // Moving an element in the DOM takes the focus from what's inside it.
       grip.focus();
     });
   }
@@ -161,7 +186,6 @@ export function useGridDrag(onMove: (from: number, over: number) => void, column
 
   const item = (name: string) => ({
     "aria-keyshortcuts": "Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown",
-    // A picture inside would start the webview's own drag.
     onDragStart: (e: DragEvent) => e.preventDefault(),
     onPointerDown: (e: PointerEvent<HTMLButtonElement>) => {
       dragged.current = false;

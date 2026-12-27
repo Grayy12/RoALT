@@ -32,6 +32,8 @@ import type { SystemUsage } from "./bindings/SystemUsage";
 import type { OwnUsage } from "./bindings/OwnUsage";
 import type { Profile } from "./bindings/Profile";
 import type { GameRule } from "./bindings/GameRule";
+import type { TimetableInput } from "./bindings/TimetableInput";
+import type { TimetableRule } from "./bindings/TimetableRule";
 import type { Benchmark } from "./bindings/Benchmark";
 import type { Specs } from "./bindings/Specs";
 import type { Insight } from "./bindings/Insight";
@@ -86,6 +88,7 @@ import type { Extras } from "./bindings/Extras";
 import type { News } from "./bindings/News";
 import type { RobloxClient } from "./bindings/RobloxClient";
 import type { ServerOrder } from "./bindings/ServerOrder";
+import type { GameServer } from "./bindings/GameServer";
 import type { ServerPage } from "./bindings/ServerPage";
 import type { MonitorInfo } from "./bindings/MonitorInfo";
 import type { RpcPreview } from "./bindings/RpcPreview";
@@ -104,17 +107,60 @@ import type { PlatformOs } from "./bindings/PlatformOs";
 import type { RemoteDevice } from "./bindings/RemoteDevice";
 import type { RemotePairPending } from "./bindings/RemotePairPending";
 import type { RemotePairSession } from "./bindings/RemotePairSession";
+import type { RemotePlusStatus } from "./bindings/RemotePlusStatus";
 import type { RemoteRole } from "./bindings/RemoteRole";
+import type { RemoteSchedule } from "./bindings/RemoteSchedule";
 import type { RemoteState } from "./bindings/RemoteState";
 import type { RemoteStatus } from "./bindings/RemoteStatus";
 
 export type {
-  AccountInfo, AccountPresence, Headshot,
-  Favourite, JoinCandidate, LaunchInfo, LaunchTarget, ParsedInput, UserRef,
-  ActivityEvent, BandwidthStatus, ClientMetrics, FrameTiming, OwnUsage, Crash, Insight, DiscordStatus, Instance, MultiInstanceStatus, BulkProgress, BulkRequest, ServerOrder, ServerPage, GameInfo, PrivateServerPage, RobloxClient,
-  AccountPatch, AccountSummary, ConflictPolicy, ErrorPayload, Group,
-  ImportReport, InstallProgress, MacPermissions, PlatformCaps, PlatformOs, Settings, SettingsPatch, VaultMode, VaultStatus,
-  RemoteDevice, RemotePairPending, RemotePairSession, RemoteRole, RemoteState,
+  AccountInfo,
+  AccountPresence,
+  Headshot,
+  Favourite,
+  JoinCandidate,
+  LaunchInfo,
+  LaunchTarget,
+  ParsedInput,
+  UserRef,
+  ActivityEvent,
+  BandwidthStatus,
+  ClientMetrics,
+  FrameTiming,
+  OwnUsage,
+  Crash,
+  Insight,
+  DiscordStatus,
+  Instance,
+  MultiInstanceStatus,
+  BulkProgress,
+  BulkRequest,
+  ServerOrder,
+  ServerPage,
+  GameInfo,
+  PrivateServerPage,
+  RobloxClient,
+  AccountPatch,
+  AccountSummary,
+  ConflictPolicy,
+  ErrorPayload,
+  Group,
+  ImportReport,
+  InstallProgress,
+  MacPermissions,
+  PlatformCaps,
+  PlatformOs,
+  Settings,
+  SettingsPatch,
+  VaultMode,
+  VaultStatus,
+  RemoteDevice,
+  RemotePairPending,
+  RemotePairSession,
+  RemotePlusStatus,
+  RemoteRole,
+  RemoteSchedule,
+  RemoteState,
   QaCode,
   QaStatus,
 };
@@ -124,6 +170,8 @@ export type { NewsItem } from "./bindings/NewsItem";
 export type { NewsSource } from "./bindings/NewsSource";
 export type { Profile } from "./bindings/Profile";
 export type { GameRule } from "./bindings/GameRule";
+export type { TimetableInput } from "./bindings/TimetableInput";
+export type { TimetableRule } from "./bindings/TimetableRule";
 export type { ServerVisit } from "./bindings/ServerVisit";
 export type { PlayedServer } from "./bindings/PlayedServer";
 export type { AntiAfk } from "./bindings/AntiAfk";
@@ -173,7 +221,8 @@ export function debugLog(level: "error" | "warn" | "info" | "debug", message: st
 
 function invoke<T>(cmd: string, args?: InvokeArgs): Promise<T> {
   return rawInvoke<T>(cmd, args).catch((e: unknown) => {
-    if (!(e && typeof e === "object" && "kind" in e && "message" in e)) debugLog("error", `invoke ${cmd} failed: ${String(e)}`);
+    if (!(e && typeof e === "object" && "kind" in e && "message" in e))
+      debugLog("error", `invoke ${cmd} failed: ${String(e)}`);
     throw e;
   });
 }
@@ -198,7 +247,8 @@ export const api = {
   accountAddCookie: (cookie: string) => invoke<AccountSummary>("account_add_cookie", { cookie }),
   accountsImportCookies: (text: string) => invoke<ImportReport>("accounts_import_cookies", { text }),
   accountsImportRam: (path: string) => invoke<ImportReport>("accounts_import_ram", { path }),
-  accountAddLogin: (fill?: { username: string; password: string }) => invoke<AccountSummary>("account_add_login", { username: fill?.username, password: fill?.password }),
+  accountAddLogin: (fill?: { username: string; password: string }) =>
+    invoke<AccountSummary>("account_add_login", { username: fill?.username, password: fill?.password }),
   accountLoginCancel: () => invoke<void>("account_login_cancel"),
   accountSignInAgain: (id: number) => invoke<AccountSummary>("account_sign_in_again", { id }),
   accountUpdate: (id: number, patch: AccountPatch) => invoke<AccountSummary>("account_update", { id, patch }),
@@ -206,10 +256,12 @@ export const api = {
   accountsRemove: (ids: number[]) => invoke<void>("accounts_remove", { ids }),
   accountsValidate: (ids?: number[]) => invoke<AccountSummary[]>("accounts_validate", { ids }),
   accountsBefriend: (ids: number[]) => invoke<FriendReport>("accounts_befriend", { ids }),
-  accountsSignOutOthers: (ids: number[], password?: string) => invoke<SignOutReport>("accounts_sign_out_others", { ids, password }),
+  accountsSignOutOthers: (ids: number[], password?: string) =>
+    invoke<SignOutReport>("accounts_sign_out_others", { ids, password }),
   accountRevealCookie: (id: number, password?: string) => invoke<string>("account_reveal_cookie", { id, password }),
   accountCopyCookie: (id: number, password?: string) => invoke<void>("account_copy_cookie", { id, password }),
-  accountsExportCookies: (accountIds?: number[], password?: string) => invoke<CookieExport>("accounts_export_cookies", { accountIds, password }),
+  accountsExportCookies: (accountIds?: number[], password?: string) =>
+    invoke<CookieExport>("accounts_export_cookies", { accountIds, password }),
   cookieExportDelete: () => invoke<number>("cookie_export_delete"),
   cookieExportReveal: () => invoke<void>("cookie_export_reveal"),
 
@@ -244,7 +296,8 @@ export const api = {
 
   instancesList: () => invoke<Instance[]>("instances_list"),
   instanceClose: (id: string, force: boolean) => invoke<void>("instance_close", { id, force }),
-  browseOpen: (accountId: number, path: string, rect: PaneRect) => invoke<void>("browse_open", { accountId, path, rect }),
+  browseOpen: (accountId: number, path: string, rect: PaneRect) =>
+    invoke<void>("browse_open", { accountId, path, rect }),
   browseBounds: (rect: PaneRect, shown: boolean) => invoke<void>("browse_bounds", { rect, shown }),
   browseNav: (action: BrowseNav) => invoke<void>("browse_nav", { action }),
   browseClose: () => invoke<void>("browse_close"),
@@ -261,17 +314,19 @@ export const api = {
   instanceSetAntiAfk: (id: string, enabled: boolean) => invoke<void>("instance_set_anti_afk", { id, enabled }),
   accountsSetAntiAfk: (ids: number[], enabled: boolean) => invoke<void>("accounts_set_anti_afk", { ids, enabled }),
   instanceTakeControl: (id: string, on: boolean) => invoke<void>("instance_take_control", { id, on }),
-  instanceThumbnail: (id: string, maxW: number, known: number) => invoke<ArrayBuffer>("instance_thumbnail", { id, maxW, known }),
+  instanceThumbnail: (id: string, maxW: number, known: number) =>
+    invoke<ArrayBuffer>("instance_thumbnail", { id, maxW, known }),
   instanceThumbs: (places: ThumbPlace[]) => invoke<void>("instance_thumbs", { places }),
   instanceShow: (id: string, what: WindowShow) => invoke<void>("instance_show", { id, what }),
   instancesShowAll: (what: Exclude<WindowShow, "focus">) => invoke<void>("instances_show_all", { what }),
-  instanceMicro: (id: string, on: boolean, size?: [number, number]) => invoke<[number, number]>("instance_micro", { id, on, size }),
+  instanceMicro: (id: string, on: boolean, size?: [number, number]) =>
+    invoke<[number, number]>("instance_micro", { id, on, size }),
   instancesTile: (micro: boolean) => invoke<number>("instances_tile", { micro }),
   layoutPreview: (accountIds: number[], running: string) => invoke<void>("layout_preview", { accountIds, running }),
   layoutPreviewStop: () => invoke<void>("layout_preview_stop"),
   monitors: () => invoke<MonitorInfo[]>("monitors"),
   rpcPreview: () => invoke<RpcPreview>("rpc_preview"),
-  instancesMetrics:() => invoke<ClientMetrics[]>("instances_metrics"),
+  instancesMetrics: () => invoke<ClientMetrics[]>("instances_metrics"),
   systemUsage: () => invoke<SystemUsage | null>("system_usage"),
   ownUsage: () => invoke<OwnUsage>("own_usage"),
   cpuTopology: () => invoke<number[]>("cpu_topology"),
@@ -323,18 +378,28 @@ export const api = {
   bulkLaunch: (request: BulkRequest) => invoke<string>("bulk_launch", { request }),
   bulkCancel: (batchId: string) => invoke<void>("bulk_cancel", { batchId }),
   bulkCurrent: () => invoke<BulkProgress | null>("bulk_current"),
-  serversList: (placeId: number, order: ServerOrder, excludeFull: boolean, limit: 10 | 25 | 50 | 100, cursor?: string, accountId?: number) =>
-    invoke<ServerPage>("servers_list", { placeId, order, excludeFull, limit, cursor, accountId }),
+  serversList: (
+    placeId: number,
+    order: ServerOrder,
+    excludeFull: boolean,
+    limit: 10 | 25 | 50 | 100,
+    cursor?: string,
+    accountId?: number,
+  ) => invoke<ServerPage>("servers_list", { placeId, order, excludeFull, limit, cursor, accountId }),
+  serversEmptiest: (placeId: number, accountIds: number[]) =>
+    invoke<GameServer>("servers_emptiest", { placeId, accountIds }),
   gameInfo: (placeId: number) => invoke<GameInfo>("game_info", { placeId }),
   gameStats: (universeId: number) => invoke<GameStats>("game_stats", { universeId }),
   browseCard: (card: PageCard | null) => invoke<void>("browse_card", { card }),
   playerStats: (accountId: number, userId: number) => invoke<PlayerStats>("player_stats", { accountId, userId }),
-  playerValue: (accountId: number, userId: number, refresh = false) => invoke<PlayerValue>("player_value", { accountId, userId, refresh }),
+  playerValue: (accountId: number, userId: number, refresh = false) =>
+    invoke<PlayerValue>("player_value", { accountId, userId, refresh }),
   targetPlace: (target: LaunchTarget, accountId?: number) => invoke<number>("target_place", { target, accountId }),
   privateServersList: (placeId: number, accountId: number, cursor?: string) =>
     invoke<PrivateServerPage>("private_servers_list", { placeId, accountId, cursor }),
 
-  robuxTransactions: (accountId: number, kind: RobuxKind) => invoke<RobuxTransaction[]>("robux_transactions", { accountId, kind }),
+  robuxTransactions: (accountId: number, kind: RobuxKind) =>
+    invoke<RobuxTransaction[]>("robux_transactions", { accountId, kind }),
   robuxTotals: (accountId: number) => invoke<RobuxTotals>("robux_totals", { accountId }),
   playtimeDays: () => invoke<PlaytimeDay[]>("playtime_days"),
   crashesExport: (path: string) => invoke<void>("crashes_export", { path }),
@@ -353,7 +418,11 @@ export const api = {
   gameRules: () => invoke<GameRule[]>("game_rules"),
   gameRuleSet: (target: LaunchTarget, profile: Profile) => invoke<GameRule>("game_rule_set", { target, profile }),
   gameRuleRemove: (universeId: number) => invoke<void>("game_rule_remove", { universeId }),
-  performanceBenchmark: (target?: number, preset?: string) => invoke<Benchmark>("performance_benchmark", { target, preset }),
+  timetableList: () => invoke<TimetableRule[]>("timetable_list"),
+  timetableSave: (input: TimetableInput) => invoke<void>("timetable_save", { input }),
+  timetableRemove: (id: number) => invoke<void>("timetable_remove", { id }),
+  performanceBenchmark: (target?: number, preset?: string) =>
+    invoke<Benchmark>("performance_benchmark", { target, preset }),
   performanceSpecs: () => invoke<Specs>("performance_specs"),
   performanceInsights: () => invoke<Insight[]>("performance_insights"),
   insightDismiss: (key: string) => invoke<void>("insight_dismiss", { key }),
@@ -402,7 +471,8 @@ export const api = {
     invoke<number | null>("shutdown_schedule", { atMs: when.atMs ?? null, inSecs: when.inSecs ?? null, closeClients }),
   shutdownCancel: () => invoke<number | null>("shutdown_cancel"),
   shutdownStatus: () => invoke<number | null>("shutdown_status"),
-  closeAtSchedule: (when: { atMs?: number; inSecs?: number }) => invoke<number | null>("close_at_schedule", { atMs: when.atMs ?? null, inSecs: when.inSecs ?? null }),
+  closeAtSchedule: (when: { atMs?: number; inSecs?: number }) =>
+    invoke<number | null>("close_at_schedule", { atMs: when.atMs ?? null, inSecs: when.inSecs ?? null }),
   closeAtCancel: () => invoke<number | null>("close_at_cancel"),
   closeAtStatus: () => invoke<number | null>("close_at_status"),
 
@@ -419,13 +489,27 @@ export const api = {
   remoteStatus: () => invoke<RemoteStatus>("remote_status"),
   remotePairStart: () => invoke<RemotePairSession>("remote_pair_start"),
   remotePairCancel: () => invoke<void>("remote_pair_cancel"),
-  remotePairApprove: (viewerId: string, approve: boolean, role: RemoteRole, sas: string | null) =>
-    invoke<void>("remote_pair_approve", { viewerId, approve, role, sas }),
+  remotePairApprove: (
+    viewerId: string,
+    approve: boolean,
+    role: RemoteRole,
+    groups: number[] | null,
+    sas: string | null,
+  ) => invoke<void>("remote_pair_approve", { viewerId, approve, role, groups, sas }),
   remoteDeviceRevoke: (deviceId: string) => invoke<void>("remote_device_revoke", { deviceId }),
   remoteDeviceUpdate: (deviceId: string, label?: string, role?: RemoteRole) =>
     invoke<void>("remote_device_update", { deviceId, label, role }),
+  remoteDeviceScope: (deviceId: string, groups: number[] | null) =>
+    invoke<void>("remote_device_scope", { deviceId, groups }),
   remoteSetPaused: (paused: boolean) => invoke<void>("remote_set_paused", { paused }),
+  remoteScheduleCancel: (id: number) => invoke<void>("remote_schedule_cancel", { id }),
   remotePushTest: (deviceId: string) => invoke<void>("remote_push_test", { deviceId }),
+  remotePlusBuy: () => invoke<void>("remote_plus_buy"),
+  remotePlusEnter: (key: string) => invoke<void>("remote_plus_enter", { key }),
+  remotePlusKey: () => invoke<string>("remote_plus_key"),
+  remotePlusRefresh: () => invoke<void>("remote_plus_refresh"),
+  remotePlusBilling: () => invoke<void>("remote_plus_billing"),
+  remotePlusRelease: (pcId: string) => invoke<void>("remote_plus_release", { pcId }),
 };
 
 export const events = {
@@ -435,19 +519,26 @@ export const events = {
   onNotice: (f: (n: Notice) => void): Promise<UnlistenFn> => listen<Notice>("app://notice", (e) => f(e.payload)),
   onSettingsChanged: (f: () => void): Promise<UnlistenFn> => listen("settings://changed", f),
   onCloseAt: (f: () => void): Promise<UnlistenFn> => listen("app://close-at", f),
+  onTimetable: (f: () => void): Promise<UnlistenFn> => listen("timetable://changed", f),
   onPlayAgain: (f: () => void): Promise<UnlistenFn> => listen("app://play-again", f),
   onCloseAsk: (f: () => void): Promise<UnlistenFn> => listen("app://close-ask", f),
   onAway: (f: () => void): Promise<UnlistenFn> => listen("app://away", f),
   onOpenLink: (f: () => void): Promise<UnlistenFn> => listen("app://open-link", f),
   onLog: (f: (r: LogRecord) => void): Promise<UnlistenFn> => listen<LogRecord>("log://log", (e) => f(e.payload)),
-  onBulkProgress: (f: (p: BulkProgress) => void): Promise<UnlistenFn> => listen<BulkProgress>("bulk://progress", (e) => f(e.payload)),
-  onRobloxClient: (f: (c: RobloxClient) => void): Promise<UnlistenFn> => listen<RobloxClient>("roblox://client", (e) => f(e.payload)),
-  onAppUpdate: (f: (u: AppUpdate) => void): Promise<UnlistenFn> => listen<AppUpdate>("app://update", (e) => f(e.payload)),
+  onBulkProgress: (f: (p: BulkProgress) => void): Promise<UnlistenFn> =>
+    listen<BulkProgress>("bulk://progress", (e) => f(e.payload)),
+  onRobloxClient: (f: (c: RobloxClient) => void): Promise<UnlistenFn> =>
+    listen<RobloxClient>("roblox://client", (e) => f(e.payload)),
+  onAppUpdate: (f: (u: AppUpdate) => void): Promise<UnlistenFn> =>
+    listen<AppUpdate>("app://update", (e) => f(e.payload)),
   onQa: (f: (q: QaStatus) => void): Promise<UnlistenFn> => listen<QaStatus>("app://qa", (e) => f(e.payload)),
-  onQaFailed: (f: (message: string) => void): Promise<UnlistenFn> => listen<string>("app://qa-failed", (e) => f(e.payload)),
+  onQaFailed: (f: (message: string) => void): Promise<UnlistenFn> =>
+    listen<string>("app://qa-failed", (e) => f(e.payload)),
   onQaSwitching: (f: () => void): Promise<UnlistenFn> => listen("app://qa-switching", f),
-  onRobloxInstall: (f: (p: InstallProgress) => void): Promise<UnlistenFn> => listen<InstallProgress>("roblox://install", (e) => f(e.payload)),
-  onNetwork: (f: (n: NetworkStatus) => void): Promise<UnlistenFn> => listen<NetworkStatus>("app://network", (e) => f(e.payload)),
+  onRobloxInstall: (f: (p: InstallProgress) => void): Promise<UnlistenFn> =>
+    listen<InstallProgress>("roblox://install", (e) => f(e.payload)),
+  onNetwork: (f: (n: NetworkStatus) => void): Promise<UnlistenFn> =>
+    listen<NetworkStatus>("app://network", (e) => f(e.payload)),
   onRemoteChanged: (f: () => void): Promise<UnlistenFn> => listen("remote://changed", f),
   onTunerChanged: (f: () => void): Promise<UnlistenFn> => listen("tuner://changed", f),
   onBenchChanged: (f: () => void): Promise<UnlistenFn> => listen("bench://changed", f),

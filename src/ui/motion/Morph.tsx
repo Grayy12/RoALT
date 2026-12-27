@@ -5,7 +5,14 @@ import { SPRING, TWEEN } from "./tokens";
 
 type Axis = "width" | "height" | "both";
 
-export function Morph({ axis = "width", transition = SPRING.size, className, style, innerClassName, children }: {
+export function Morph({
+  axis = "width",
+  transition = SPRING.size,
+  className,
+  style,
+  innerClassName,
+  children,
+}: {
   axis?: Axis;
   transition?: Transition;
   className?: string;
@@ -32,8 +39,6 @@ export function Morph({ axis = "width", transition = SPRING.size, className, sty
           mv.set(v);
         } else if (mv.get() !== v) animate(mv, v, transition);
       };
-      // Rounded up: offsetWidth/Height round down, and a box 0.2px short of its content shows a scrollbar.
-      // Not the bounding box: a dialog's entry scale skews that.
       const cs = getComputedStyle(el);
       if (axis !== "height") to(width, Math.ceil(parseFloat(cs.width)));
       if (axis !== "width") to(height, Math.ceil(parseFloat(cs.height)));
@@ -60,7 +65,13 @@ export function Morph({ axis = "width", transition = SPRING.size, className, sty
         ...style,
       }}
     >
-      <div ref={inner} className={innerClassName} style={inline ? { display: "inline-flex", alignItems: "center", width: "max-content", flex: "none" } : undefined}>
+      <div
+        ref={inner}
+        className={innerClassName}
+        style={
+          inline ? { display: "inline-flex", alignItems: "center", width: "max-content", flex: "none" } : undefined
+        }
+      >
         {children}
       </div>
     </motion.div>
@@ -90,12 +101,29 @@ const REDUCED = {
   exit: { opacity: 0, transition: { duration: 0.08 } },
 };
 
-export function Swap({ k, variant = "fade", className, children }: { k: string | number; variant?: keyof typeof VARIANTS; className?: string; children: ReactNode }) {
+export function Swap({
+  k,
+  variant = "fade",
+  className,
+  children,
+}: {
+  k: string | number;
+  variant?: keyof typeof VARIANTS;
+  className?: string;
+  children: ReactNode;
+}) {
   const reduced = useReducedMotionFlag();
   const v = reduced ? REDUCED : VARIANTS[variant];
   return (
     <AnimatePresence mode="popLayout" initial={false}>
-      <motion.span key={k} className={className} style={{ display: "inline-flex", alignItems: "center", gap: "inherit" }} initial={v.initial} animate={v.animate} exit={v.exit}>
+      <motion.span
+        key={k}
+        className={className}
+        style={{ display: "inline-flex", alignItems: "center", gap: "inherit" }}
+        initial={v.initial}
+        animate={v.animate}
+        exit={v.exit}
+      >
         {children}
       </motion.span>
     </AnimatePresence>

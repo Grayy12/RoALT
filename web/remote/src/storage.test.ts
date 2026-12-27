@@ -76,7 +76,12 @@ describe("re-pairing", () => {
     const previous = { deviceId: "d1", keyPair, roomToken: "old", role: "readonly" as const };
     expect(fallBackStale([pc({ previous })], UNCONFIRMED_FALLBACK_MS - 1)).toBeNull();
     const [back] = fallBackStale([pc({ previous })], UNCONFIRMED_FALLBACK_MS) ?? [];
-    expect(back).toMatchObject({ deviceId: "d1", roomToken: "old", role: "readonly", addedAt: UNCONFIRMED_FALLBACK_MS });
+    expect(back).toMatchObject({
+      deviceId: "d1",
+      roomToken: "old",
+      role: "readonly",
+      addedAt: UNCONFIRMED_FALLBACK_MS,
+    });
     expect(back.previous).toMatchObject({ deviceId: "d2", roomToken: "new", role: "control" });
     const [again] = fallBackStale([back], UNCONFIRMED_FALLBACK_MS * 2) ?? [];
     expect(again).toMatchObject({ deviceId: "d2", roomToken: "new", previous: { deviceId: "d1" } });
@@ -85,7 +90,8 @@ describe("re-pairing", () => {
 
   it("proves both devices it holds for a PC, so the PC drops whichever of them it kept", () => {
     const previous = { deviceId: "d1", keyPair, roomToken: "old", role: "readonly" as const };
-    const ids = (list: PairedPc[], deviceId: string, pcPubB64 = "AA") => devicesReplacedBy(list, { pcId: "p", pcPubB64, deviceId }).map((d) => d.deviceId);
+    const ids = (list: PairedPc[], deviceId: string, pcPubB64 = "AA") =>
+      devicesReplacedBy(list, { pcId: "p", pcPubB64, deviceId }).map((d) => d.deviceId);
     expect(ids([pc({ previous })], "d3")).toEqual(["d2", "d1"]);
     expect(ids([pc({})], "d3")).toEqual(["d2"]);
     expect(ids([pc({ previous })], "d1")).toEqual(["d2"]);
@@ -115,7 +121,11 @@ describe("paired PC storage", () => {
 
   it("does not bring a forgotten PC back when a confirm races the Forget", async () => {
     const storage = await repaired();
-    await Promise.all([storage.removePairedPc("p"), storage.confirmPairedPc("p", "d2"), storage.fallBackStalePairings(UNCONFIRMED_FALLBACK_MS)]);
+    await Promise.all([
+      storage.removePairedPc("p"),
+      storage.confirmPairedPc("p", "d2"),
+      storage.fallBackStalePairings(UNCONFIRMED_FALLBACK_MS),
+    ]);
     expect(await storage.loadPairedPcs()).toEqual([]);
   });
 
@@ -130,7 +140,9 @@ describe("paired PC storage", () => {
   it("refuses another re-pairing until the last one had a session, so no device the PC keeps is dropped", async () => {
     const storage = await repaired();
     const next = await generateIdentityKeyPair();
-    await expect(storage.upsertPairedPc(pc({ deviceId: "d3", keyPair: next.keyPair }))).rejects.toThrow(/hasn't connected yet/);
+    await expect(storage.upsertPairedPc(pc({ deviceId: "d3", keyPair: next.keyPair }))).rejects.toThrow(
+      /hasn't connected yet/,
+    );
     const [stored] = await storage.loadPairedPcs();
     expect([stored.deviceId, stored.previous?.deviceId]).toEqual(["d2", "d1"]);
     await storage.confirmPairedPc("p", "d2");
@@ -167,6 +179,8 @@ describe("default relay", () => {
 
   it("keeps the local dev defaults", () => {
     expect(relayFor(at("localhost:5175"))).toBe("ws://127.0.0.1:8788/ws/remote");
-    expect(relayFor(at("127.0.0.1:5175", "?relay=ws://localhost:9000/ws/remote"))).toBe("ws://localhost:9000/ws/remote");
+    expect(relayFor(at("127.0.0.1:5175", "?relay=ws://localhost:9000/ws/remote"))).toBe(
+      "ws://localhost:9000/ws/remote",
+    );
   });
 });

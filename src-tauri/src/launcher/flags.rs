@@ -1,6 +1,3 @@
-// Roblox honours only allowlisted FFlags (DevForum "Allowlist for local client configuration via Fast Flags").
-// Every client reads the file once as it starts; bootstrappers copy their own over it at every launch.
-
 use std::collections::BTreeMap;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -11,8 +8,8 @@ use super::client_settings::{retry, set_readonly};
 use crate::error::{AppError, Result};
 use crate::model::{Msaa, RenderFlags, RenderMode, TextureQuality};
 
-// Roblox takes only one rendering mode.
-const MODES: [&str; 3] = ["FFlagDebugGraphicsPreferD3D11", "FFlagDebugGraphicsPreferVulkan", "FFlagDebugGraphicsPreferOpenGL"];
+const MODES: [&str; 3] =
+    ["FFlagDebugGraphicsPreferD3D11", "FFlagDebugGraphicsPreferVulkan", "FFlagDebugGraphicsPreferOpenGL"];
 
 fn flags_of(r: &RenderFlags) -> Vec<(&'static str, &'static str)> {
     let mut f = vec![
@@ -84,7 +81,10 @@ pub fn check(flags: &BTreeMap<String, String>) -> Result<()> {
     }
     for (k, v) in flags {
         if k.is_empty() || k.len() > 128 || !k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
-            return Err(AppError::Invalid(tr!("\"{name}\" isn't an FFlag name: use 1 to 128 letters, digits or _.", name = k.chars().take(40).collect::<String>())));
+            return Err(AppError::Invalid(tr!(
+                "\"{name}\" isn't an FFlag name: use 1 to 128 letters, digits or _.",
+                name = k.chars().take(40).collect::<String>()
+            )));
         }
         if v.chars().count() > 1024 {
             return Err(AppError::Invalid(tr!("The value of {name} is too long (at most 1024 characters).", name = k)));
@@ -118,7 +118,8 @@ fn put_back_at(file: &Path) -> bool {
     let Ok(kept) = std::fs::read(&saved) else { return true };
     let done = match kept.split_first() {
         Some((b'1', bytes)) => write(file, bytes),
-        _ => retry(|| std::fs::remove_file(file)).or_else(|e| if e.kind() == ErrorKind::NotFound { Ok(()) } else { Err(e) }),
+        _ => retry(|| std::fs::remove_file(file))
+            .or_else(|e| if e.kind() == ErrorKind::NotFound { Ok(()) } else { Err(e) }),
     };
     match done.and_then(|()| retry(|| std::fs::remove_file(&saved))) {
         Ok(()) => true,
@@ -222,7 +223,10 @@ mod tests {
         assert_eq!(has(RenderFlags { msaa: Msaa::Default, ..d }, "FIntDebugForceMSAASamples"), None);
         assert_eq!(has(RenderFlags { texture: TextureQuality::High, ..d }, "DFIntTextureQualityOverride"), Some("3"));
         let off = RenderFlags { texture: TextureQuality::Default, ..d };
-        assert_eq!((has(off, "DFIntTextureQualityOverride"), has(off, "DFFlagTextureQualityOverrideEnabled")), (None, None));
+        assert_eq!(
+            (has(off, "DFIntTextureQualityOverride"), has(off, "DFFlagTextureQualityOverrideEnabled")),
+            (None, None)
+        );
         assert_eq!(has(RenderFlags { gray_sky: true, ..d }, "FFlagDebugSkyGray"), Some("True"));
         assert_eq!(has(RenderFlags { no_grass: false, ..d }, "FIntFRMMinGrassDistance"), None);
         assert_eq!(has(RenderFlags { lowest_frm: false, ..d }, "DFIntDebugFRMQualityLevelOverride"), None);
@@ -239,7 +243,8 @@ mod tests {
     #[test]
     fn custom_flags_win() {
         let d = RenderFlags { mode: RenderMode::D3d11, ..RenderFlags::default() };
-        let custom: BTreeMap<String, String> = [("FIntDebugForceMSAASamples".into(), "4".into()), (MODES[1].into(), "True".into())].into();
+        let custom: BTreeMap<String, String> =
+            [("FIntDebugForceMSAASamples".into(), "4".into()), (MODES[1].into(), "True".into())].into();
         let v: Value = serde_json::from_str(&merge(None, &launch_set(Some(&d), &custom)).unwrap()).unwrap();
         assert_eq!(v["FIntDebugForceMSAASamples"], "4", "over the preset's x1");
         assert_eq!((v.get(MODES[0]), v[MODES[1]].as_str()), (None, Some("True")), "one mode, the custom one");

@@ -145,7 +145,6 @@
   thead :is(.mon-acc, .mon-act) {
     z-index: 4;
   }
-  /* An inactive scroll timeline (nothing scrolls sideways) leaves the edges clear. */
   @supports (animation-timeline: scroll()) {
     .mon-acc {
       border-inline-end-color: transparent;

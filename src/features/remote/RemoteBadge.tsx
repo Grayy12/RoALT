@@ -26,13 +26,10 @@ export function RemoteBadge() {
   if (!paused && remote.activeViewers <= 0) return null;
 
   const setPaused = (next: boolean) => {
-    api.remoteSetPaused(next).then(
-      () => {
-        void qc.invalidateQueries({ queryKey: qk.remote });
-        toast(next ? t("remote.paused") : t("remote.resumed"));
-      },
-      toastError,
-    );
+    api.remoteSetPaused(next).then(() => {
+      void qc.invalidateQueries({ queryKey: qk.remote });
+      toast(next ? t("remote.paused") : t("remote.resumed"));
+    }, toastError);
   };
 
   const devices = (
@@ -44,7 +41,12 @@ export function RemoteBadge() {
   if (paused) {
     return (
       <>
-        <button type="button" className="remote-pill is-paused" data-tip={t("remote.pillPausedTip")} onClick={() => setPaused(false)}>
+        <button
+          type="button"
+          className="remote-pill is-paused"
+          data-tip={t("remote.pillPausedTip")}
+          onClick={() => setPaused(false)}
+        >
           <span className="remote-dot is-warn" />
           <span>{t("remote.pillPaused")}</span>
         </button>
@@ -64,7 +66,9 @@ export function RemoteBadge() {
         onClick={() => setPaused(true)}
       >
         <span className={`remote-dot ${watching ? "is-err" : "is-on"}`} />
-        <span>{watching ? t("remote.pillWatching", { n: remote.watching }) : t("remote.pill", { n: remote.activeViewers })}</span>
+        <span>
+          {watching ? t("remote.pillWatching", { n: remote.watching }) : t("remote.pill", { n: remote.activeViewers })}
+        </span>
       </button>
       {devices}
     </>

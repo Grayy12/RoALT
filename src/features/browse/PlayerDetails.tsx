@@ -44,18 +44,42 @@ export function usePlayerDetails(accountId: number) {
   };
 }
 
-function Details({ accountId, userId, titleId, onClose, onGame }: { accountId: number; userId: number; titleId: string; onClose: () => void; onGame: (placeId: number) => void }) {
-  const stats = useQuery({ queryKey: qk.player(userId), queryFn: () => api.playerStats(accountId, userId), staleTime: 0 });
+function Details({
+  accountId,
+  userId,
+  titleId,
+  onClose,
+  onGame,
+}: {
+  accountId: number;
+  userId: number;
+  titleId: string;
+  onClose: () => void;
+  onGame: (placeId: number) => void;
+}) {
+  const stats = useQuery({
+    queryKey: qk.player(userId),
+    queryFn: () => api.playerStats(accountId, userId),
+    staleTime: 0,
+  });
   const p = stats.data;
   return (
     <>
       <div className="dlg-head">
-        {p?.headshotUrl ? <img src={p.headshotUrl} alt="" className="browse-icon" /> : <span aria-hidden="true" className="skel browse-icon" />}
+        {p?.headshotUrl ? (
+          <img src={p.headshotUrl} alt="" className="browse-icon" />
+        ) : (
+          <span aria-hidden="true" className="skel browse-icon" />
+        )}
         <div className="flex-1 min-w-0 flex flex-col gap-0.5">
           <h2 id={titleId} className="dlg-title truncate">
             {p?.displayName ?? t("player.detailsTip")}
             {p?.verified && <span className="tag ms-2 align-middle">{t("player.verified")}</span>}
-            {p?.banned && <span className="tag ms-2 align-middle" style={{ color: "var(--attention)" }}>{t("player.banned")}</span>}
+            {p?.banned && (
+              <span className="tag ms-2 align-middle" style={{ color: "var(--attention)" }}>
+                {t("player.banned")}
+              </span>
+            )}
           </h2>
           {p && <span className="text-[13px] text-fg-2 truncate">@{p.name}</span>}
         </div>
@@ -94,7 +118,14 @@ export function playerFacts(p: PlayerStats): Stat[] {
   return [
     ["player.stat.now", now(p)],
     ["player.stat.joined", joined && since !== null ? fmtDate(joined, { dateStyle: "medium" }) : null],
-    ["player.stat.age", since === null ? null : years >= 1 ? t("player.ageYears", { count: years }) : t("player.ageDays", { count: Math.floor(since / DAY) })],
+    [
+      "player.stat.age",
+      since === null
+        ? null
+        : years >= 1
+          ? t("player.ageYears", { count: years })
+          : t("player.ageDays", { count: Math.floor(since / DAY) }),
+    ],
     num("player.stat.friends", p.friends),
     num("player.stat.followers", p.followers),
     num("player.stat.following", p.following),
@@ -134,12 +165,19 @@ function Body({ p, accountId, onGame }: { p: PlayerStats; accountId: number; onG
               side={(g) => (
                 <span className="flex-none flex flex-col items-end text-[13px]">
                   <span>{g.role}</span>
-                  <span className="text-fg-3" title={fmtNum(g.members)}>{t("player.members", { count: g.members, n: compact(g.members) })}</span>
+                  <span className="text-fg-3" title={fmtNum(g.members)}>
+                    {t("player.members", { count: g.members, n: compact(g.members) })}
+                  </span>
                 </span>
               )}
             />
           ) : tab === "badges" ? (
-            <Listed list={p.badges && p.badges.map((b) => ({ ...b, iconUrl: b.imageUrl }))} more={false} empty={t("player.noBadges")} side={() => null} />
+            <Listed
+              list={p.badges && p.badges.map((b) => ({ ...b, iconUrl: b.imageUrl }))}
+              more={false}
+              empty={t("player.noBadges")}
+              side={() => null}
+            />
           ) : (
             <Listed
               list={p.games && p.games.map((g) => ({ ...g, id: g.universeId, iconUrl: null }))}
@@ -147,8 +185,12 @@ function Body({ p, accountId, onGame }: { p: PlayerStats; accountId: number; onG
               empty={t("player.noGames")}
               side={(g) => (
                 <span className="flex-none flex items-center gap-3">
-                  <span className="mono text-[13px] text-fg-3" title={fmtNum(g.visits)}>{t("player.visits", { count: g.visits, n: compact(g.visits) })}</span>
-                  <Button size="sm" variant="ghost" icon="info" onClick={() => onGame(g.placeId)}>{t("game.details")}</Button>
+                  <span className="mono text-[13px] text-fg-3" title={fmtNum(g.visits)}>
+                    {t("player.visits", { count: g.visits, n: compact(g.visits) })}
+                  </span>
+                  <Button size="sm" variant="ghost" icon="info" onClick={() => onGame(g.placeId)}>
+                    {t("game.details")}
+                  </Button>
                 </span>
               )}
             />
@@ -163,7 +205,12 @@ function Value({ accountId, userId }: { accountId: number; userId: number }) {
   const qc = useQueryClient();
   const rolimons = useSettings().data?.rolimonsValues ?? false;
   const key = qk.playerValue(accountId, userId);
-  const value = useQuery({ queryKey: key, queryFn: () => api.playerValue(accountId, userId), staleTime: Infinity, retry: false });
+  const value = useQuery({
+    queryKey: key,
+    queryFn: () => api.playerValue(accountId, userId),
+    staleTime: Infinity,
+    retry: false,
+  });
   const recount = useMutation({
     mutationFn: () => api.playerValue(accountId, userId, true),
     onSuccess: (v) => {
@@ -187,7 +234,9 @@ function Value({ accountId, userId }: { accountId: number; userId: number }) {
       {value.error && !r ? (
         <Problem error={value.error} onRetry={() => value.refetch()} />
       ) : !r ? (
-        <p className="meta" role="status">{t("player.counting")}</p>
+        <p className="meta" role="status">
+          {t("player.counting")}
+        </p>
       ) : r.busy ? (
         <p className="meta">{t("player.busy")}</p>
       ) : r.private || !v ? (

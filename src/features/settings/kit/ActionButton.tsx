@@ -1,8 +1,13 @@
 import { Button } from "../../../ui/Button";
 import { Morph, Swap } from "../../../ui/motion";
 
-// Stays enabled while running: a disabled button would drop the keyboard focus.
-export function ActionButton({ busy, label, busyLabel, onRun, describedBy }: {
+export function ActionButton({
+  busy,
+  label,
+  busyLabel,
+  onRun,
+  describedBy,
+}: {
   busy: boolean;
   label: string;
   busyLabel: string;

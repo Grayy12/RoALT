@@ -11,9 +11,23 @@ export const TONE_COLOR: Record<Tone, string> = {
   err: "var(--err)",
   neutral: "var(--fg-3)",
 };
-export const TONE_SHAPE: Record<Tone, Shape> = { ok: "dot", info: "ring", attention: "diamond", warn: "triangle", err: "square", neutral: "dash" };
+export const TONE_SHAPE: Record<Tone, Shape> = {
+  ok: "dot",
+  info: "ring",
+  attention: "diamond",
+  warn: "triangle",
+  err: "square",
+  neutral: "dash",
+};
 
-export function StatusPill({ tone, shape, label, detail, pulse, className = "" }: {
+export function StatusPill({
+  tone,
+  shape,
+  label,
+  detail,
+  pulse,
+  className = "",
+}: {
   tone: Tone;
   shape?: Shape;
   label: ReactNode;
@@ -23,7 +37,11 @@ export function StatusPill({ tone, shape, label, detail, pulse, className = "" }
 }) {
   return (
     <span className={`status-pill ${className}`} style={{ color: TONE_COLOR[tone] }}>
-      <span aria-hidden="true" className={`status-mark ${pulse ? "pulse" : ""}`} data-shape={shape ?? TONE_SHAPE[tone]} />
+      <span
+        aria-hidden="true"
+        className={`status-mark ${pulse ? "pulse" : ""}`}
+        data-shape={shape ?? TONE_SHAPE[tone]}
+      />
       <span className="text-fg">{label}</span>
       {detail && <span className="text-fg-3 font-normal truncate">{detail}</span>}
     </span>

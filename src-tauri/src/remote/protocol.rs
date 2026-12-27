@@ -1,22 +1,29 @@
+#[cfg(test)]
+pub(super) mod tests;
+
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use super::account::RemoteAccountPatch;
+use super::schedule::RemotePlanned;
 use crate::instances::tuner::TunerBrief;
 use crate::model::{
-    AccountStatus, AccountSummary, BulkItem, BulkProgress, BulkRequest, BulkStage, ClientMetrics, Crash, CrashKind, Favourite, Group, Instance,
-    InstanceState, LaunchTarget, Limits, NextAction, RemoteRole, SystemUsage,
+    AccountStatus, AccountSummary, ActivityKind, BulkItem, BulkProgress, BulkRequest, BulkStage, ClientMetrics, Crash,
+    CrashKind, Favourite, Group, Instance, InstanceState, LaunchTarget, Limits, NextAction, RemotePlan, RemoteRole,
+    SystemUsage,
 };
 
 const MAX_REMOTE_TEXT: usize = 256;
 
-fn clip(text: &str) -> String {
+pub(super) fn clip(text: &str) -> String {
     text.chars().take(MAX_REMOTE_TEXT).collect()
 }
 
 pub const APP_KIND_JSON: u8 = 0x01;
 pub const APP_KIND_PREVIEW: u8 = 0x02;
+pub const APP_KIND_SHOT: u8 = 0x04;
 
 #[derive(Serialize, Deserialize, TS, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -26,6 +33,27 @@ pub struct RemotePreviewTarget {
     pub max_w: u32,
     pub fps: u8,
 }
+
+#[derive(Serialize, TS, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum RemoteFeature {
+    History,
+    Crash,
+    AccountSettings,
+    RejoinCrashed,
+    Screenshot,
+    Schedules,
+}
+
+pub const FEATURES: [RemoteFeature; 6] = [
+    RemoteFeature::History,
+    RemoteFeature::Crash,
+    RemoteFeature::AccountSettings,
+    RemoteFeature::RejoinCrashed,
+    RemoteFeature::Screenshot,
+    RemoteFeature::Schedules,
+];
 
 #[derive(Deserialize, TS, Clone, Debug)]
 #[serde(tag = "op", rename_all = "camelCase")]
@@ -129,6 +157,51 @@ pub enum RemoteCommand {
         close_clients: bool,
     },
     ShutdownCancel,
+    History {
+        #[serde(default)]
+        #[ts(type = "number | null")]
+        before: Option<i64>,
+        #[serde(rename = "accountId", default)]
+        #[ts(type = "number | null")]
+        account_id: Option<i64>,
+        #[serde(default)]
+        kind: Option<ActivityKind>,
+    },
+    Playtime {
+        #[serde(rename = "accountId", default)]
+        #[ts(type = "number | null")]
+        account_id: Option<i64>,
+    },
+    CrashDetail {
+        #[ts(type = "number")]
+        id: i64,
+    },
+    Screenshot {
+        id: String,
+    },
+    ScheduleList,
+    ScheduleAdd {
+        #[serde(rename = "inSecs")]
+        in_secs: u32,
+        action: RemotePlanned,
+    },
+    ScheduleCancel {
+        #[serde(default)]
+        #[ts(type = "number | null")]
+        id: Option<i64>,
+    },
+    AccountSettings {
+        #[serde(rename = "accountId")]
+        #[ts(type = "number")]
+        account_id: i64,
+    },
+    AccountSettingsSet {
+        #[serde(rename = "accountId")]
+        #[ts(type = "number")]
+        account_id: i64,
+        patch: RemoteAccountPatch,
+    },
+    RejoinCrashed,
     InputTouch {
         id: String,
         touch: u32,
@@ -170,6 +243,12 @@ impl RemoteCommand {
                 | Self::TargetParse { .. }
                 | Self::PushSubscribe { .. }
                 | Self::PushUnsubscribe
+                | Self::History { .. }
+                | Self::Playtime { .. }
+                | Self::CrashDetail { .. }
+                | Self::Screenshot { .. }
+                | Self::ScheduleList
+                | Self::AccountSettings { .. }
         )
     }
 }
@@ -242,6 +321,7 @@ impl From<&LaunchTarget> for RemoteTarget {
             LaunchTarget::ShareLinkV2 { .. } => ("shareLinkV2", None),
             LaunchTarget::Universe { .. } => ("universe", None),
             LaunchTarget::FollowUser { .. } => ("followUser", None),
+            LaunchTarget::Home => ("home", None),
         };
         Self { kind: kind.into(), place_id }
     }
@@ -269,6 +349,7 @@ pub struct RemoteInstance {
     pub id: String,
     pub account_id: i64,
     pub state: InstanceState,
+    pub at_home: bool,
     pub target: RemoteTarget,
     pub place_id: Option<i64>,
     pub started_at: i64,
@@ -278,15 +359,18 @@ pub struct RemoteInstance {
     pub anti_afk: bool,
     pub fps_cap: Option<u32>,
     pub relaunching: bool,
+    pub fallen: bool,
     pub next: Vec<NextAction>,
 }
 
-impl From<&Instance> for RemoteInstance {
-    fn from(i: &Instance) -> Self {
+impl RemoteInstance {
+    pub fn of(i: &Instance, fallen: bool) -> Self {
+        let at_home = i.state == InstanceState::AtHome;
         Self {
             id: i.id.clone(),
             account_id: i.account_id,
-            state: i.state,
+            state: if at_home { InstanceState::InGame } else { i.state },
+            at_home,
             target: RemoteTarget::from(&i.target),
             place_id: i.place_id,
             started_at: i.started_at,
@@ -296,6 +380,7 @@ impl From<&Instance> for RemoteInstance {
             anti_afk: i.anti_afk,
             fps_cap: i.fps_cap,
             relaunching: i.relaunching,
+            fallen,
             next: i.next.clone(),
         }
     }
@@ -332,6 +417,7 @@ impl From<&BulkProgress> for RemoteBulk {
         let item = |i: &BulkItem| BulkItem {
             stage: match &i.stage {
                 BulkStage::Failed { message } => BulkStage::Failed { message: clip(message) },
+                BulkStage::AtHome => BulkStage::InGame,
                 stage => stage.clone(),
             },
             ..i.clone()
@@ -360,6 +446,9 @@ pub struct RemoteSnapshot {
     pub shutdown_at: Option<i64>,
     pub crashes: Vec<RemoteCrash>,
     pub tuner: Option<TunerBrief>,
+    pub plus: Option<RemotePlan>,
+    pub limited: bool,
+    pub features: Vec<RemoteFeature>,
 }
 
 #[derive(Serialize, TS, Clone, Debug)]
@@ -403,6 +492,7 @@ pub enum RemoteEvent {
         #[ts(type = "number | null")]
         shutdown_at: Option<i64>,
         tuner: Option<TunerBrief>,
+        plus: Option<RemotePlan>,
     },
     BulkProgress {
         batch: u32,
@@ -482,7 +572,11 @@ impl Pages {
     }
 }
 
-pub fn first_page<T: Serialize>(items: Vec<T>, more: &mut Pages, rest: impl Fn(u32, u32, Vec<T>) -> RemoteEvent) -> Vec<T> {
+pub fn first_page<T: Serialize>(
+    items: Vec<T>,
+    more: &mut Pages,
+    rest: impl Fn(u32, u32, Vec<T>) -> RemoteEvent,
+) -> Vec<T> {
     let mut pages = pages(items).into_iter();
     let first = pages.next().unwrap_or_default();
     let mut offset = first.len();
@@ -524,197 +618,4 @@ pub fn encode_preview_frame(instance_id: &str, seq: u32, age_ms: u32, status: u8
     out.push(status);
     out.extend_from_slice(jpeg);
     Some(out)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::model::{BulkStage, FavouriteOptions, SameServer};
-
-    fn account(id: i64, alias: &str) -> AccountSummary {
-        AccountSummary {
-            id,
-            user_id: 9,
-            username: "alt_one".into(),
-            display_name: "Alt".into(),
-            alias: alias.into(),
-            notes: "NOTE_SECRET".into(),
-            favourite: false,
-            sort_order: 0,
-            group_ids: vec![1],
-            status: AccountStatus::Valid,
-            status_checked_at: None,
-            created_at: 0,
-            allow_disconnect: false,
-            launch_args: Some("--ARGS_SECRET".into()),
-            discord_muted: false,
-            fps_cap: None,
-            full_quality: false,
-            main: false,
-            custom_flags: [("FFlagSECRET".to_owned(), "1".to_owned())].into(),
-            client_limits: None,
-            profile: Some(Default::default()),
-            refreshed_at: None,
-            standing: Default::default(),
-            standing_until: None,
-            rejoin_same_server: false,
-        }
-    }
-
-    fn instance() -> Instance {
-        Instance {
-            pid: 4,
-            target: LaunchTarget::PrivateAccess { place_id: 1818, access_code: "ACCESS_SECRET".into() },
-            job_id: Some("JOB_SECRET".into()),
-            ..Instance::sample()
-        }
-    }
-
-    #[test]
-    fn snapshot_leaves_out_secrets_and_codes() {
-        let favourite = Favourite {
-            id: 3,
-            name: "Farm".into(),
-            target: LaunchTarget::PrivateLink { place_id: 1818, link_code: "LINK_SECRET".into() },
-            account_ids: vec![1],
-            in_tray: false,
-            sort_order: 0,
-            options: FavouriteOptions::default(),
-        };
-        let bulk = BulkProgress {
-            batch_id: "b".into(),
-            target: LaunchTarget::Place { place_id: 1, launch_data: Some("DATA_SECRET".into()) },
-            same_server: SameServer::Off,
-            delay_ms: 6000,
-            job_id: Some("JOB_SECRET".into()),
-            items: vec![BulkItem { account_id: 1, user_id: 9, stage: BulkStage::Queued, instance_id: None }],
-            stopped: None,
-            done: false,
-            note: None,
-        };
-        let group = Group { id: 1, name: "Farmers".into(), color: None, sort_order: 0, defaults: Default::default() };
-        let snap = RemoteSnapshot {
-            pc_name: "PC".into(),
-            app_version: "1".into(),
-            role: RemoteRole::Readonly,
-            vault_locked: false,
-            windows_locked: false,
-            accounts: vec![(&account(1, "a")).into()],
-            groups: vec![(&group).into()],
-            favourites: vec![(&favourite).into()],
-            instances: vec![(&instance()).into()],
-            metrics: Vec::new(),
-            system_usage: None,
-            bulk_progress: Some((&bulk).into()),
-            shutdown_at: None,
-            crashes: Vec::new(),
-            tuner: None,
-        };
-        let json = serde_json::to_string(&RemoteEvent::Snapshot { batch: 0, data: snap }).unwrap();
-        for secret in ["SECRET", "notes", "launchArgs", "customFlags", "profile", "linkCode", "accessCode", "launchData", "jobId", "defaults"] {
-            assert!(!json.contains(secret), "{secret} reached the viewer: {json}");
-        }
-        assert!(json.contains(r#""target":{"kind":"privateAccess","placeId":1818}"#));
-        assert!(json.contains(r#""favourites":[{"id":3,"name":"Farm","placeId":1818}]"#));
-    }
-
-    #[test]
-    fn pages_stay_under_the_budget_and_keep_order() {
-        assert_eq!(pages(Vec::<RemoteGroup>::new()).len(), 1);
-        let accounts: Vec<RemoteAccount> = (0..3000).map(|i| (&account(i, &"x".repeat(200))).into()).collect();
-        let split = pages(accounts.clone());
-        assert!(split.len() > 1);
-        for page in &split {
-            assert!(serde_json::to_vec(page).unwrap().len() <= PAGE_BYTES + 1);
-        }
-        assert_eq!(split.concat(), accounts);
-    }
-
-    #[test]
-    fn the_rest_of_a_list_follows_with_its_offsets() {
-        let groups: Vec<RemoteGroup> = (0..5000).map(|id| RemoteGroup { id, name: "g".repeat(40) }).collect();
-        let mut more = Pages::default();
-        let mut got = first_page(groups.clone(), &mut more, page_of(RemotePage::Groups));
-        let batch = more.batch;
-        assert_ne!(Pages::default().batch, batch, "every carrying event gets a batch of its own");
-        let events = more.after(|batch| RemoteEvent::InstancesUpdated { batch, instances: Vec::new() });
-        assert!(matches!(events[0], RemoteEvent::InstancesUpdated { batch: b, .. } if b == batch));
-        assert!(events.len() > 1);
-        for ev in events.into_iter().skip(1) {
-            let RemoteEvent::Page { batch: b, offset, page: RemotePage::Groups(items) } = ev else { panic!("a groups page") };
-            assert_eq!((b, offset as usize), (batch, got.len()));
-            got.extend(items);
-        }
-        assert_eq!(got, groups);
-        let json = serde_json::to_string(&RemoteEvent::Page { batch: 7, offset: 3, page: RemotePage::BulkItems(Vec::new()) }).unwrap();
-        assert_eq!(json, r#"{"t":"page","batch":7,"offset":3,"page":{"list":"bulkItems","items":[]}}"#);
-    }
-
-    #[test]
-    fn a_snapshot_of_huge_lists_still_fits_one_frame() {
-        let mut more = Pages::default();
-        let n = 20_000;
-        let long = "\u{1}".repeat(300);
-        let crash = Crash {
-            id: 1,
-            instance_id: "i".into(),
-            account_id: 1,
-            kind: CrashKind::Crash,
-            at: 0,
-            uptime_ms: 0,
-            reason: Some(long.clone()),
-            place_id: None,
-            has_log: false,
-            verdict: None,
-            advice: None,
-        };
-        let metric = ClientMetrics {
-            instance_id: long.clone(),
-            pid: 1,
-            cpu_pct: Some(1.0 / 3.0),
-            memory_mb: 1.0 / 3.0,
-            private_mb: 1.0 / 3.0,
-            read_bps: None,
-            write_bps: None,
-            gpu_pct: None,
-            gpu_mem_mb: None,
-            fps: None,
-            fps_low: None,
-            frame_why: None,
-        };
-        let mut inst = instance();
-        inst.note = Some(long.clone());
-        let item = BulkItem { account_id: 1, user_id: 1, stage: BulkStage::Failed { message: long.clone() }, instance_id: Some(long.clone()) };
-        let snap = RemoteSnapshot {
-            pc_name: long.chars().take(48).collect(),
-            app_version: "1".into(),
-            role: RemoteRole::Control,
-            vault_locked: false,
-            windows_locked: false,
-            accounts: first_page(vec![(&account(1, &long)).into(); n], &mut more, accounts_page),
-            groups: first_page(vec![RemoteGroup { id: 1, name: long.clone() }; n], &mut more, page_of(RemotePage::Groups)),
-            favourites: first_page(vec![RemoteFavourite { id: 1, name: long.clone(), place_id: None }; n], &mut more, page_of(RemotePage::Favourites)),
-            instances: first_page(vec![(&inst).into(); n], &mut more, page_of(RemotePage::Instances)),
-            metrics: first_page(vec![metric; n], &mut more, page_of(RemotePage::Metrics)),
-            system_usage: None,
-            bulk_progress: Some(RemoteBulk {
-                batch_id: "b".into(),
-                items: first_page(vec![item; n], &mut more, page_of(RemotePage::BulkItems)),
-                done: false,
-            }),
-            shutdown_at: None,
-            crashes: first_page(vec![(&crash).into(); n], &mut more, page_of(RemotePage::Crashes)),
-            tuner: None,
-        };
-        assert!(more.after(|batch| RemoteEvent::Snapshot { batch, data: snap }).iter().all(|ev| super::super::fits_frame(encode_json(ev).unwrap().len())));
-    }
-
-    #[test]
-    fn free_text_is_clipped_so_one_item_never_nears_the_frame_cap() {
-        let huge = "\u{1F600}".repeat(100_000);
-        let group = RemoteGroup::from(&Group { id: 1, name: huge, color: None, sort_order: 0, defaults: Default::default() });
-        assert_eq!(group.name.chars().count(), MAX_REMOTE_TEXT);
-        assert!(serde_json::to_vec(&group).unwrap().len() < PAGE_BYTES);
-        assert_eq!(clip("short"), "short");
-    }
 }

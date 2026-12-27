@@ -2,7 +2,4 @@
 import type { Confidence } from "./Confidence";
 import type { RoomLimit } from "./RoomLimit";
 
-/**
- * How many more alts fit now, with the current load, and which resource runs out first.
- */
 export type Room = { more: number, limit: RoomLimit, confidence: Confidence, };

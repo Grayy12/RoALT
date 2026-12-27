@@ -61,13 +61,11 @@ pub struct Game {
     pub favorited_count: Option<i64>,
     pub created: Option<String>,
     pub updated: Option<String>,
-    /// The old single genre ("All" for most); `genre_l1` replaces it.
     pub genre: Option<String>,
     #[serde(rename = "genre_l1")]
     pub genre_l1: Option<String>,
     #[serde(rename = "genre_l2")]
     pub genre_l2: Option<String>,
-    /// "MorphToR6", "MorphToR15" or "PlayerChoice"; an int has been seen too (then not shown).
     pub universe_avatar_type: Option<serde_json::Value>,
     pub copying_allowed: Option<bool>,
 }
@@ -221,7 +219,6 @@ pub struct VoteRow {
     pub down_votes: Option<i64>,
 }
 
-/// An empty `nextPageToken` is the end.
 #[derive(Deserialize, Debug, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct PassPage {
@@ -236,7 +233,6 @@ pub struct PassRow {
     pub name: Option<String>,
     pub display_name: Option<String>,
     pub is_for_sale: Option<bool>,
-    /// Null when off sale.
     pub price: Option<i64>,
 }
 
@@ -262,11 +258,9 @@ pub struct BadgeRow {
 pub struct BadgeStats {
     pub past_day_awarded_count: Option<i64>,
     pub awarded_count: Option<i64>,
-    /// A fraction (0.001 is 0.1 %), despite the name.
     pub win_rate_percentage: Option<f64>,
 }
 
-/// One row per copy.
 #[derive(Deserialize, Debug, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct CollectiblePage {
@@ -312,7 +306,6 @@ pub struct ExploreSort {
     pub games: Vec<ExploreGame>,
 }
 
-/// Undocumented shape.
 #[derive(Deserialize, Debug, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct OmniSearch {
@@ -356,26 +349,9 @@ pub struct Thumbnails {
 pub struct Thumbnail {
     pub target_id: i64,
     pub state: String,
-    /// `""` while Pending; Blocked may carry a placeholder.
     pub image_url: Option<String>,
 }
 
-#[derive(Deserialize, Debug)]
-#[serde(rename_all = "camelCase")]
-pub struct BannerRow {
-    pub universe_id: i64,
-    #[serde(default)]
-    pub thumbnails: Vec<BannerThumb>,
-}
-
-#[derive(Deserialize, Debug)]
-#[serde(rename_all = "camelCase")]
-pub struct BannerThumb {
-    pub state: String,
-    pub image_url: Option<String>,
-}
-
-/// Roblox silently drops fields it doesn't know, row by row.
 #[derive(Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Profiles {
@@ -405,13 +381,11 @@ pub struct TwoStepConfig {
 #[derive(Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct TwoStepMethod {
-    /// An enum int (0 Email … 7 Passkey) or its name.
     pub media_type: serde_json::Value,
     #[serde(default)]
     pub enabled: bool,
 }
 
-/// Roblox omits fields freely.
 #[derive(Deserialize, Debug, Clone, Default, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ShareLinkResolution {
@@ -435,7 +409,6 @@ pub struct ShareTarget {
     pub instance_id: Option<String>,
     pub launch_data: Option<String>,
     pub user_id: Option<i64>,
-    /// ExperienceAffiliate / ExperienceEvent keep launch data here.
     pub join_data: Option<serde_json::Value>,
 }
 
@@ -448,7 +421,6 @@ pub struct ShareLinkV2 {
     pub custom_data: Option<serde_json::Value>,
 }
 
-/// `status` is an int (0-3) in the spec but strings have been seen.
 #[derive(Deserialize, Debug, Clone, PartialEq)]
 pub struct FriendStatusRow {
     pub id: i64,
@@ -510,7 +482,6 @@ pub struct FriendPresence {
     pub universe_id: Option<i64>,
 }
 
-/// `data` may be null.
 #[derive(Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerList {

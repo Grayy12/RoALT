@@ -27,15 +27,21 @@ env:
 
 jobs:
   linux:
-    runs-on: ubuntu-22.04
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, artifact: roalt-linux, bundles: "appimage,deb,rpm", arch: x86_64 }
+          - { os: ubuntu-24.04, artifact: roalt-linux-x64, bundles: appimage, arch: x64 }
     steps:
       - uses: actions/checkout@v7
       - name: Install build and smoke test packages
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
-            librsvg2-dev patchelf libxdo-dev libssl-dev rpm xvfb dbus-x11 imagemagick
+            librsvg2-dev patchelf libxdo-dev libssl-dev rpm xvfb dbus-x11 imagemagick xdotool
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -44,56 +50,76 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-          key: bundle
+          key: bundle-${{ matrix.os }}
+          cache-on-failure: true
       - name: Use the release's version
         if: inputs.version != ''
         env:
           VERSION: ${{ inputs.version }}
         run: node scripts/set-version.mjs "$VERSION"
       - run: npm ci
-      - name: Build the AppImage, deb and rpm
+      - name: Build the packages
         env:
           APPIMAGE_EXTRACT_AND_RUN: "1"
-        run: npx tauri build --config src-tauri/tauri.linux.conf.json
+        run: npx tauri build --config src-tauri/tauri.linux.conf.json --bundles ${{ matrix.bundles }}
       - name: Collect the files
+        env:
+          ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
           version=$(node -p 'require("./src-tauri/tauri.conf.json").version')
           bundles=src-tauri/target/release/bundle
-          mkdir -p dist-linux
-          cp "$bundles"/appimage/*.AppImage "dist-linux/RoALT-$version-linux-x86_64.AppImage"
-          cp "$bundles"/deb/*.deb "dist-linux/RoALT-$version-linux-amd64.deb"
-          cp "$bundles"/rpm/*.rpm "dist-linux/RoALT-$version-linux-x86_64.rpm"
-          chmod +x dist-linux/*.AppImage
-          dpkg-deb --info dist-linux/*.deb
-          rpm -qp --requires dist-linux/*.rpm
-          mkdir unpacked
-          (cd unpacked && ../dist-linux/*.AppImage --appimage-extract usr/bin/roalt)
-          dpkg-deb -x dist-linux/*.deb unpacked/deb
-          sha256sum unpacked/squashfs-root/usr/bin/roalt unpacked/deb/usr/bin/roalt | tee unpacked/sums
-          rpm -qp --dump dist-linux/*.rpm | awk '$1 == "/usr/bin/roalt" { print $4 }' | tee -a unpacked/sums
-          test "$(grep -cE '^[0-9a-f]{64}( |$)' unpacked/sums)" = 3
-          awk '{ print $1 "  RoALT-linux" }' unpacked/sums | sort -u > dist-linux/app-linux.sums
+          mkdir -p dist-linux unpacked
+          appimage="$PWD/dist-linux/RoALT-$version-linux-$ARCH.AppImage"
+          cp "$bundles"/appimage/*.AppImage "$appimage"
+          chmod +x "$appimage"
+          (cd unpacked && "$appimage" --appimage-extract >/dev/null)
+          sha256sum unpacked/squashfs-root/usr/bin/roalt | tee unpacked/sums
+          copies=1
+          if [ -d "$bundles/deb" ]; then
+            cp "$bundles"/deb/*.deb "dist-linux/RoALT-$version-linux-amd64.deb"
+            cp "$bundles"/rpm/*.rpm "dist-linux/RoALT-$version-linux-x86_64.rpm"
+            dpkg-deb --info dist-linux/*.deb
+            rpm -qp --requires dist-linux/*.rpm
+            dpkg-deb -x dist-linux/*.deb unpacked/deb
+            sha256sum unpacked/deb/usr/bin/roalt | tee -a unpacked/sums
+            rpm -qp --dump dist-linux/*.rpm | awk '$1 == "/usr/bin/roalt" { print $4 }' | tee -a unpacked/sums
+            copies=3
+          fi
+          test "$(grep -cE '^[0-9a-f]{64}( |$)' unpacked/sums)" = "$copies"
+          awk '{ print $1 "  RoALT-linux" }' unpacked/sums | sort -u > "dist-linux/app-linux-$ARCH.sums"
           sha256sum dist-linux/*
-          cat dist-linux/app-linux.sums
+          cat dist-linux/app-linux-*.sums
+          echo "newest glibc any bundled file needs:"
+          { find unpacked/squashfs-root -type f \( -perm -u+x -o -name '*.so*' \) -exec objdump -T {} + 2>/dev/null || true; } |
+            grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -n 1
       - name: Start the AppImage
         env:
           APPIMAGE_EXTRACT_AND_RUN: "1"
         run: xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- bash scripts/smoke.sh smoke/appimage dist-linux/*.AppImage
+      - name: Reload a page that stops answering
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: |
+          for wayland_settings in 0 1; do
+            ROALT_DESKTOP_GRAPHICS=$wayland_settings xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- \
+              bash scripts/stuck-page.sh smoke/stuck-$wayland_settings dist-linux/*.AppImage
+          done
       - name: Start the installed deb
+        if: contains(matrix.bundles, 'deb')
         run: |
           sudo apt-get install -y ./dist-linux/*.deb
           xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- bash scripts/smoke.sh smoke/deb roalt
       - uses: actions/upload-artifact@v7
         with:
-          name: roalt-linux
+          name: ${{ matrix.artifact }}
           path: dist-linux
           retention-days: 14
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
-          name: smoke-linux
+          name: smoke-${{ matrix.os }}
           path: smoke
           retention-days: 7
 
@@ -112,10 +138,15 @@ jobs:
           - { image: "ubuntu:26.04", install: "apt-get update && apt-get install -y ./*.deb" }
           - { image: "fedora:latest", install: "dnf install -y ./*.rpm" }
           - { image: "opensuse/tumbleweed", install: "zypper --non-interactive install --allow-unsigned-rpm ./*.rpm" }
+          - { image: "archlinux:latest", files: roalt-linux-x64, install: "pacman -Syu --noconfirm webkit2gtk-4.1 libayatana-appindicator && unpack_appimage" }
+          - { image: "fedora:45", files: roalt-linux-x64, install: "dnf install -y webkit2gtk4.1 libappindicator-gtk3 && unpack_appimage" }
+          - { image: "ubuntu:24.04", files: roalt-linux-x64, install: "apt-get update && apt-get install -y libwebkit2gtk-4.1-0 libayatana-appindicator3-1 && unpack_appimage" }
+          - { image: "debian:13", files: roalt-linux-x64, install: "apt-get update && apt-get install -y libwebkit2gtk-4.1-0 libayatana-appindicator3-1 && unpack_appimage" }
+          - { image: "debian:12", files: roalt-linux, install: "apt-get update && apt-get install -y libwebkit2gtk-4.1-0 libayatana-appindicator3-1 && unpack_appimage" }
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: roalt-linux
+          name: ${{ matrix.files || 'roalt-linux' }}
           path: files
       - name: Install in ${{ matrix.image }}
         env:
@@ -124,11 +155,17 @@ jobs:
         run: |
           docker run --rm -v "$PWD/files:/files" -w /files -e INSTALL "$IMAGE" bash -c '
             set -e
+            unpack_appimage() {
+              cp ./*.AppImage /opt/roalt.AppImage
+              chmod +x /opt/roalt.AppImage
+              (cd /opt && ./roalt.AppImage --appimage-extract >/dev/null)
+              ln -sf /opt/squashfs-root/usr/bin/roalt /usr/local/bin/roalt
+            }
             for try in 1 2 3; do
               if (eval "$INSTALL"); then break; fi
               [ "$try" -lt 3 ] && sleep 90
             done
-            libraries=$(ldd "$(command -v roalt)")
+            libraries=$(LD_LIBRARY_PATH=/opt/squashfs-root/usr/lib ldd "$(readlink -f "$(command -v roalt)")")
             ! grep "not found" <<<"$libraries"
             ls /usr/lib*/lib*appindicator3.so.1 /usr/lib/*/lib*appindicator3.so.1 2>/dev/null | grep .
           '

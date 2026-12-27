@@ -1,5 +1,3 @@
-//! Roblox reads content files during play, so a copy a running client started from is never deleted.
-
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -9,6 +7,7 @@ use ts_rs::TS;
 use super::pack::{self, META_FILE};
 use crate::App;
 use crate::error::{AppError, Result};
+use crate::instances::process;
 use crate::launcher::client::ClientExe;
 use crate::model::Gpu;
 
@@ -43,7 +42,8 @@ pub fn prepare(s: &App, exe: ClientExe, self_updates: bool, gpu: Gpu) -> (Client
     if mods.is_empty() && runtime.is_dir() {
         prune(&runtime, |_| false, &running);
     }
-    let version = (!exe.bootstrapper && !self_updates).then(|| crate::launcher::update::installed_version(&exe.path)).flatten();
+    let version =
+        (!exe.bootstrapper && !self_updates).then(|| crate::launcher::update::installed_version(&exe.path)).flatten();
     if let (Some(version), Some(source)) = (&version, exe.path.parent()) {
         let key = Key::new(source, version, &mods);
         for d in super::lanes::dirs().iter().filter(|d| d.is_dir()) {
@@ -71,12 +71,17 @@ pub fn prepare(s: &App, exe: ClientExe, self_updates: bool, gpu: Gpu) -> (Client
     let Some(version) = version else {
         return (exe, skip(tr!("RoALT can't tell which Roblox version this is.")));
     };
-    let made = super::ensure_root().map_err(AppError::from).and_then(|_| copy_for(lane.as_deref().unwrap_or(&runtime), &exe.path, &version, &mods, &running));
+    let made = super::ensure_root()
+        .map_err(AppError::from)
+        .and_then(|_| copy_for(lane.as_deref().unwrap_or(&runtime), &exe.path, &version, &mods, &running));
     match made {
         Ok((path, stats)) => {
             if !mods.is_empty() {
                 set_last(if stats.matched == 0 && stats.unmatched > 0 {
-                    ModsLast { applied: false, note: tr!("{version} — no mod files matched this Roblox version", version = version) }
+                    ModsLast {
+                        applied: false,
+                        note: tr!("{version} — no mod files matched this Roblox version", version = version),
+                    }
                 } else if stats.unmatched > 0 {
                     let note = trn!(
                         stats.unmatched,
@@ -124,11 +129,17 @@ struct Key {
 
 impl Key {
     fn new(source: &Path, version: &str, mods: &[(String, PathBuf)]) -> Self {
-        Key { source: source.display().to_string(), version: version.to_owned(), mods: mods.iter().map(|(id, _)| id.clone()).collect() }
+        Key {
+            source: source.display().to_string(),
+            version: version.to_owned(),
+            mods: mods.iter().map(|(id, _)| id.clone()).collect(),
+        }
     }
 
     fn fits(&self, copy: &Path) -> Option<MatchStats> {
-        if copy.to_string_lossy().ends_with(".partial") || !copy.join("Versions").join(&self.version).join(PLAYER).is_file() {
+        if copy.to_string_lossy().ends_with(".partial")
+            || !copy.join("Versions").join(&self.version).join(PLAYER).is_file()
+        {
             return None;
         }
         let m: Marker = serde_json::from_str(&std::fs::read_to_string(copy.join(MARKER)).ok()?).ok()?;
@@ -136,7 +147,13 @@ impl Key {
     }
 }
 
-fn copy_for(runtime: &Path, source_exe: &Path, version: &str, mods: &[(String, PathBuf)], running: &[PathBuf]) -> Result<(PathBuf, MatchStats)> {
+fn copy_for(
+    runtime: &Path,
+    source_exe: &Path,
+    version: &str,
+    mods: &[(String, PathBuf)],
+    running: &[PathBuf],
+) -> Result<(PathBuf, MatchStats)> {
     let source = source_exe.parent().ok_or_else(|| AppError::Internal("no folder".into()))?;
     let key = Key::new(source, version, mods);
     std::fs::create_dir_all(runtime)?;
@@ -159,8 +176,13 @@ fn build(runtime: &Path, source: &Path, mods: &[(String, PathBuf)], key: &Key) -
     let partial = runtime.join(format!("{id}.partial"));
     let done = (|| {
         let (linked, copied, modded, stats) = lay(source, mods, &partial.join("Versions").join(&key.version))?;
-        let marker = serde_json::to_string(&Marker { source: key.source.clone(), version: key.version.clone(), mods: key.mods.clone(), stats })
-            .map_err(|e| AppError::Internal(e.to_string()))?;
+        let marker = serde_json::to_string(&Marker {
+            source: key.source.clone(),
+            version: key.version.clone(),
+            mods: key.mods.clone(),
+            stats,
+        })
+        .map_err(|e| AppError::Internal(e.to_string()))?;
         std::fs::write(partial.join(MARKER), marker)?;
         let copy = runtime.join(&id);
         crate::launcher::client_settings::retry(|| std::fs::rename(&partial, &copy))?;
@@ -268,14 +290,13 @@ fn fresh_client_settings(source: &Path, vdir: &Path) -> Result<()> {
 }
 
 fn running() -> Vec<PathBuf> {
-    crate::instances::process::roblox_processes().iter().filter_map(|p| crate::instances::process::exe_path(p.pid)).collect()
+    process::roblox_processes().iter().filter_map(|p| process::exe_path(p.pid)).collect()
 }
 
 fn real(p: PathBuf) -> PathBuf {
     std::fs::canonicalize(&p).unwrap_or(p)
 }
 
-/// Both sides are resolved: Windows reports a client's real path.
 fn prune(runtime: &Path, keep: impl Fn(&Path) -> bool, running: &[PathBuf]) {
     let running: Vec<PathBuf> = running.iter().cloned().map(real).collect();
     for d in std::fs::read_dir(runtime).into_iter().flatten().flatten().map(|e| e.path()) {
@@ -326,7 +347,12 @@ mod tests {
         write(&low.join("content/x.lua"), b"print('no')");
         write(&low.join("content/sky/fake.png"), b"<roblox!\x89\xff\r\n\x1a\n");
         write(&low.join(META_FILE), b"{}");
-        Fixture { exe: src.join(PLAYER), runtime: base.join("runtime"), mods: vec![("top".into(), top), ("low".into(), low)], base }
+        Fixture {
+            exe: src.join(PLAYER),
+            runtime: base.join("runtime"),
+            mods: vec![("top".into(), top), ("low".into(), low)],
+            base,
+        }
     }
 
     #[test]
@@ -350,7 +376,10 @@ mod tests {
         assert_eq!(std::fs::read(&sky).unwrap(), b"DDS roblox sky");
         assert!(std::fs::metadata(&sky).unwrap().permissions().readonly());
         std::fs::write(vdir.join("ClientSettings/ClientAppSettings.json"), b"{}").unwrap();
-        assert_eq!(std::fs::read(f.exe.with_file_name("ClientSettings").join("ClientAppSettings.json")).unwrap(), br#"{"DFIntUser":"1"}"#);
+        assert_eq!(
+            std::fs::read(f.exe.with_file_name("ClientSettings").join("ClientAppSettings.json")).unwrap(),
+            br#"{"DFIntUser":"1"}"#
+        );
 
         assert_eq!(copy_for(&f.runtime, &f.exe, V, &f.mods, &[]).unwrap(), (exe.clone(), stats));
         assert_eq!(std::fs::read(vdir.join("ClientSettings/ClientAppSettings.json")).unwrap(), br#"{"DFIntUser":"1"}"#);
@@ -359,7 +388,10 @@ mod tests {
         let (second, _) = copy_for(&f.runtime, &f.exe, V, &one, std::slice::from_ref(&exe)).unwrap();
         assert_ne!(second, exe);
         assert!(exe.is_file(), "a copy a running client started from is kept");
-        assert_eq!(std::fs::read(second.with_file_name("content").join("sky").join("sky512_bk.tex")).unwrap(), b"DDS low sky");
+        assert_eq!(
+            std::fs::read(second.with_file_name("content").join("sky").join("sky512_bk.tex")).unwrap(),
+            b"DDS low sky"
+        );
         copy_for(&f.runtime, &f.exe, V, &one, &[]).unwrap();
         assert!(!exe.exists());
 
@@ -377,7 +409,10 @@ mod tests {
         let (exe, _) = copy_for(&lane, &f.exe, V, &[], &[]).unwrap();
         #[cfg(windows)]
         assert_eq!(crate::launcher::update::installed_version(&exe).as_deref(), Some(V));
-        assert_eq!(std::fs::read(exe.with_file_name("content").join("sky").join("sky512_bk.tex")).unwrap(), b"DDS roblox sky");
+        assert_eq!(
+            std::fs::read(exe.with_file_name("content").join("sky").join("sky512_bk.tex")).unwrap(),
+            b"DDS roblox sky"
+        );
         let source = f.exe.parent().unwrap();
         prune(&lane, |d| Key::new(source, V, &[]).fits(d).is_some(), &[]);
         assert!(exe.is_file(), "the copy of the current version stays");

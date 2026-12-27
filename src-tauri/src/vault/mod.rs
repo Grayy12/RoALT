@@ -84,7 +84,6 @@ impl Vault {
         Ok((Vault::with(VaultMode::Dpapi, Some(key)), rec))
     }
 
-    /// Starts locked in Master mode with no persisted record yet (used on Linux when no Secret Service keyring is available).
     pub fn create_pending_master() -> Vault {
         Vault::with(VaultMode::Master, None)
     }
@@ -372,7 +371,10 @@ mod tests {
         assert!(opens(&rec, "forgotten one", &blob), "nothing changes until the records are saved");
 
         assert_ne!(new_code.expose(), code.expose());
-        assert!(matches!(recover(&new_recovery, code.expose(), "another pass"), Err(AppError::WrongPassword)), "old code is void");
+        assert!(
+            matches!(recover(&new_recovery, code.expose(), "another pass"), Err(AppError::WrongPassword)),
+            "old code is void"
+        );
         let (again, _, _) = recover(&new_recovery, new_code.expose(), "another pass").unwrap();
         assert!(opens(&again, "another pass", &blob), "the fresh code works");
     }

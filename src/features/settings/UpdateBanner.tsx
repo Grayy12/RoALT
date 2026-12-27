@@ -18,8 +18,11 @@ const hide = (version: string | null) => {
 export const unhideUpdate = () => hide(null);
 
 export function useUpdateOffer() {
-  // Tauri drops events sent before a listener exists: re-ask the cached result until an update is known.
-  const version = useQuery({ queryKey: qk.appUpdate, queryFn: api.selfUpdateStatus, refetchInterval: (q) => (q.state.data?.available || q.state.dataUpdateCount >= 12 ? false : 5_000) }).data?.available;
+  const version = useQuery({
+    queryKey: qk.appUpdate,
+    queryFn: api.selfUpdateStatus,
+    refetchInterval: (q) => (q.state.data?.available || q.state.dataUpdateCount >= 12 ? false : 5_000),
+  }).data?.available;
   const later = useSyncExternalStore(subscribe, () => hidden);
   return version && version !== later ? version : null;
 }

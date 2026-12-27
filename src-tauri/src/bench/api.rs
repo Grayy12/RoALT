@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use ts_rs::TS;
 
-use super::judge::Win;
 use super::Preset;
+use super::judge::Win;
 use crate::model::Feature;
 
 pub const HOST: &str = "https://roalt-bench.roalt-counterlive.workers.dev";
@@ -95,12 +95,17 @@ pub async fn start(preset: Preset, planned_max: u32, lab_place_id: i64) -> Resul
 }
 
 pub async fn live(run: &Started, since_ms: i64) -> Result<Live, Fail> {
-    let req = client()?.get(format!("{HOST}/v1/runs/{}/live?since={since_ms}", run.run_id)).header(AUTHORIZATION, format!("Bearer {}", run.run_secret));
+    let req = client()?
+        .get(format!("{HOST}/v1/runs/{}/live?since={since_ms}", run.run_id))
+        .header(AUTHORIZATION, format!("Bearer {}", run.run_secret));
     send(req, "live").await
 }
 
 pub async fn result(run: &Started, body: &Value) -> Result<Verdict, Fail> {
-    let req = client()?.post(format!("{HOST}/v1/runs/{}/result", run.run_id)).header(AUTHORIZATION, format!("Bearer {}", run.run_secret)).json(body);
+    let req = client()?
+        .post(format!("{HOST}/v1/runs/{}/result", run.run_id))
+        .header(AUTHORIZATION, format!("Bearer {}", run.run_secret))
+        .json(body);
     send(req, "result").await
 }
 

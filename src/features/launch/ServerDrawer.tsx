@@ -1,27 +1,40 @@
-import { useId, useState } from "react";
-import type { AccountSummary } from "../../api";
+import { useEffect, useId, useState } from "react";
+import type { AccountSummary, LaunchTarget } from "../../api";
+import { publicBlock, useBulk, useNetwork, useSettings } from "../../data";
 import { t } from "../../i18n";
 import { announce } from "../../ui/a11y";
 import { Button, IconButton } from "../../ui/Button";
 import { Drawer } from "../../ui/Drawer";
 import { Collapse, Swap } from "../../ui/motion";
 import { accountName } from "../accounts/shared";
+import { useEmptiest } from "../servers/emptiest";
 import { ServerBrowser, type ServerChoice } from "../servers/ServerBrowser";
+import { launchBlocked } from "./launchQueue";
 import { draftFor, type Draft } from "./target";
 import "./launch.css";
 
 const FIELD = "servers-game-drawer";
 
-export function ServerDrawer({ open, onClose, accounts, asker, count, seed, onUse, onServers }: {
+export function ServerDrawer({
+  open,
+  onClose,
+  accounts,
+  asker,
+  chosen,
+  seed,
+  onUse,
+  onServers,
+}: {
   open: boolean;
   onClose: () => void;
   accounts: AccountSummary[];
   asker: AccountSummary | null;
-  count: number;
+  chosen: AccountSummary[];
   seed: number | null;
   onUse: (d: Draft) => void;
   onServers: () => void;
 }) {
+  const count = chosen.length;
   const titleId = useId();
   const summaryId = useId();
   const [place, setPlace] = useState(seed);
@@ -39,35 +52,66 @@ export function ServerDrawer({ open, onClose, accounts, asker, count, seed, onUs
   }
 
   const target = choice?.target ?? null;
+  const fill = (target: LaunchTarget) => {
+    onUse(draftFor(target));
+    onClose();
+  };
+  const emptiest = useEmptiest(place, count ? chosen.map((a) => a.id) : asker ? [asker.id] : []);
+  const { cancel } = emptiest;
+  useEffect(() => {
+    if (!open) cancel();
+  }, [open]);
+  const batch = useBulk().data;
+  const cannotAsk = publicBlock(useNetwork().data, useSettings().data) ?? launchBlocked(false, undefined, batch);
+  const emptiestBlock = place === null ? t("servers.pastePrompt") : asker ? cannotAsk : t("servers.noValidAccount");
+  const useTheEmptiest = () => {
+    if (emptiestBlock !== null) announce(emptiestBlock, "assertive");
+    else void emptiest.find(fill);
+  };
   const use = () => {
     if (!target) {
       announce(t("servers.pickServerFirst"), "assertive");
       setNudge((n) => n + 1);
       return;
     }
-    onUse(draftFor(target));
-    onClose();
+    fill(target);
   };
   const name = asker ? accountName(asker) : "";
   const warnings = [
     choice?.restricted ? t("servers.noJoin", { name }) : null,
     target?.kind === "privateAccess" && count > 1 ? t("servers.accessCheckedFor", { name }) : null,
-    choice && choice.free !== null && count > choice.free ? t("servers.onlyFreeSlots", { count: choice.free, accounts: t("servers.nAccounts", { count }) }) : null,
+    choice && choice.free !== null && count > choice.free
+      ? t("servers.onlyFreeSlots", { count: choice.free, accounts: t("servers.nAccounts", { count }) })
+      : null,
   ];
 
   return (
     <Drawer open={open} onClose={onClose} labelledBy={titleId} focus={`#${FIELD}`}>
       <div className="dlg-head">
-        <h2 id={titleId} className="dlg-title">{t("play.browse")}</h2>
+        <h2 id={titleId} className="dlg-title">
+          {t("play.browse")}
+        </h2>
         <IconButton icon="servers" label={t("app.nav.servers")} onClick={() => (onClose(), onServers())} />
         <IconButton icon="x" label={t("common.close")} onClick={onClose} />
       </div>
       <div className="drawer-main">
-        <ServerBrowser key={opening} variant="drawer" accounts={accounts} asker={asker?.id} place={place} setPlace={setPlace} onChoice={setChoice} onSubmit={use} />
+        <ServerBrowser
+          key={opening}
+          variant="drawer"
+          accounts={accounts}
+          asker={asker?.id}
+          place={place}
+          setPlace={setPlace}
+          onChoice={setChoice}
+          onSubmit={use}
+        />
       </div>
       <div className="drawer-foot">
         <div className="flex-[1_1_220px] min-w-0">
-          <p id={summaryId} className={`flex min-h-7 items-center text-[13px] font-medium ${target ? "" : "text-fg-3"} ${nudge ? (nudge % 2 ? "shake" : "shake2") : ""}`}>
+          <p
+            id={summaryId}
+            className={`flex min-h-7 items-center text-[13px] font-medium ${target ? "" : "text-fg-3"} ${nudge ? (nudge % 2 ? "shake" : "shake2") : ""}`}
+          >
             <Swap k={choice?.summary ?? ""} variant="rise" className="min-w-0">
               <span className={`truncate ${target?.kind === "server" ? "mono" : ""}`}>{choice?.summary}</span>
             </Swap>
@@ -81,7 +125,20 @@ export function ServerDrawer({ open, onClose, accounts, asker, count, seed, onUs
           </div>
         </div>
         <Button onClick={onClose}>{t("common.cancel")}</Button>
-        <Button variant="primary" aria-disabled={!target || undefined} aria-describedby={target ? undefined : summaryId} onClick={use}>
+        <Button
+          busy={emptiest.finding}
+          aria-disabled={emptiest.finding || emptiestBlock !== null || undefined}
+          data-tip={emptiestBlock ?? t("servers.joinEmptiestHint")}
+          onClick={useTheEmptiest}
+        >
+          {t("servers.useEmptiest")}
+        </Button>
+        <Button
+          variant="primary"
+          aria-disabled={!target || undefined}
+          aria-describedby={target ? undefined : summaryId}
+          onClick={use}
+        >
           {t("servers.useServer")}
         </Button>
       </div>

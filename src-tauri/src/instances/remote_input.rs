@@ -1,52 +1,49 @@
-// Roblox on a PC without a touchscreen never shows its thumbstick (measured 2026-11-22): the phone holds
-// the movement keys instead. Windows cancels a touch contact that stops getting frames.
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod mac;
 
-use std::sync::atomic::{AtomicU8, Ordering};
+#[cfg(test)]
+mod tests;
+
 #[cfg(windows)]
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64};
-#[cfg(windows)]
-use std::sync::{Condvar, Mutex, OnceLock, PoisonError};
+use std::sync::atomic::{AtomicU8, Ordering};
 #[cfg(windows)]
 use std::sync::mpsc::{self, RecvTimeoutError, SyncSender, TrySendError};
+#[cfg(windows)]
+use std::sync::{Condvar, Mutex, OnceLock, PoisonError};
 #[cfg(windows)]
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+#[cfg(target_os = "linux")]
+pub use linux::{camera_drag, holding, key, release_all, release_now, release_owner, tap_key, touch};
+#[cfg(target_os = "macos")]
+pub use mac::{camera_drag, holding, key, release_all, release_now, release_owner, tap_key, touch};
+use uuid::Uuid;
 #[cfg(windows)]
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 #[cfg(windows)]
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    INPUT, INPUT_0, INPUT_MOUSE, KEYEVENTF_KEYUP, KEYEVENTF_SCANCODE, MOUSE_EVENT_FLAGS, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP,
-    MOUSEINPUT, SendInput, VIRTUAL_KEY,
+    INPUT, INPUT_0, INPUT_MOUSE, KEYEVENTF_KEYUP, KEYEVENTF_SCANCODE, MOUSE_EVENT_FLAGS, MOUSEEVENTF_MOVE,
+    MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEINPUT, SendInput, VIRTUAL_KEY,
 };
 #[cfg(windows)]
 use windows::Win32::UI::Input::Pointer::{
-    InitializeTouchInjection, InjectTouchInput, POINTER_FLAG_DOWN, POINTER_FLAG_INCONTACT, POINTER_FLAG_INRANGE, POINTER_FLAG_UP, POINTER_FLAG_UPDATE,
-    POINTER_FLAGS, POINTER_INFO, POINTER_TOUCH_INFO, TOUCH_FEEDBACK_NONE,
+    InitializeTouchInjection, InjectTouchInput, POINTER_FLAG_DOWN, POINTER_FLAG_INCONTACT, POINTER_FLAG_INRANGE,
+    POINTER_FLAG_UP, POINTER_FLAG_UPDATE, POINTER_FLAGS, POINTER_INFO, POINTER_TOUCH_INFO, TOUCH_FEEDBACK_NONE,
 };
 #[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{
-    GA_ROOT, GetAncestor, GetCursorPos, GetForegroundWindow, PT_TOUCH, SetCursorPos, TOUCH_MASK_CONTACTAREA, TOUCH_MASK_ORIENTATION, TOUCH_MASK_PRESSURE, WindowFromPoint,
+    GA_ROOT, GetAncestor, GetCursorPos, GetForegroundWindow, PT_TOUCH, SetCursorPos, TOUCH_MASK_CONTACTAREA,
+    TOUCH_MASK_ORIENTATION, TOUCH_MASK_PRESSURE, WindowFromPoint,
 };
-
-use uuid::Uuid;
 
 #[cfg(windows)]
 use super::{afk, process, window};
 #[cfg(all(not(windows), test))]
 use super::{process, window};
-
-#[cfg(target_os = "macos")]
-#[path = "remote_input_mac.rs"]
-mod mac;
-#[cfg(target_os = "macos")]
-pub use mac::{camera_drag, holding, key, release_all, release_now, release_owner, tap_key, touch};
-
-#[cfg(target_os = "linux")]
-#[path = "remote_input_linux.rs"]
-mod linux;
-#[cfg(target_os = "linux")]
-pub use linux::{camera_drag, holding, key, release_all, release_now, release_owner, tap_key, touch};
 
 #[cfg(any(windows, test))]
 const RESTORED: Duration = Duration::from_millis(300);
@@ -57,7 +54,6 @@ const QUEUE: usize = 64;
 const DEVICE_QUEUE: usize = QUEUE / 4;
 #[cfg(windows)]
 const GONE_KEPT: usize = 256;
-// Windows' own limit for injected touch is 256; a phone has ten fingers.
 #[cfg(windows)]
 const MAX_FINGERS: usize = 10;
 #[cfg(windows)]
@@ -187,7 +183,8 @@ impl Held {
             self.drag = None;
             right_button(false);
         }
-        let lifted: Vec<(Uuid, u32)> = self.fingers.iter().filter(|f| whose(f.owner)).map(|f| (f.owner, f.phone)).collect();
+        let lifted: Vec<(Uuid, u32)> =
+            self.fingers.iter().filter(|f| whose(f.owner)).map(|f| (f.owner, f.phone)).collect();
         for (owner, phone) in lifted {
             lift(&mut self.fingers, owner, phone);
         }
@@ -197,10 +194,10 @@ impl Held {
         if self.fingers.is_empty() && self.keys.is_empty() && self.drag.is_none() {
             return;
         }
-        // SAFETY: reads which window is in front.
         let front = unsafe { GetForegroundWindow() };
         let gone = |hwnd: HWND, seen: Instant| hwnd != front || stale(seen, now);
-        let lost: Vec<usize> = (0..self.keys.len()).rev().filter(|&i| gone(self.keys[i].hwnd, self.keys[i].seen)).collect();
+        let lost: Vec<usize> =
+            (0..self.keys.len()).rev().filter(|&i| gone(self.keys[i].hwnd, self.keys[i].seen)).collect();
         for i in lost {
             let_go(&mut self.keys, i);
         }
@@ -208,7 +205,8 @@ impl Held {
             self.drag = None;
             right_button(false);
         }
-        let lost: Vec<(Uuid, u32)> = self.fingers.iter().filter(|f| gone(f.hwnd, f.seen)).map(|f| (f.owner, f.phone)).collect();
+        let lost: Vec<(Uuid, u32)> =
+            self.fingers.iter().filter(|f| gone(f.hwnd, f.seen)).map(|f| (f.owner, f.phone)).collect();
         for (owner, phone) in lost {
             lift(&mut self.fingers, owner, phone);
         }
@@ -343,7 +341,6 @@ fn worker() -> &'static SyncSender<Queued> {
     TX.get_or_init(|| {
         let (tx, rx) = mpsc::sync_channel::<Queued>(QUEUE);
         let started = std::thread::Builder::new().name("remote-input".into()).spawn(move || {
-            // SAFETY: plain call; sets up touch injection for this process.
             if let Err(e) = unsafe { InitializeTouchInjection(MAX_FINGERS as u32, TOUCH_FEEDBACK_NONE) } {
                 log::warn!("remote touch: touch injection not available: {e}");
             }
@@ -377,9 +374,14 @@ fn worker() -> &'static SyncSender<Queued> {
                     free_slot(&mut QUEUED.lock().unwrap_or_else(PoisonError::into_inner), *device, ev.is_release());
                 }
                 match next {
-                    Ok((g, seq, _, ev)) if g != generation || superseded(&released, ev.owner(), seq) || !runs(&ev, locked) => {}
-                    Ok((_, _, _, Event::Key { owner, client, key, down, repeat })) => hold(&mut held.keys, owner, client, key, down, repeat),
-                    Ok((_, _, _, Event::Camera { owner, client, x, y, phase })) => camera(&mut held.drag, owner, client, x, y, phase),
+                    Ok((g, seq, _, ev))
+                        if g != generation || superseded(&released, ev.owner(), seq) || !runs(&ev, locked) => {}
+                    Ok((_, _, _, Event::Key { owner, client, key, down, repeat })) => {
+                        hold(&mut held.keys, owner, client, key, down, repeat)
+                    }
+                    Ok((_, _, _, Event::Camera { owner, client, x, y, phase })) => {
+                        camera(&mut held.drag, owner, client, x, y, phase)
+                    }
                     Ok((_, _, device, Event::Touch { owner, client, finger, x, y, phase })) => {
                         touch_event(&mut held.fingers, (owner, device), client, finger, x, y, phase);
                     }
@@ -388,7 +390,8 @@ fn worker() -> &'static SyncSender<Queued> {
                     Err(RecvTimeoutError::Disconnected) => return,
                 }
                 held.expire(Instant::now());
-                HOLDING.store(!held.fingers.is_empty() || !held.keys.is_empty() || held.drag.is_some(), Ordering::SeqCst);
+                HOLDING
+                    .store(!held.fingers.is_empty() || !held.keys.is_empty() || held.drag.is_some(), Ordering::SeqCst);
                 BUSY_UNTIL.store(0, Ordering::SeqCst);
             }
         });
@@ -512,7 +515,15 @@ pub fn release_now(wait: Duration) {
 }
 
 #[cfg(windows)]
-fn touch_event(down: &mut Vec<Finger>, (owner, device): (Uuid, Uuid), client: Client, finger: u32, x: f32, y: f32, phase: Phase) {
+fn touch_event(
+    down: &mut Vec<Finger>,
+    (owner, device): (Uuid, Uuid),
+    client: Client,
+    finger: u32,
+    x: f32,
+    y: f32,
+    phase: Phase,
+) {
     let known = down.iter().position(|f| f.owner == owner && f.phone == finger);
     match (phase, known) {
         (Phase::Down, None) => {
@@ -545,7 +556,6 @@ fn touch_event(down: &mut Vec<Finger>, (owner, device): (Uuid, Uuid), client: Cl
     }
 }
 
-// While the right button is held Roblox pins the cursor and reads how far the mouse went.
 #[cfg(windows)]
 fn camera(drag: &mut Option<Drag>, owner: Uuid, client: Client, x: f32, y: f32, phase: Phase) {
     match drag_step(drag.as_ref().map(|d| (d.owner, d.pid)), owner, client.pid, phase) {
@@ -556,7 +566,6 @@ fn camera(drag: &mut Option<Drag>, owner: Uuid, client: Client, x: f32, y: f32, 
             }
             let Some((hwnd, _)) = process::main_window(client.pid) else { return };
             let Some(at) = point_at(hwnd, x, y).filter(|&at| hits(hwnd, at)) else { return };
-            // SAFETY: plain call; a physical-pixel screen point (this process is DPI aware).
             let _ = unsafe { SetCursorPos(at.x, at.y) };
             sleep(Duration::from_millis(20));
             if blocked() || !cursor_on(hwnd) {
@@ -574,7 +583,9 @@ fn camera(drag: &mut Option<Drag>, owner: Uuid, client: Client, x: f32, y: f32, 
             };
             d.seen = Instant::now();
             let at = scale(r, x, y);
-            let (dx, dy) = cursor().filter(|&cur| hits(d.hwnd, cur)).map_or((0, 0), |cur| stop_at_edge(r, cur, at.x - d.at.x, at.y - d.at.y));
+            let (dx, dy) = cursor()
+                .filter(|&cur| hits(d.hwnd, cur))
+                .map_or((0, 0), |cur| stop_at_edge(r, cur, at.x - d.at.x, at.y - d.at.y));
             d.at = at;
             if dx != 0 || dy != 0 {
                 mouse(dx, dy, MOUSEEVENTF_MOVE);
@@ -612,8 +623,10 @@ fn right_button(down: bool) {
 
 #[cfg(windows)]
 fn mouse(dx: i32, dy: i32, flags: MOUSE_EVENT_FLAGS) {
-    let input = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dx, dy, dwFlags: flags, ..Default::default() } } };
-    // SAFETY: one fully initialised mouse INPUT and its size, as SendInput requires.
+    let input = INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 { mi: MOUSEINPUT { dx, dy, dwFlags: flags, ..Default::default() } },
+    };
     if unsafe { SendInput(&[input], size_of::<INPUT>() as i32) } == 0 {
         log::debug!("remote input: no mouse input sent: {}", std::io::Error::last_os_error());
     }
@@ -626,7 +639,6 @@ fn hold(keys: &mut Vec<Key>, owner: Uuid, client: Client, key: MoveKey, down: bo
         (true, Some(i)) => keys[i].seen = Instant::now(),
         (true, None) if repeat => {}
         (true, None) => {
-            // Keys go to the window in front.
             if !front(client) {
                 return;
             }
@@ -659,7 +671,6 @@ fn lift(down: &mut Vec<Finger>, owner: Uuid, phone: u32) {
     down.remove(i);
 }
 
-// Windows wants every finger that is down in each frame.
 #[cfg(windows)]
 fn inject(down: &[Finger], change: Option<(u32, POINTER_FLAGS)>) {
     let frame: Vec<POINTER_TOUCH_INFO> = down
@@ -672,7 +683,6 @@ fn inject(down: &[Finger], change: Option<(u32, POINTER_FLAGS)>) {
             contact(f.contact, f.at, flags)
         })
         .collect();
-    // SAFETY: a slice of fully initialised touch contacts, as InjectTouchInput requires.
     if let Err(e) = unsafe { InjectTouchInput(&frame) } {
         log::debug!("remote touch: frame not injected: {e}");
     }
@@ -681,7 +691,13 @@ fn inject(down: &[Finger], change: Option<(u32, POINTER_FLAGS)>) {
 #[cfg(windows)]
 fn contact(id: u32, at: POINT, flags: POINTER_FLAGS) -> POINTER_TOUCH_INFO {
     POINTER_TOUCH_INFO {
-        pointerInfo: POINTER_INFO { pointerType: PT_TOUCH, pointerId: id, pointerFlags: flags, ptPixelLocation: at, ..Default::default() },
+        pointerInfo: POINTER_INFO {
+            pointerType: PT_TOUCH,
+            pointerId: id,
+            pointerFlags: flags,
+            ptPixelLocation: at,
+            ..Default::default()
+        },
         touchMask: TOUCH_MASK_CONTACTAREA | TOUCH_MASK_ORIENTATION | TOUCH_MASK_PRESSURE,
         rcContact: RECT { left: at.x - 2, top: at.y - 2, right: at.x + 2, bottom: at.y + 2 },
         orientation: 90,
@@ -692,7 +708,6 @@ fn contact(id: u32, at: POINT, flags: POINTER_FLAGS) -> POINTER_TOUCH_INFO {
 
 #[cfg(windows)]
 fn in_front(hwnd: HWND) -> bool {
-    // SAFETY: reads which window is in front.
     unsafe { GetForegroundWindow() == hwnd }
 }
 
@@ -735,13 +750,14 @@ pub fn tap_key(client: Client, scan: u16) -> bool {
 
 #[cfg(windows)]
 fn cursor_on(hwnd: HWND) -> bool {
-    cursor().is_some_and(|at| in_front(hwnd) && window::client_in_frame(hwnd).is_some_and(|(r, _)| inside(r, at)) && hits(hwnd, at))
+    cursor().is_some_and(|at| {
+        in_front(hwnd) && window::client_in_frame(hwnd).is_some_and(|(r, _)| inside(r, at)) && hits(hwnd, at)
+    })
 }
 
 #[cfg(windows)]
 fn cursor() -> Option<POINT> {
     let mut at = POINT::default();
-    // SAFETY: writes the cursor's screen position into `at`.
     unsafe { GetCursorPos(&mut at) }.is_ok().then_some(at)
 }
 
@@ -760,7 +776,6 @@ fn inside(r: RECT, at: POINT) -> bool {
 
 #[cfg(windows)]
 fn hits(hwnd: HWND, at: POINT) -> bool {
-    // SAFETY: reads which top-level window is at a screen point.
     unsafe { GetAncestor(WindowFromPoint(at), GA_ROOT) == hwnd }
 }
 
@@ -774,221 +789,5 @@ fn scale(r: RECT, x: f32, y: f32) -> POINT {
     POINT {
         x: r.left + (x * (r.right - r.left - 1).max(0) as f32).round() as i32,
         y: r.top + (y * (r.bottom - r.top - 1).max(0) as f32).round() as i32,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_the_joystick_and_jump_keys_parse() {
-        assert_eq!(MoveKey::parse("KeyW").map(MoveKey::scan), Some(0x11));
-        assert_eq!(MoveKey::parse("KeyD").map(MoveKey::scan), Some(0x20));
-        assert_eq!(MoveKey::parse("Space").map(MoveKey::scan), Some(0x39));
-        assert_eq!(MoveKey::parse("KeyQ"), None);
-        assert_eq!(MoveKey::parse("Escape"), None);
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn corners_of_the_picture_land_on_the_client_area() {
-        let r = RECT { left: 100, top: 50, right: 900, bottom: 650 };
-        assert_eq!(scale(r, 0.0, 0.0), POINT { x: 100, y: 50 });
-        assert_eq!(scale(r, 1.0, 1.0), POINT { x: 899, y: 649 });
-        assert_eq!(scale(r, 0.5, 0.5), POINT { x: 500, y: 350 });
-    }
-
-    #[cfg(windows)]
-    #[test]
-    #[ignore]
-    fn touch_injection_is_available() {
-        // SAFETY: plain call.
-        unsafe { InitializeTouchInjection(MAX_FINGERS as u32, TOUCH_FEEDBACK_NONE) }.expect("touch injection");
-    }
-
-    #[test]
-    fn only_the_session_that_started_a_drag_moves_or_ends_it_and_a_lift_never_moves() {
-        let (mine, theirs) = (Uuid::new_v4(), Uuid::new_v4());
-        assert_eq!(drag_step(None, mine, 7, Phase::Down), DragStep::Start);
-        assert_eq!(drag_step(Some((mine, 7)), theirs, 7, Phase::Down), DragStep::Ignore);
-        assert_eq!(drag_step(Some((mine, 7)), mine, 7, Phase::Move), DragStep::Turn);
-        assert_eq!(drag_step(Some((mine, 7)), theirs, 7, Phase::Move), DragStep::Ignore);
-        assert_eq!(drag_step(Some((mine, 7)), mine, 8, Phase::Move), DragStep::Ignore);
-        assert_eq!(drag_step(Some((mine, 7)), theirs, 7, Phase::Up), DragStep::Ignore);
-        assert_eq!(drag_step(Some((mine, 7)), mine, 7, Phase::Up), DragStep::LetGo);
-        assert_eq!(drag_step(None, mine, 7, Phase::Up), DragStep::Ignore);
-        assert_eq!(drag_step(None, mine, 7, Phase::Move), DragStep::Ignore);
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn a_refreshed_key_that_was_let_go_is_not_pressed_again() {
-        let mut keys = Vec::new();
-        hold(&mut keys, Uuid::new_v4(), Client::NONE, MoveKey::W, true, true);
-        assert!(keys.is_empty(), "a refresh must not bring a client forward or press");
-    }
-
-    #[test]
-    fn a_press_for_a_pid_that_now_belongs_to_another_process_goes_nowhere() {
-        let me = Client { pid: std::process::id(), started: process::start_time(std::process::id()) };
-        assert!(same_client(me));
-        assert!(!same_client(Client { started: me.started.map(|t| t + 1), ..me }));
-        #[cfg(windows)]
-        {
-            let mut keys = Vec::new();
-            hold(&mut keys, Uuid::new_v4(), Client { started: me.started.map(|t| t + 1), ..me }, MoveKey::W, true, false);
-            assert!(keys.is_empty());
-        }
-    }
-
-    #[test]
-    fn one_device_cannot_fill_the_queue_for_another_with_several_sessions_or_lifts() {
-        let (flooder, other) = (Uuid::new_v4(), Uuid::new_v4());
-        let mut queued = Vec::new();
-        let presses = (0..3 * QUEUE).filter(|_| take_slot(&mut queued, flooder, false)).count();
-        assert_eq!(presses, DEVICE_QUEUE, "its sessions share one share");
-        let lifts = (0..3 * QUEUE).filter(|_| take_slot(&mut queued, flooder, true)).count();
-        assert_eq!(lifts, DEVICE_QUEUE);
-        assert!(presses + lifts < QUEUE);
-        assert!(take_slot(&mut queued, other, false));
-        for _ in 0..presses {
-            free_slot(&mut queued, flooder, false);
-        }
-        for _ in 0..lifts {
-            free_slot(&mut queued, flooder, true);
-        }
-        assert_eq!(queued, vec![(other, 1, 0)]);
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn one_device_holds_at_most_half_the_fingers() {
-        let (greedy, other) = (Uuid::new_v4(), Uuid::new_v4());
-        let finger = |device, contact| Finger { owner: Uuid::new_v4(), device, phone: contact, contact, hwnd: HWND::default(), at: POINT::default(), seen: Instant::now() };
-        let mut down: Vec<Finger> = (0..DEVICE_FINGERS as u32).map(|c| finger(greedy, c)).collect();
-        assert!(!finger_free(&down, greedy));
-        assert!(finger_free(&down, other));
-        down.extend((0..DEVICE_FINGERS as u32).map(|c| finger(other, c + 10)));
-        assert!(!finger_free(&down, Uuid::new_v4()), "nobody gets past the ten Windows takes");
-    }
-
-    #[test]
-    fn nothing_is_queued_once_roalt_is_exiting() {
-        release_now(Duration::ZERO);
-        #[cfg(windows)]
-        assert!(blocked());
-        assert!(!key(Uuid::new_v4(), Uuid::new_v4(), Client::NONE, MoveKey::W, true, false));
-        assert!(!touch(Uuid::new_v4(), Uuid::new_v4(), Client::NONE, 0, 0.5, 0.5, Phase::Up));
-    }
-
-    #[test]
-    fn held_input_goes_stale_after_three_quarters_of_a_second() {
-        let t0 = Instant::now();
-        assert!(!stale(t0, t0 + Duration::from_millis(749)));
-        assert!(stale(t0, t0 + STALE));
-        assert!(!stale(t0 + Duration::from_secs(1), t0));
-    }
-
-    #[test]
-    fn a_release_drops_only_what_the_owner_queued_before_it() {
-        let (owner, other) = (Uuid::new_v4(), Uuid::new_v4());
-        let released = [(owner, 10)];
-        assert!(superseded(&released, owner, 9));
-        assert!(!superseded(&released, owner, 10), "input sent after a release (rejoin, role change) must apply");
-        assert!(!superseded(&released, other, 3));
-    }
-
-    #[test]
-    fn a_session_letting_go_over_and_over_keeps_one_entry_and_never_reaches_others() {
-        let (flooder, other) = (Uuid::new_v4(), Uuid::new_v4());
-        let mut released = vec![(other, 3)];
-        for at in 0..10_000 {
-            remember(&mut released, flooder, at);
-        }
-        remember(&mut released, flooder, 5);
-        assert_eq!(released, vec![(other, 3), (flooder, 9_999)]);
-        assert!(!superseded(&released, other, 3), "another session's later input still applies");
-    }
-
-    #[test]
-    fn nothing_but_lifts_runs_while_windows_is_locked() {
-        let o = Uuid::new_v4();
-        let press = Event::Key { owner: o, client: Client::NONE, key: MoveKey::W, down: true, repeat: false };
-        let lift = Event::Touch { owner: o, client: Client::NONE, finger: 0, x: 0.0, y: 0.0, phase: Phase::Up };
-        assert!(runs(&press, false) && !runs(&press, true));
-        assert!(runs(&lift, true));
-        assert!(!runs(&Event::Camera { owner: o, client: Client::NONE, x: 0.0, y: 0.0, phase: Phase::Move }, true));
-    }
-
-    #[test]
-    fn lifts_are_releases_and_presses_are_not() {
-        let o = Uuid::new_v4();
-        assert!(Event::Key { owner: o, client: Client::NONE, key: MoveKey::W, down: false, repeat: false }.is_release());
-        assert!(Event::Camera { owner: o, client: Client::NONE, x: 0.0, y: 0.0, phase: Phase::Up }.is_release());
-        assert!(!Event::Touch { owner: o, client: Client::NONE, finger: 0, x: 0.0, y: 0.0, phase: Phase::Move }.is_release());
-    }
-
-    #[test]
-    fn a_stuck_input_thread_is_let_go_of_once_per_stuck_event() {
-        let mut fired = 0;
-        assert!(!overdue(0, &mut fired, 10_000), "a thread waiting for events is not stuck");
-        assert!(!overdue(1_000, &mut fired, 999));
-        assert!(overdue(1_000, &mut fired, 1_000));
-        assert!(!overdue(1_000, &mut fired, 5_000), "the same stuck event is let go of once");
-        assert!(overdue(6_000, &mut fired, 6_100), "a later stuck event is let go of again");
-    }
-
-    #[test]
-    fn restoring_a_minimized_client_for_as_long_as_it_may_take_is_not_a_stuck_thread() {
-        let mut fired = 0;
-        let longest = (window::UNHIDE_TIME + RESTORED).as_millis() as u64;
-        assert!(!overdue(busy_until(0, restoring()), &mut fired, longest));
-        assert!(overdue(busy_until(0, STALE), &mut fired, longest), "an ordinary event that long is");
-    }
-
-    #[test]
-    fn what_is_pressed_is_tracked_so_exit_can_lift_it() {
-        let pressed = AtomicU8::new(0);
-        mark(&pressed, MoveKey::W.bit(), true);
-        mark(&pressed, MoveKey::Jump.bit(), true);
-        mark(&pressed, RIGHT_BUTTON, true);
-        mark(&pressed, MoveKey::W.bit(), false);
-        mark(&pressed, MoveKey::A.bit(), false);
-        let bits = pressed.load(Ordering::SeqCst);
-        assert_eq!(held_keys(bits).collect::<Vec<_>>(), [MoveKey::Jump]);
-        assert_ne!(bits & RIGHT_BUTTON, 0);
-        assert!(MoveKey::ALL.iter().all(|k| k.bit() & RIGHT_BUTTON == 0));
-        mark(&pressed, RIGHT_BUTTON, false);
-        assert_eq!(pressed.load(Ordering::SeqCst), MoveKey::Jump.bit());
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn a_drag_point_is_on_the_client_area_only_inside_it() {
-        let r = RECT { left: 100, top: 50, right: 900, bottom: 650 };
-        assert!(inside(r, POINT { x: 100, y: 50 }) && inside(r, POINT { x: 899, y: 649 }));
-        assert!(!inside(r, POINT { x: 900, y: 300 }) && !inside(r, POINT { x: 500, y: 49 }));
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn a_camera_turn_stops_at_the_client_edge_and_waits_while_the_cursor_is_off_it() {
-        let r = RECT { left: 100, top: 50, right: 900, bottom: 650 };
-        let mid = POINT { x: 500, y: 350 };
-        assert_eq!(stop_at_edge(r, mid, 40, -30), (40, -30));
-        assert_eq!(stop_at_edge(r, mid, 1_000, -1_000), (399, -300));
-        assert_eq!(stop_at_edge(r, POINT { x: 899, y: 50 }, 25, -25), (0, 0));
-        assert_eq!(stop_at_edge(r, POINT { x: 899, y: 50 }, -25, 25), (-25, 25));
-        assert_eq!(stop_at_edge(r, POINT { x: 950, y: 350 }, -25, 0), (0, 0));
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn a_contact_is_a_small_touch_around_the_point() {
-        let c = contact(3, POINT { x: 10, y: 20 }, POINTER_FLAG_DOWN);
-        assert_eq!(c.pointerInfo.pointerType, PT_TOUCH);
-        assert_eq!(c.pointerInfo.pointerId, 3);
-        assert_eq!(c.rcContact, RECT { left: 8, top: 18, right: 12, bottom: 22 });
     }
 }

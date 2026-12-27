@@ -12,7 +12,8 @@ import { accountName } from "./shared";
 let asked: number[] | null = null;
 const { subscribe, notify } = signal();
 
-export const canSignInAgain = (a: AccountSummary) => (a.status === "invalid" || a.status === "challenged") && a.standing !== "banned";
+export const canSignInAgain = (a: AccountSummary) =>
+  (a.status === "invalid" || a.status === "challenged") && a.standing !== "banned";
 
 export function signInAgain(ids: number[]) {
   if (!ids.length || asked) return;
@@ -99,18 +100,27 @@ export function SignInAgainHost() {
             <span className="text-[13px] text-fg-3">{t("accounts.add.queueHint")}</span>
           </div>
         ) : (
-          <ul role="alert" className="well p-2.5 max-h-40 overflow-auto scroll text-[12px] text-fg-2 flex flex-col gap-1">
+          <ul
+            role="alert"
+            className="well p-2.5 max-h-40 overflow-auto scroll text-[12px] text-fg-2 flex flex-col gap-1"
+          >
             {failures.map((f, i) => (
-              <li key={i} className="break-words">{f}</li>
+              <li key={i} className="break-words">
+                {f}
+              </li>
             ))}
           </ul>
         )}
       </div>
       <div className="dlg-foot">
         {running ? (
-          <Button icon="stop" onClick={stopQueue}>{t("accounts.add.stop")}</Button>
+          <Button icon="stop" onClick={stopQueue}>
+            {t("accounts.add.stop")}
+          </Button>
         ) : (
-          <Button variant="primary" onClick={close} data-autofocus>{t("common.close")}</Button>
+          <Button variant="primary" onClick={close} data-autofocus>
+            {t("common.close")}
+          </Button>
         )}
       </div>
     </Dialog>

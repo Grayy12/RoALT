@@ -8,13 +8,25 @@ export function num(k: Key, n: number | null): Stat {
   return [k, fmtNum(n, { notation: "compact", maximumFractionDigits: 1 }), fmtNum(n)];
 }
 
-export function StatGrid({ stats, privates = [], tips = true }: { stats: Stat[]; privates?: readonly Key[]; tips?: boolean }) {
+export function StatGrid({
+  stats,
+  privates = [],
+  tips = true,
+}: {
+  stats: Stat[];
+  privates?: readonly Key[];
+  tips?: boolean;
+}) {
   return (
     <dl className="grid grid-cols-3 gap-x-3 gap-y-3">
       {stats.map(([k, v, title]) => (
         <div key={k} className="min-w-0">
           <dt className="text-[12px] text-fg-3 truncate">{t(k)}</dt>
-          <dd className="mono text-[14px] text-fg font-medium truncate" title={!tips || privates.includes(k) ? undefined : v === null ? t("accounts.detail.noAnswer") : title} data-private={privates.includes(k) ? "" : undefined}>
+          <dd
+            className="mono text-[14px] text-fg font-medium truncate"
+            title={!tips || privates.includes(k) ? undefined : v === null ? t("accounts.detail.noAnswer") : title}
+            data-private={privates.includes(k) ? "" : undefined}
+          >
             {v ?? "–"}
           </dd>
         </div>

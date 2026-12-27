@@ -8,9 +8,13 @@ use tauri::{AppHandle, Manager, State};
 #[cfg(windows)]
 use windows::Win32::Storage::EnhancedStorage::PKEY_Title;
 #[cfg(windows)]
-use windows::Win32::System::Com::StructuredStorage::{PROPVARIANT, PROPVARIANT_0, PROPVARIANT_0_0, PROPVARIANT_0_0_0, PropVariantClear};
+use windows::Win32::System::Com::StructuredStorage::{
+    PROPVARIANT, PROPVARIANT_0, PROPVARIANT_0_0, PROPVARIANT_0_0_0, PropVariantClear,
+};
 #[cfg(windows)]
-use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, IPersistFile};
+use windows::Win32::System::Com::{
+    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, IPersistFile,
+};
 #[cfg(windows)]
 use windows::Win32::System::Variant::VT_LPWSTR;
 #[cfg(windows)]
@@ -19,8 +23,8 @@ use windows::Win32::UI::Shell::Common::{IObjectArray, IObjectCollection};
 use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
 #[cfg(windows)]
 use windows::Win32::UI::Shell::{
-    DestinationList, EnumerableObjectCollection, FOLDERID_Desktop, FOLDERID_Programs, ICustomDestinationList, IShellLinkW, KF_FLAG_DEFAULT,
-    SHGetKnownFolderPath, SHStrDupW, ShellLink,
+    DestinationList, EnumerableObjectCollection, FOLDERID_Desktop, FOLDERID_Programs, ICustomDestinationList,
+    IShellLinkW, KF_FLAG_DEFAULT, SHGetKnownFolderPath, SHStrDupW, ShellLink,
 };
 #[cfg(windows)]
 use windows::core::{HSTRING, Interface};
@@ -92,7 +96,8 @@ fn ico_from_png(png: &[u8]) -> Option<Vec<u8>> {
     if png.len() < 24 || !png.starts_with(b"\x89PNG\r\n\x1a\n") || &png[12..16] != b"IHDR" {
         return None;
     }
-    let side = |at: usize| u8::try_from(u32::from_be_bytes([png[at], png[at + 1], png[at + 2], png[at + 3]])).unwrap_or(0);
+    let side =
+        |at: usize| u8::try_from(u32::from_be_bytes([png[at], png[at + 1], png[at + 2], png[at + 3]])).unwrap_or(0);
     let size = u32::try_from(png.len()).ok()?;
     let mut ico = vec![0, 0, 1, 0, 1, 0, side(16), side(20), 0, 0, 1, 0, 32, 0];
     ico.extend_from_slice(&size.to_le_bytes());
@@ -170,7 +175,7 @@ fn write_link(exe: &Path, path: &Path, args: &str, icon: Option<&Path>, name: &s
 
 #[cfg(windows)]
 async fn game_icon(app: &AppHandle, s: &State<'_, App>, target: LaunchTarget) -> Option<Vec<u8>> {
-    let place = commands::target_place(app.clone(), s.clone(), target, None).await.ok()?;
+    let place = commands::servers::target_place(app.clone(), s.clone(), target, None).await.ok()?;
     let url = s.api.place_icons(&[place]).await.ok()?.remove(&place)?;
     ico_from_png(&s.api.download(&url, 1 << 20, |_, _| {}).await.ok()?)
 }
@@ -179,12 +184,14 @@ async fn game_icon(app: &AppHandle, s: &State<'_, App>, target: LaunchTarget) ->
 pub async fn favourite_shortcut(app: AppHandle, s: State<'_, App>, id: i64, place: ShortcutPlace) -> Result<String> {
     commands::unlocked(&s)?;
     let row = s.db.favourites()?.into_iter().find(|f| f.id == id).ok_or(AppError::NotFound)?;
-    let fav = commands::favourite_of(&s, row)?;
+    let fav = commands::favourites::favourite_of(&s, row)?;
     #[cfg(windows)]
     let path = {
         let ico = icon_path(&s.data_dir, id);
         if let Some(bytes) = game_icon(&app, &s, fav.target).await {
-            let saved = std::fs::create_dir_all(s.data_dir.join("shortcuts")).map_err(AppError::from).and_then(|()| crate::vault::backup::write_atomic(&ico, &bytes));
+            let saved = std::fs::create_dir_all(s.data_dir.join("shortcuts"))
+                .map_err(AppError::from)
+                .and_then(|()| crate::vault::backup::write_atomic(&ico, &bytes));
             if let Err(e) = saved {
                 log::info!("shortcut icon not saved: {}", e.message());
             }
@@ -194,7 +201,9 @@ pub async fn favourite_shortcut(app: AppHandle, s: State<'_, App>, id: i64, plac
         let path = folder(place).map_err(|e| failed(e.message()))?.join(format!("{} (RoALT).lnk", sanitize(&fav.name)));
         let exe = std::env::current_exe().map_err(|e| failed(e.to_string()))?;
         let (link, name) = (path.clone(), fav.name);
-        commands::blocking(move || write_link(&exe, &link, &play_args(id), icon.as_deref(), &name)).await?.map_err(|e| failed(e.message()))?;
+        commands::blocking(move || write_link(&exe, &link, &play_args(id), icon.as_deref(), &name))
+            .await?
+            .map_err(|e| failed(e.message()))?;
         path
     };
     #[cfg(target_os = "macos")]
@@ -217,7 +226,8 @@ pub async fn favourite_shortcut(app: AppHandle, s: State<'_, App>, id: i64, plac
     #[cfg(target_os = "linux")]
     let path = {
         let _ = &app;
-        let home = crate::platform::home_dir().ok_or_else(|| AppError::Internal("Could not determine home directory".into()))?;
+        let home = crate::platform::home_dir()
+            .ok_or_else(|| AppError::Internal("Could not determine home directory".into()))?;
         let dir = match place {
             ShortcutPlace::Desktop => std::env::var_os("XDG_DESKTOP_DIR")
                 .filter(|v| !v.is_empty())
@@ -259,7 +269,9 @@ pub fn jump_list(app: &AppHandle, favs: &[(i64, String)]) {
         .chain([("close-all".to_owned(), tr!("Close all clients"), None)])
         .collect();
     std::thread::spawn(move || {
-        let done = std::env::current_exe().map_err(|e| e.to_string()).and_then(|exe| commit_jump_list(&exe, &tasks).map_err(|e| e.message()));
+        let done = std::env::current_exe()
+            .map_err(|e| e.to_string())
+            .and_then(|exe| commit_jump_list(&exe, &tasks).map_err(|e| e.message()));
         if let Err(e) = done {
             log::warn!("jump list not updated: {e}");
         }

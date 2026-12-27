@@ -1,6 +1,11 @@
-export type HiddenKind = "accounts" | "favourites" | "groups";
+export type HiddenKind = "accounts" | "favourites" | "groups" | "timetable";
 
-const hidden: Record<HiddenKind, ReadonlySet<number>> = { accounts: new Set(), favourites: new Set(), groups: new Set() };
+const hidden: Record<HiddenKind, ReadonlySet<number>> = {
+  accounts: new Set(),
+  favourites: new Set(),
+  groups: new Set(),
+  timetable: new Set(),
+};
 const subs = new Set<() => void>();
 const pending = new Set<() => void>();
 
@@ -32,7 +37,10 @@ export function hold(
     return true;
   };
   const gone = () => {
-    if (settle()) void commit().catch(fail).finally(() => mark(kind, ids, false));
+    if (settle())
+      void commit()
+        .catch(fail)
+        .finally(() => mark(kind, ids, false));
   };
   const undo = () => {
     if (settle()) mark(kind, ids, false);

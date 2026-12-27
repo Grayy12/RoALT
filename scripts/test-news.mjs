@@ -14,7 +14,13 @@ No Authenticode signature yet: SmartScreen warns.
 **Layout**
 `;
 assert.deepEqual(releaseNotes(md), [
-  { title: "Fixes", lines: ["Anti-AFK now really keeps clients online. Roblox only counts a real key press.", "Anti-AFK has one mode now."] },
+  {
+    title: "Fixes",
+    lines: [
+      "Anti-AFK now really keeps clients online. Roblox only counts a real key press.",
+      "Anti-AFK has one mode now.",
+    ],
+  },
   { title: "New", lines: ["Join our Discord button above Donate."] },
 ]);
 assert.deepEqual(releaseNotes("- one\r\n- `two`"), [{ title: "", lines: ["one", "two"] }]);

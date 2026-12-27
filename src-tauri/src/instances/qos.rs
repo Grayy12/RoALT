@@ -1,6 +1,3 @@
-// Setting a QoS policy and reading it back both need admin rights: `apply` runs a fixed script elevated, and
-// whether it is in force is judged by boot time (an ActiveStore policy is gone after a restart).
-
 #[cfg(windows)]
 use std::os::windows::ffi::OsStrExt;
 #[cfg(windows)]
@@ -28,13 +25,18 @@ pub const MAX_KBPS: u32 = 10_000_000;
 const TIMEOUT: Duration = Duration::from_secs(60);
 
 pub fn script(kbps: u32) -> Result<String> {
-    let remove = format!("Remove-NetQosPolicy -Name '{POLICY}' -PolicyStore ActiveStore -Confirm:$false -ErrorAction SilentlyContinue");
+    let remove = format!(
+        "Remove-NetQosPolicy -Name '{POLICY}' -PolicyStore ActiveStore -Confirm:$false -ErrorAction SilentlyContinue"
+    );
     if kbps == 0 {
-        // Nothing to remove is fine, yet leaves PowerShell's exit code at 1.
         return Ok(format!("{remove}; exit 0"));
     }
     if !(MIN_KBPS..=MAX_KBPS).contains(&kbps) {
-        return Err(AppError::Invalid(tr!("The bandwidth limit must be 0 (none) or {min} to {max} kbit/s.", min = MIN_KBPS, max = MAX_KBPS)));
+        return Err(AppError::Invalid(tr!(
+            "The bandwidth limit must be 0 (none) or {min} to {max} kbit/s.",
+            min = MIN_KBPS,
+            max = MAX_KBPS
+        )));
     }
     let bits = u64::from(kbps) * 1000;
     Ok(format!(
@@ -75,7 +77,10 @@ pub fn run_elevated(script: &str, refusals: Refusals) -> Result<()> {
     let exe = std::path::Path::new(&exe).join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
     let wide = |s: &std::ffi::OsStr| s.encode_wide().chain([0]).collect::<Vec<u16>>();
     let file = wide(exe.as_os_str());
-    let params = wide(format!("-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -Command \"{script}\"").as_ref());
+    let params = wide(
+        format!("-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -Command \"{script}\"")
+            .as_ref(),
+    );
     let mut info = SHELLEXECUTEINFOW {
         cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
         fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC,
@@ -85,7 +90,6 @@ pub fn run_elevated(script: &str, refusals: Refusals) -> Result<()> {
         nShow: SW_HIDE.0,
         ..Default::default()
     };
-    // SAFETY: `info` is a local with its size set; the strings it points at outlive the call.
     if let Err(e) = unsafe { ShellExecuteExW(&mut info) } {
         return Err(if e.code() == ERROR_CANCELLED.to_hresult() {
             AppError::Invalid(refusals.declined)
@@ -96,10 +100,8 @@ pub fn run_elevated(script: &str, refusals: Refusals) -> Result<()> {
     if info.hProcess.is_invalid() {
         return Err(AppError::Internal(tr!("PowerShell didn't start.")));
     }
-    // SAFETY: SEE_MASK_NOCLOSEPROCESS hands us the process handle; Owned closes it.
     let h = unsafe { Owned::new(info.hProcess) };
     let mut code = 1u32;
-    // SAFETY: `h` is a live process handle; `code` is a local.
     unsafe {
         if WaitForSingleObject(*h, TIMEOUT.as_millis() as u32) != WAIT_OBJECT_0 {
             return Err(AppError::Internal(refusals.late));
@@ -114,14 +116,12 @@ pub fn run_elevated(script: &str, refusals: Refusals) -> Result<()> {
 
 #[cfg(windows)]
 pub fn boot_ms(now_ms: i64) -> i64 {
-    // SAFETY: no arguments; reads the tick count.
     now_ms - unsafe { GetTickCount64() } as i64
 }
 
 #[cfg(target_os = "macos")]
 pub fn boot_ms(now_ms: i64) -> i64 {
     let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
-    // SAFETY: writes one local timespec.
     if unsafe { libc::clock_gettime(libc::CLOCK_UPTIME_RAW, &mut ts) } == 0 {
         let up_ms = ts.tv_sec.saturating_mul(1000) + ts.tv_nsec / 1_000_000;
         return now_ms - up_ms;
@@ -132,7 +132,6 @@ pub fn boot_ms(now_ms: i64) -> i64 {
 #[cfg(target_os = "linux")]
 pub fn boot_ms(now_ms: i64) -> i64 {
     let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
-    // SAFETY: writes one local timespec.
     if unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut ts) } == 0 {
         let up_ms = ts.tv_sec.saturating_mul(1000) + ts.tv_nsec / 1_000_000;
         return now_ms - up_ms;
@@ -145,7 +144,6 @@ pub fn boot_ms(now_ms: i64) -> i64 {
     now_ms
 }
 
-// The two readings of the boot time differ by a few ms.
 pub fn applied_this_boot(applied_boot_ms: i64, boot_ms: i64) -> bool {
     (applied_boot_ms - boot_ms).abs() < 60_000
 }

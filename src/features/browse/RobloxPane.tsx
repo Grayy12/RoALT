@@ -3,18 +3,15 @@ import { api, asError, type PaneRect } from "../../api";
 import { overlayOpen } from "../../ui/a11y";
 import { friendly } from "../../ui/Toast";
 
-// A WebView2 holds a few hundred MB.
 const IDLE_CLOSE_MS = 5 * 60_000;
 let idleClose = 0;
 
-// Roblox's page is a native WebView2 over RoALT's own: it can't sit under dialogs and menus, so it hides.
 function useOverlayOpen() {
   const [open, setOpen] = useState(overlayOpen);
   useEffect(() => {
     const check = () => setOpen(overlayOpen());
     const mo = new MutationObserver(check);
     mo.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["open"] });
-    // The toggle event doesn't bubble: caught going down.
     document.addEventListener("toggle", check, true);
     return () => {
       mo.disconnect();
@@ -36,7 +33,14 @@ function useToastInset() {
   return inset;
 }
 
-export function RobloxPane({ accountId, path, n, hidden, resume, onError }: {
+export function RobloxPane({
+  accountId,
+  path,
+  n,
+  hidden,
+  resume,
+  onError,
+}: {
   accountId: number;
   path: string;
   n: number;
@@ -97,7 +101,9 @@ export function RobloxPane({ accountId, path, n, hidden, resume, onError }: {
     let frame = 0;
     const send = () => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => void api.browseBounds(latest.current.rect(), !latest.current.overlay).catch(() => {}));
+      frame = requestAnimationFrame(
+        () => void api.browseBounds(latest.current.rect(), !latest.current.overlay).catch(() => {}),
+      );
     };
     send();
     const ro = new ResizeObserver(send);

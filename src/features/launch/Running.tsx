@@ -3,19 +3,40 @@ import type { Instance, InstanceState } from "../../api";
 import { t } from "../../i18n";
 import { TONE_COLOR, type Tone } from "../../ui/Status";
 
-export const STATE_TONE: Record<InstanceState, Tone> = { starting: "neutral", joining: "info", inGame: "ok", disconnected: "attention", exited: "neutral" };
+export const STATE_TONE: Record<InstanceState, Tone> = {
+  starting: "neutral",
+  joining: "info",
+  inGame: "ok",
+  atHome: "ok",
+  disconnected: "attention",
+  exited: "neutral",
+};
 const hue = (s: InstanceState) => TONE_COLOR[STATE_TONE[s]];
 
 export const STATES: Record<InstanceState, [label: string, color: string]> = {
-  get starting(): [string, string] { return [t("launch.state.starting"), hue("starting")]; },
-  get joining(): [string, string] { return [t("launch.state.joining"), hue("joining")]; },
-  get inGame(): [string, string] { return [t("launch.state.inGame"), hue("inGame")]; },
-  get disconnected(): [string, string] { return [t("launch.state.disconnected"), hue("disconnected")]; },
-  get exited(): [string, string] { return [t("launch.state.ended"), hue("exited")]; },
+  get starting(): [string, string] {
+    return [t("launch.state.starting"), hue("starting")];
+  },
+  get joining(): [string, string] {
+    return [t("launch.state.joining"), hue("joining")];
+  },
+  get inGame(): [string, string] {
+    return [t("launch.state.inGame"), hue("inGame")];
+  },
+  get atHome(): [string, string] {
+    return [t("launch.state.atHome"), hue("atHome")];
+  },
+  get disconnected(): [string, string] {
+    return [t("launch.state.disconnected"), hue("disconnected")];
+  },
+  get exited(): [string, string] {
+    return [t("launch.state.ended"), hue("exited")];
+  },
 };
 
 export const isRunning = (i: Instance) => i.state !== "exited";
-export const isLive = (i: Instance) => i.state === "starting" || i.state === "joining" || i.state === "inGame";
+export const isLive = (i: Instance) =>
+  i.state === "starting" || i.state === "joining" || i.state === "inGame" || i.state === "atHome";
 
 export function uptime(from: number, to: number) {
   const m = Math.max(0, Math.floor((to - from) / 60_000));

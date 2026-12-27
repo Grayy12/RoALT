@@ -5,7 +5,8 @@ use std::sync::atomic::{AtomicU8, Ordering};
 
 use serde::Deserialize;
 
-pub const LANGS: [&str; 18] = ["en", "ar", "bs", "de", "es", "fil", "fr", "id", "ja", "ko", "pl", "pt", "ru", "sv", "th", "tr", "vi", "zh"];
+pub const LANGS: [&str; 18] =
+    ["en", "ar", "bs", "de", "es", "fil", "fr", "id", "ja", "ko", "pl", "pt", "ru", "sv", "th", "tr", "vi", "zh"];
 
 static CURRENT: AtomicU8 = AtomicU8::new(0);
 
@@ -164,20 +165,31 @@ mod tests {
     #[test]
     fn plural_categories() {
         let forms = |lang| [0, 1, 2, 5, 11, 12, 21, 22, 25, 101, 111].map(|n| category(lang, n));
-        assert_eq!(forms("en"), ["other", "one", "other", "other", "other", "other", "other", "other", "other", "other", "other"]);
+        assert_eq!(
+            forms("en"),
+            ["other", "one", "other", "other", "other", "other", "other", "other", "other", "other", "other"]
+        );
         assert_eq!(forms("ru"), ["many", "one", "few", "many", "many", "many", "one", "few", "many", "one", "many"]);
         assert_eq!(forms("pl"), ["many", "one", "few", "many", "many", "many", "many", "few", "many", "many", "many"]);
-        // As Intl.PluralRules has them.
         assert_eq!(forms("ar"), ["zero", "one", "two", "few", "many", "many", "many", "many", "many", "other", "many"]);
         assert_eq!(forms("fil"), ["one", "one", "one", "one", "one", "one", "one", "one", "one", "one", "one"]);
-        assert_eq!([4, 6, 9, 14, 16, 19, 10].map(|n| category("fil", n)), ["other", "other", "other", "other", "other", "other", "one"]);
-        assert_eq!(forms("fr"), ["one", "one", "other", "other", "other", "other", "other", "other", "other", "other", "other"]);
+        assert_eq!(
+            [4, 6, 9, 14, 16, 19, 10].map(|n| category("fil", n)),
+            ["other", "other", "other", "other", "other", "other", "one"]
+        );
+        assert_eq!(
+            forms("fr"),
+            ["one", "one", "other", "other", "other", "other", "other", "other", "other", "other", "other"]
+        );
         assert_eq!(forms("pt"), forms("fr"));
         assert_eq!(forms("es"), forms("en"));
         for lang in ["ja", "ko", "th", "vi", "zh"] {
             assert_eq!(forms(lang), ["other"; 11]);
         }
-        assert_eq!(forms("bs"), ["other", "one", "few", "other", "other", "other", "one", "few", "other", "one", "other"]);
+        assert_eq!(
+            forms("bs"),
+            ["other", "one", "few", "other", "other", "other", "one", "few", "other", "one", "other"]
+        );
         assert!(forms("id").iter().all(|c| *c == "other"));
     }
 

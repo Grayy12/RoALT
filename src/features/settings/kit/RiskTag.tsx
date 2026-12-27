@@ -16,7 +16,13 @@ export function RiskTag({ k }: { k: RiskKey }) {
   const level = t(`risk.level.${s.level}`);
   const line = t(`risk.${k}`);
   return (
-    <button type="button" className="risk-tag" data-tip={line} aria-label={`${level}. ${line} ${t("risk.source")}`} onClick={() => openUrl(s.url).catch(toastError)}>
+    <button
+      type="button"
+      className="risk-tag"
+      data-tip={line}
+      aria-label={`${level}. ${line} ${t("risk.source")}`}
+      onClick={() => openUrl(s.url).catch(toastError)}
+    >
       <StatusPill tone={TONE[s.level]} label={level} detail={s.newer ? t("risk.changed") : undefined} />
     </button>
   );

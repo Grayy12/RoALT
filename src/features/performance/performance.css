@@ -31,12 +31,12 @@
   }
   .preset[data-active] {
     background: var(--surface-2);
-    box-shadow: inset 0 0 0 1.5px var(--accent-text); /* taste-skill-ignore */
+    box-shadow: inset 0 0 0 1.5px var(--accent-text);
   }
   .preset[data-active] .tick {
     background: var(--accent);
     color: var(--on-accent);
-    box-shadow: inset 0 0 0 1px var(--accent-ring); /* taste-skill-ignore: the tick's ring, as controls.css */
+    box-shadow: inset 0 0 0 1px var(--accent-ring);
   }
   @media (forced-colors: active) {
     .preset[data-active] {

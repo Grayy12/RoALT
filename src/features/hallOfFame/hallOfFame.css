@@ -18,7 +18,9 @@
     font-weight: 500;
     text-align: start;
     cursor: pointer;
-    transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+    transition:
+      background-color var(--dur-fast) var(--ease-out),
+      border-color var(--dur-fast) var(--ease-out);
   }
   .hof-card:hover {
     background: var(--hover);

@@ -29,7 +29,6 @@
     min-height: 0;
     display: flex;
   }
-  /* The system draws the native page over this box: square corners. */
   .browse-pane {
     flex: 1;
     min-height: 0;

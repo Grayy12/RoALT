@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent,
 import { flushSync } from "react-dom";
 import { motion } from "motion/react";
 import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
-import { api, asError, type AccountSummary, type GameInfo, type LaunchTarget, type ServerOrder } from "../../api";
+import { api, asError, type AccountSummary, type LaunchTarget, type ServerOrder } from "../../api";
 import { qk } from "../../data";
 import { announce } from "../../ui/a11y";
 import { Skeleton } from "../../ui/Bits";
@@ -10,26 +10,21 @@ import { Button } from "../../ui/Button";
 import { Segmented, Switch } from "../../ui/controls";
 import { Input } from "../../ui/Field";
 import { Icon } from "../../ui/Icon";
-import { Collapse, lid, SPRING, TWEEN } from "../../ui/motion";
-import { MenuLabel, MenuRadioItem, MenuSeparator, Popover, useAnchor } from "../../ui/Popover";
+import { Collapse, TWEEN } from "../../ui/motion";
 import { friendly } from "../../ui/Toast";
-import { fmtNum, t, tx, type Key } from "../../i18n";
+import { t } from "../../i18n";
 import { accountName } from "../accounts/shared";
 import { useGameDetails } from "../browse/GameDetails";
 import { RecentGames } from "../launch/RecentGames";
 import { useNow } from "../launch/Running";
-import { copyRoaltLink } from "../launch/target";
+import { GameHead, GameHeadGhost } from "./serverBrowser/GameHead";
+import { ListEnd } from "./serverBrowser/ListEnd";
+import { Sorts } from "./serverBrowser/Sorts";
 import { PrivateTable, PublicTable, short, type Pick } from "./ServerTables";
 import "./servers.css";
 
 const PAGE = 25;
 const SIGNED_IN: ServerOrder[] = ["recommended", "bestLatency"];
-const ORDERS: { value: ServerOrder; label: Key }[] = [
-  { value: "bestLatency", label: "servers.orderBestPing" },
-  { value: "occupancyDesc", label: "servers.orderMostFull" },
-  { value: "occupancyAsc", label: "servers.orderMostEmpty" },
-  { value: "recommended", label: "servers.orderRecommended" },
-];
 
 export type ServerChoice = {
   target: LaunchTarget | null;
@@ -44,8 +39,15 @@ const FadeIn = ({ className, children }: { className?: string; children: ReactNo
   </motion.div>
 );
 
-// Roblox rate-limits the server list: pages load only when asked for.
-export function ServerBrowser({ accounts, asker, place, setPlace, onChoice, variant = "page", onSubmit }: {
+export function ServerBrowser({
+  accounts,
+  asker,
+  place,
+  setPlace,
+  onChoice,
+  variant = "page",
+  onSubmit,
+}: {
   accounts: AccountSummary[];
   asker: number | undefined;
   place: number | null;
@@ -98,7 +100,6 @@ export function ServerBrowser({ accounts, asker, place, setPlace, onChoice, vari
   });
   const g = game.data;
   const waiting = place !== null && game.isPending;
-  // Not gated on g.privateServers: Roblox reports it false for games whose private servers exist anyway.
   const pubKey = [...qk.servers, place, effOrder, hideFull, signedIn ? asker : null];
   const pub = useInfiniteQuery({
     queryKey: pubKey,
@@ -120,7 +121,6 @@ export function ServerBrowser({ accounts, asker, place, setPlace, onChoice, vari
   });
   const list = view === "public" ? pub : priv;
 
-  // Roblox's pages repeat servers as players come and go; the newest copy wins.
   const servers = [...new Map(pub.data?.pages.flatMap((p) => p.servers.map((s) => [s.id, s] as const)) ?? []).values()];
   const privates = priv.data?.pages.flatMap((p) => p.servers) ?? [];
   const count = view === "public" ? servers.length : privates.length;
@@ -131,13 +131,20 @@ export function ServerBrowser({ accounts, asker, place, setPlace, onChoice, vari
   const room = pubPick ? servers.find((s) => s.id === pubPick) : privPick;
   const free = room ? Math.max(0, room.maxPlayers - room.playing) : null;
   const target: LaunchTarget | null =
-    place === null ? null
-    : pubPick ? { kind: "server", placeId: place, jobId: pubPick }
-    : privPick?.accessCode ? { kind: "privateAccess", placeId: place, accessCode: privPick.accessCode }
-    : null;
+    place === null
+      ? null
+      : pubPick
+        ? { kind: "server", placeId: place, jobId: pubPick }
+        : privPick?.accessCode
+          ? { kind: "privateAccess", placeId: place, accessCode: privPick.accessCode }
+          : null;
   const summary = pubPick
-    ? free === null ? short(pubPick) : t("servers.summaryFree", { name: short(pubPick), count: free })
-    : privPick ? t("servers.summaryFree", { name: privPick.name || t("servers.privateServer"), count: free ?? 0 }) : t("servers.noServerPicked");
+    ? free === null
+      ? short(pubPick)
+      : t("servers.summaryFree", { name: short(pubPick), count: free })
+    : privPick
+      ? t("servers.summaryFree", { name: privPick.name || t("servers.privateServer"), count: free ?? 0 })
+      : t("servers.noServerPicked");
   const choice: ServerChoice = { target, free, summary, restricted: !!privPick && joinRestricted };
   const report = useRef(onChoice);
   report.current = onChoice;
@@ -156,7 +163,7 @@ export function ServerBrowser({ accounts, asker, place, setPlace, onChoice, vari
     const p = await api.targetParse(text).catch(() => null);
     if (mine !== loads.current) return;
     const tgt = p?.kind === "target" ? p.target : null;
-    if (!tgt || tgt.kind === "followUser") {
+    if (!tgt || tgt.kind === "followUser" || tgt.kind === "home") {
       setTextError(p && "reason" in p ? p.reason : t("servers.pasteLink"));
       return;
     }
@@ -201,7 +208,15 @@ export function ServerBrowser({ accounts, asker, place, setPlace, onChoice, vari
 
   const gameError = game.error && asError(game.error);
   const firstPage = (q: { isPending: boolean; isFetching: boolean }) => q.isPending && q.isFetching;
-  const status = waiting ? t("servers.loadingGame") : !g ? "" : list.isFetching ? t("servers.loadingServers") : list.isSuccess ? t("servers.serversListed", { count }) : "";
+  const status = waiting
+    ? t("servers.loadingGame")
+    : !g
+      ? ""
+      : list.isFetching
+        ? t("servers.loadingServers")
+        : list.isSuccess
+          ? t("servers.serversListed", { count })
+          : "";
   const shake = nudges ? (nudges % 2 ? "shake" : "shake2") : "";
 
   const listing =
@@ -217,7 +232,9 @@ export function ServerBrowser({ accounts, asker, place, setPlace, onChoice, vari
             onClick={(e) => {
               const srv = e.currentTarget.closest(".srv")!;
               flushSync(() => setOrder("occupancyDesc"));
-              [...srv.querySelectorAll<HTMLElement>(".srv-sorts [aria-pressed=true], .srv-sort-menu")].find((el) => el.checkVisibility())?.focus();
+              [...srv.querySelectorAll<HTMLElement>(".srv-sorts [aria-pressed=true], .srv-sort-menu")]
+                .find((el) => el.checkVisibility())
+                ?.focus();
             }}
           >
             {t("servers.sortBy", { order: t("servers.orderMostFull") })}
@@ -225,7 +242,9 @@ export function ServerBrowser({ accounts, asker, place, setPlace, onChoice, vari
         </div>
       ) : (
         <>
-          {effOrder === "bestLatency" && servers.length > 0 && <p className="meta px-5 pt-3">{t("servers.samePcNote")}</p>}
+          {effOrder === "bestLatency" && servers.length > 0 && (
+            <p className="meta px-5 pt-3">{t("servers.samePcNote")}</p>
+          )}
           <PublicTable
             servers={firstPage(pub) ? null : servers}
             placeId={place}
@@ -237,7 +256,9 @@ export function ServerBrowser({ accounts, asker, place, setPlace, onChoice, vari
         </>
       )
     ) : asker === undefined ? (
-      <p id={noteId} className="py-10 px-6 text-center text-fg-2">{valid.length ? t("servers.pickAccountPrivate") : t("servers.noValidAccount")}</p>
+      <p id={noteId} className="py-10 px-6 text-center text-fg-2">
+        {valid.length ? t("servers.pickAccountPrivate") : t("servers.noValidAccount")}
+      </p>
     ) : (
       <>
         <p className="meta px-5 pt-3">{t("servers.asName", { name: askerName })}</p>
@@ -265,9 +286,14 @@ export function ServerBrowser({ accounts, asker, place, setPlace, onChoice, vari
               </>
             )}
           </FadeIn>
-          <form className={`flex flex-col min-w-[220px] ${drawer ? "flex-[1_1_320px]" : "ms-auto flex-[0_1_320px]"}`} onSubmit={(e) => void load(e)}>
+          <form
+            className={`flex flex-col min-w-[220px] ${drawer ? "flex-[1_1_320px]" : "ms-auto flex-[0_1_320px]"}`}
+            onSubmit={(e) => void load(e)}
+          >
             <div className="flex gap-2">
-              <label htmlFor={field} className="sr-only">{t("servers.gameInput")}</label>
+              <label htmlFor={field} className="sr-only">
+                {t("servers.gameInput")}
+              </label>
               <Input
                 id={field}
                 mono
@@ -284,11 +310,14 @@ export function ServerBrowser({ accounts, asker, place, setPlace, onChoice, vari
                   setTextError(null);
                 }}
               />
-              {/* Not disabled while busy: that would drop the keyboard focus. */}
-              <Button type="submit" busy={loading} aria-disabled={loading || undefined}>{t("servers.load")}</Button>
+              <Button type="submit" busy={loading} aria-disabled={loading || undefined}>
+                {t("servers.load")}
+              </Button>
             </div>
             <Collapse open={!!textError}>
-              <p id={`${field}-error`} role="alert" className="alert text-[13px] pt-1.5">{textError}</p>
+              <p id={`${field}-error`} role="alert" className="alert text-[13px] pt-1.5">
+                {textError}
+              </p>
             </Collapse>
           </form>
         </div>
@@ -313,9 +342,19 @@ export function ServerBrowser({ accounts, asker, place, setPlace, onChoice, vari
           </>
         ) : !g ? (
           <div className="empty flex-1 content-center">
-            <p role="alert" className="alert">{gameError?.kind === "notFound" ? t("servers.noGame") : gameError && friendly(gameError)}</p>
+            <p role="alert" className="alert">
+              {gameError?.kind === "notFound" ? t("servers.noGame") : gameError && friendly(gameError)}
+            </p>
             {gameError?.kind !== "notFound" && (
-              <Button size="md" icon="refresh" busy={game.isFetching} aria-disabled={game.isFetching || undefined} onClick={() => !game.isFetching && void game.refetch()}>{t("common.tryAgain")}</Button>
+              <Button
+                size="md"
+                icon="refresh"
+                busy={game.isFetching}
+                aria-disabled={game.isFetching || undefined}
+                onClick={() => !game.isFetching && void game.refetch()}
+              >
+                {t("common.tryAgain")}
+              </Button>
             )}
           </div>
         ) : (
@@ -325,7 +364,10 @@ export function ServerBrowser({ accounts, asker, place, setPlace, onChoice, vari
                 <Segmented
                   label={t("servers.serverType")}
                   value={view}
-                  options={[{ value: "public", label: t("servers.public") }, { value: "private", label: t("servers.private") }]}
+                  options={[
+                    { value: "public", label: t("servers.public") },
+                    { value: "private", label: t("servers.private") },
+                  ]}
                   onChange={(v) => {
                     setView(v);
                     setPick(null);
@@ -333,7 +375,13 @@ export function ServerBrowser({ accounts, asker, place, setPlace, onChoice, vari
                 />
                 {view === "public" && (
                   <>
-                    <Sorts value={effOrder} locked={locked} reasonId={reasonId} fastestFor={asking?.username} onPick={pickOrder} />
+                    <Sorts
+                      value={effOrder}
+                      locked={locked}
+                      reasonId={reasonId}
+                      fastestFor={asking?.username}
+                      onPick={pickOrder}
+                    />
                     <label className="flex items-center gap-2.5 text-[13px] font-medium text-fg-2">
                       <Switch label={t("servers.hideFullServers")} checked={hideFull} onChange={setHideFull} />
                       <span aria-hidden="true">{t("servers.hideFull")}</span>
@@ -342,7 +390,9 @@ export function ServerBrowser({ accounts, asker, place, setPlace, onChoice, vari
                 )}
                 <span className="flex items-center gap-3 ms-auto">
                   <span className="srv-updated meta tabular-nums">
-                    {list.isFetching ? t("common.loading") : list.dataUpdatedAt > 0 && <Updated at={list.dataUpdatedAt} />}
+                    {list.isFetching
+                      ? t("common.loading")
+                      : list.dataUpdatedAt > 0 && <Updated at={list.dataUpdatedAt} />}
                   </span>
                   <Button
                     size="md"
@@ -369,114 +419,29 @@ export function ServerBrowser({ accounts, asker, place, setPlace, onChoice, vari
             <div className="panel srv-panel scroll flex-1 min-h-[160px] px-2 pb-2">
               <FadeIn key={JSON.stringify(view === "public" ? pubKey : privKey)}>
                 {listing}
-                <div className="flex flex-col items-center gap-3 p-4 text-center text-fg-2 empty:hidden">
-                  {list.isError ? (
-                    <>
-                      <p role="alert" className="alert text-start">{friendly(asError(list.error))}</p>
-                      <Button
-                        size="md"
-                        icon="refresh"
-                        busy={list.isFetching}
-                        aria-disabled={list.isFetching || undefined}
-                        disabled={view === "public" && needsAccount}
-                        onClick={() => !list.isFetching && void (list.isFetchNextPageError ? list.fetchNextPage() : refresh())}
-                      >
-                        {t("common.tryAgain")}
-                      </Button>
-                    </>
-                  ) : list.isSuccess && count === 0 ? (
-                    <p>{view === "private" ? t("servers.noPrivate", { name: askerName }) : hideFull ? t("servers.noRoom") : t("servers.noServers")}</p>
-                  ) : (
-                    list.hasNextPage && (
-                      <Button
-                        size="md"
-                        busy={list.isFetchingNextPage}
-                        aria-disabled={list.isFetching || undefined}
-                        disabled={view === "public" && needsAccount}
-                        onClick={() => !list.isFetching && void list.fetchNextPage()}
-                      >
-                        {t("servers.loadNext", { n: PAGE })}
-                      </Button>
-                    )
-                  )}
-                </div>
+                <ListEnd
+                  list={list}
+                  empty={count === 0}
+                  emptyText={
+                    view === "private"
+                      ? t("servers.noPrivate", { name: askerName })
+                      : hideFull
+                        ? t("servers.noRoom")
+                        : t("servers.noServers")
+                  }
+                  locked={view === "public" && needsAccount}
+                  pageSize={PAGE}
+                  onRefresh={refresh}
+                />
               </FadeIn>
             </div>
           </>
         )}
-        <span role="status" className="sr-only">{status}</span>
+        <span role="status" className="sr-only">
+          {status}
+        </span>
       </div>
       {!drawer && details.dialog}
-    </>
-  );
-}
-
-function Sorts({ value, locked, reasonId, fastestFor, onPick }: {
-  value: ServerOrder;
-  locked: (o: ServerOrder) => boolean;
-  reasonId: string;
-  fastestFor: string | undefined;
-  onPick: (o: ServerOrder) => void;
-}) {
-  const id = useId();
-  const anchor = useAnchor();
-  const menu = `${id}sorts`;
-  const label = (o: (typeof ORDERS)[number]) => (o.value === "bestLatency" && fastestFor ? t("servers.orderFastestFor", { name: fastestFor }) : t(o.label));
-  const current = ORDERS.find((o) => o.value === value)!;
-  return (
-    <>
-      <div role="group" aria-label={t("servers.sortServers")} className="seg-group srv-sorts" data-thumb>
-        {ORDERS.map((o) => {
-          const on = o.value === value;
-          const lock = locked(o.value);
-          return (
-            <button
-              key={o.value}
-              type="button"
-              className="seg inline-flex items-center gap-1.5"
-              data-choice
-              aria-pressed={on}
-              aria-disabled={lock || undefined}
-              aria-describedby={lock ? reasonId : undefined}
-              onClick={() => !on && onPick(o.value)}
-            >
-              {on && <motion.span layoutId={lid("srv-sort", id, "thumb")} className="seg-thumb" style={{ inset: 0, zIndex: -1, borderRadius: 999 }} transition={SPRING.snappy} />}
-              {lock && <Icon name="lock" size={12} />}
-              {label(o)}
-            </button>
-          );
-        })}
-      </div>
-      <button type="button" className="btn btn-sm srv-sort-menu" popoverTarget={menu} style={anchor.style}>
-        {t("servers.sortBy", { order: label(current) })}
-        <Icon name="chevron" size={14} />
-      </button>
-      <Popover
-        id={menu}
-        anchor={anchor.name}
-        role="menu"
-        label={t("servers.sortServers")}
-      >
-        {ORDERS.map((o) => (
-          <MenuRadioItem
-            key={o.value}
-            checked={o.value === value}
-            disabled={locked(o.value)}
-            onSelect={() => {
-              onPick(o.value);
-              document.getElementById(menu)?.hidePopover();
-            }}
-          >
-            {label(o)}
-          </MenuRadioItem>
-        ))}
-        {ORDERS.some((o) => locked(o.value)) && (
-          <>
-            <MenuSeparator />
-            <MenuLabel>{t("servers.needAccountSort")}</MenuLabel>
-          </>
-        )}
-      </Popover>
     </>
   );
 }
@@ -484,61 +449,4 @@ function Sorts({ value, locked, reasonId, fastestFor, onPick }: {
 function Updated({ at }: { at: number }) {
   const s = Math.max(0, Math.round((useNow(1000) - at) / 1000));
   return <>{s < 60 ? t("servers.updatedSec", { s }) : t("servers.updatedMin", { m: Math.floor(s / 60) })}</>;
-}
-
-function GameHead({ game: g, drawer, onDetails }: { game: GameInfo; drawer: boolean; onDetails?: () => void }) {
-  const Name = drawer ? "h3" : "h1";
-  return (
-    <div className="flex items-center gap-4 min-w-0">
-      {g.iconUrl ? (
-        <img src={g.iconUrl} alt="" loading="lazy" className="srv-icon object-cover" />
-      ) : (
-        <span aria-hidden="true" className="srv-icon srv-icon-none">
-          <Icon name="grid" size={20} />
-        </span>
-      )}
-      <div className="flex-1 flex flex-col gap-0.5 min-w-0">
-        <div className="flex items-baseline gap-2 min-w-0">
-          <Name className={`${drawer ? "section-title" : "page-title"} truncate min-w-0`}>{g.name}</Name>
-          <span className="text-fg-2 truncate flex-none max-w-[40%]">{t("servers.byCreator", { creator: g.creator })}</span>
-        </div>
-        {!drawer && <span className="srv-ids mono meta selectable">{t("servers.placeUniverse", { place: g.placeId, universe: g.universeId })}</span>}
-        <span className="flex items-center gap-2 text-[13px]">
-          <span aria-hidden="true" className="status-mark text-ok" />
-          {tx(
-            "servers.playing",
-            { count: g.playing, num: <span className="mono">{fmtNum(g.playing)}</span> },
-            { dim: (s) => <span className="text-fg-3">{s}</span> },
-          )}
-          {onDetails && (
-            <Button size="sm" variant="ghost" icon="info" onClick={onDetails}>
-              {t("game.details")}
-            </Button>
-          )}
-          {!drawer && (
-            <Button size="sm" variant="ghost" icon="link" onClick={() => copyRoaltLink({ kind: "place", placeId: g.placeId, launchData: null })}>
-              {t("share.copyLink")}
-            </Button>
-          )}
-        </span>
-      </div>
-    </div>
-  );
-}
-
-function GameHeadGhost({ drawer }: { drawer: boolean }) {
-  return (
-    <div aria-hidden="true" className="flex items-center gap-4">
-      <span className="skel srv-icon" style={{ borderRadius: "var(--r-md)" }} />
-      <div className="flex flex-col gap-2">
-        <Skeleton width={drawer ? 160 : 220} height={drawer ? 16 : 24} />
-        {!drawer && (
-          <div className="srv-ids">
-            <Skeleton width={250} />
-          </div>
-        )}
-        <Skeleton width={110} />
-      </div>
-    </div>
-  );
 }

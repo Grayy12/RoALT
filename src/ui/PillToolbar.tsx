@@ -27,7 +27,12 @@ function repairStop(bar: HTMLElement) {
   if (to) stopOn(bar, to);
 }
 
-export function PillToolbar({ label, open = true, className = "", children }: {
+export function PillToolbar({
+  label,
+  open = true,
+  className = "",
+  children,
+}: {
   label: string;
   open?: boolean;
   className?: string;

@@ -1,22 +1,35 @@
-import { useId, useLayoutEffect, useRef, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from "react";
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  type CSSProperties,
+  type MouseEvent,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { isRtl } from "../i18n";
+import { anchoredTo, anchorStyle } from "./anchorFallback";
 import { Icon, type IconName } from "./Icon";
 import { Kbd } from "./Bits";
 import { menuKeys } from "./menu";
 
 export function useAnchor() {
   const name = `--a${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
-  return { name, style: { anchorName: name } as CSSProperties };
+  return { name, style: anchorStyle(name) };
 }
 
 type Placement = "below-start" | "below-end" | "above-start";
-const AREA: Record<Placement, string> = {
-  "below-start": "block-end span-inline-end",
-  "below-end": "block-end span-inline-start",
-  "above-start": "block-start span-inline-end",
-};
 
-export function Popover({ id, anchor, placement = "below-start", role, label, className = "", onToggle, children }: {
+export function Popover({
+  id,
+  anchor,
+  placement = "below-start",
+  role,
+  label,
+  className = "",
+  onToggle,
+  children,
+}: {
   id: string;
   anchor: string;
   placement?: Placement;
@@ -34,16 +47,18 @@ export function Popover({ id, anchor, placement = "below-start", role, label, cl
       aria-label={label}
       className={`menu ${className}`}
       dir={isRtl() ? "rtl" : "ltr"}
-      data-up={placement.startsWith("above") || undefined}
+      data-placement={placement}
       data-tauri-drag-region="false"
-      style={{ positionAnchor: anchor, positionArea: AREA[placement] } as CSSProperties}
+      style={anchoredTo(anchor)}
       onKeyDown={role === "menu" ? menuKeys : undefined}
       onToggle={(e) => {
         const open = (e as unknown as ToggleEvent).newState === "open";
         const menu = e.currentTarget;
         if (open && role === "menu")
           requestAnimationFrame(() => {
-            const item = menu.querySelector<HTMLElement>("[role^=menuitem][aria-checked=true]:not(:disabled)") ?? menu.querySelector<HTMLElement>(".menu-item:not(:disabled), [role^=menuitem]:not(:disabled)");
+            const item =
+              menu.querySelector<HTMLElement>("[role^=menuitem][aria-checked=true]:not(:disabled)") ??
+              menu.querySelector<HTMLElement>(".menu-item:not(:disabled), [role^=menuitem]:not(:disabled)");
             item?.focus({ preventScroll: true });
             item?.scrollIntoView({ block: "nearest" });
           });
@@ -57,7 +72,14 @@ export function Popover({ id, anchor, placement = "below-start", role, label, cl
 
 const closeMenu = (e: MouseEvent<HTMLElement>) => e.currentTarget.closest<HTMLElement>("[popover]")?.hidePopover();
 
-export function MenuItem({ icon, danger, kbd, disabled, onSelect, children }: {
+export function MenuItem({
+  icon,
+  danger,
+  kbd,
+  disabled,
+  onSelect,
+  children,
+}: {
   icon?: IconName;
   danger?: boolean;
   kbd?: string;
@@ -84,19 +106,55 @@ export function MenuItem({ icon, danger, kbd, disabled, onSelect, children }: {
   );
 }
 
-export function MenuCheckItem({ checked, disabled, onChange, children }: { checked: boolean; disabled?: boolean; onChange: (v: boolean) => void; children: ReactNode }) {
+export function MenuCheckItem({
+  checked,
+  disabled,
+  onChange,
+  children,
+}: {
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (v: boolean) => void;
+  children: ReactNode;
+}) {
   return (
-    <button type="button" role="menuitemcheckbox" aria-checked={checked} className="menu-item" disabled={disabled} onClick={() => onChange(!checked)}>
+    <button
+      type="button"
+      role="menuitemcheckbox"
+      aria-checked={checked}
+      className="menu-item"
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+    >
       <span className="w-4 grid place-content-center">{checked && <Icon name="check" size={14} />}</span>
       <span className="flex-1 min-w-0 truncate">{children}</span>
     </button>
   );
 }
 
-export function MenuRadioItem({ checked, disabled, onSelect, children }: { checked: boolean; disabled?: boolean; onSelect: () => void; children: ReactNode }) {
+export function MenuRadioItem({
+  checked,
+  disabled,
+  onSelect,
+  children,
+}: {
+  checked: boolean;
+  disabled?: boolean;
+  onSelect: () => void;
+  children: ReactNode;
+}) {
   return (
-    <button type="button" role="menuitemradio" aria-checked={checked} className="menu-item" disabled={disabled} onClick={() => !checked && onSelect()}>
-      <span className="w-4 grid place-content-center">{checked && <span className="w-1.5 h-1.5 rounded-full bg-fg" />}</span>
+    <button
+      type="button"
+      role="menuitemradio"
+      aria-checked={checked}
+      className="menu-item"
+      disabled={disabled}
+      onClick={() => !checked && onSelect()}
+    >
+      <span className="w-4 grid place-content-center">
+        {checked && <span className="w-1.5 h-1.5 rounded-full bg-fg" />}
+      </span>
       <span className="flex-1 min-w-0 truncate">{children}</span>
     </button>
   );
@@ -105,7 +163,15 @@ export function MenuRadioItem({ checked, disabled, onSelect, children }: { check
 export const MenuSeparator = () => <div role="separator" className="menu-sep" />;
 export const MenuLabel = ({ children }: { children: ReactNode }) => <div className="menu-label">{children}</div>;
 
-export function ContextMenu({ at, label, className = "", style, ref, onClose, children }: {
+export function ContextMenu({
+  at,
+  label,
+  className = "",
+  style,
+  ref,
+  onClose,
+  children,
+}: {
   at: { x: number; y: number; from: HTMLElement; beside?: number } | null;
   label: string;
   className?: string;
@@ -141,7 +207,7 @@ export function ContextMenu({ at, label, className = "", style, ref, onClose, ch
       className={`menu ${className}`}
       dir={isRtl() ? "rtl" : "ltr"}
       data-tauri-drag-region="false"
-      style={{ position: "fixed", margin: 0, positionArea: "none", ...style } as CSSProperties}
+      style={{ position: "fixed", margin: 0, ...style }}
       onKeyDown={menuKeys}
       onToggle={(e) => {
         if ((e as unknown as ToggleEvent).newState !== "closed") return;

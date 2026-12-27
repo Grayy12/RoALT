@@ -30,7 +30,8 @@ function keepFrame(id: string, frame: ImageData) {
   }
 }
 const vaultLocked = () => !!queryClient.getQueryData<VaultStatus>(qk.vault)?.locked;
-const stillRunning = (id: string) => !!queryClient.getQueryData<Instance[]>(qk.instances)?.some((i) => i.id === id && isRunning(i));
+const stillRunning = (id: string) =>
+  !!queryClient.getQueryData<Instance[]>(qk.instances)?.some((i) => i.id === id && isRunning(i));
 queryClient.getQueryCache().subscribe((e) => {
   if (e.type !== "updated" || !lastFrames.size) return;
   const key = e.query.queryKey[0];
@@ -44,7 +45,12 @@ queryClient.getQueryCache().subscribe((e) => {
 
 const STATUS_MS = 1000;
 
-export function useThumbnail(id: string, canvas: RefObject<HTMLCanvasElement | null>, fps: PreviewFps, covered: RefObject<boolean>) {
+export function useThumbnail(
+  id: string,
+  canvas: RefObject<HTMLCanvasElement | null>,
+  fps: PreviewFps,
+  covered: RefObject<boolean>,
+) {
   const [status, setStatus] = useState<PictureStatus | null>(null);
   const [painted, setPainted] = useState(() => lastFrames.has(id));
   const [ageS, setAgeS] = useState<number | null>(null);
@@ -96,9 +102,13 @@ export function useThumbnail(id: string, canvas: RefObject<HTMLCanvasElement | n
           const buf = await api.instanceThumbnail(id, still ? width : 0, known);
           if (stop) return;
           const head = new DataView(buf);
-          const [w, h, code, age] = [head.getUint32(0, true), head.getUint32(4, true), head.getUint32(8, true), head.getUint32(20, true)];
+          const [w, h, code, age] = [
+            head.getUint32(0, true),
+            head.getUint32(4, true),
+            head.getUint32(8, true),
+            head.getUint32(20, true),
+          ];
           if (buf.byteLength > 24) {
-            // Setting a canvas's size clears it and reallocates.
             if (el.width !== w) el.width = w;
             if (el.height !== h) el.height = h;
             const frame = new ImageData(new Uint8ClampedArray(buf, 24, w * h * 4), w, h);
@@ -107,11 +117,14 @@ export function useThumbnail(id: string, canvas: RefObject<HTMLCanvasElement | n
             known = head.getUint32(16, true);
             setPainted(true);
           }
-          // Capture would get Windows' yellow frame here: Windows draws the window instead.
           const byWindows = getCachedCaps().overlayThumbs && STATUSES[code] === "unsupported" && fps > 0;
           if (byWindows && !thumb) {
             const tile = el.closest(".tile");
-            thumb = showWindowThumb(id, el.parentElement ?? el, () => !!covered.current || !!tile?.matches(":hover, :focus-within"));
+            thumb = showWindowThumb(
+              id,
+              el.parentElement ?? el,
+              () => !!covered.current || !!tile?.matches(":hover, :focus-within"),
+            );
             setPainted(true);
           } else if (!byWindows && thumb) {
             thumb();
@@ -121,13 +134,17 @@ export function useThumbnail(id: string, canvas: RefObject<HTMLCanvasElement | n
           const live = STATUSES[code] === "live";
           if (live && !wasLive) askingSince = performance.now();
           wasLive = live;
-          setAgeS(fps > 0 && live && age >= STALE_MS && performance.now() - askingSince >= STALE_MS ? Math.floor(age / 1000) : null);
-        } catch {
-        }
+          setAgeS(
+            fps > 0 && live && age >= STALE_MS && performance.now() - askingSince >= STALE_MS
+              ? Math.floor(age / 1000)
+              : null,
+          );
+        } catch {}
       }
       const asked = thumb || fps === 0 ? STATUS_MS : Math.max(1000 / fps, (cardsInView * 1000) / PICTURES_PER_SECOND);
       const delay = document.hasFocus() ? asked : Math.max(asked, UNFOCUSED_MS);
-      if (!stop) timer = window.setTimeout(tick, visible ? Math.max(0, delay - (performance.now() - started)) : HIDDEN_MS);
+      if (!stop)
+        timer = window.setTimeout(tick, visible ? Math.max(0, delay - (performance.now() - started)) : HIDDEN_MS);
     };
     void tick();
     return () => {

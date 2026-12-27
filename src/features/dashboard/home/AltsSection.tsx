@@ -6,7 +6,7 @@ import { ClientCard } from "../ClientCard";
 import { SelectionBar } from "../SelectionBar";
 import type { HomeClients } from "./useHomeClients";
 
-const COUNTED: InstanceState[] = ["inGame", "joining", "starting", "disconnected"];
+const COUNTED: InstanceState[] = ["inGame", "atHome", "joining", "starting", "disconnected"];
 
 export function AltsSection({ clients: c, headed }: { clients: HomeClients; headed: boolean }) {
   const counts = COUNTED.map((s) => [s, c.shown.filter((i) => i.state === s).length] as const).filter(([, n]) => n > 0);
@@ -27,11 +27,20 @@ export function AltsSection({ clients: c, headed }: { clients: HomeClients; head
           </ul>
         </header>
       )}
-      <SelectionBar picked={c.picked} onLimits={c.limitPicked} onClose={(i) => c.closeOne(i, false)} onClear={c.clearSel} />
-      <span className="sr-only" aria-live="polite">{c.moved}</span>
+      <SelectionBar
+        picked={c.picked}
+        onLimits={c.limitPicked}
+        onClose={(i) => c.closeOne(i, false)}
+        onClear={c.clearSel}
+      />
+      <span className="sr-only" aria-live="polite">
+        {c.moved}
+      </span>
       {headed && c.shown.length === 0 && <p className="text-fg-2">{t("home.noAlts")}</p>}
       <section ref={c.setGrid} aria-label={headed ? t("home.alts") : t("launch.running.title")} className="home-grid">
-        {c.shown.map((i) => <ClientCard key={i.id} {...c.card(i)} />)}
+        {c.shown.map((i) => (
+          <ClientCard key={i.id} {...c.card(i)} />
+        ))}
       </section>
     </>
   );

@@ -3,7 +3,7 @@ use std::time::Duration;
 use tauri::{AppHandle, Manager};
 
 use crate::App;
-use crate::commands::{self, SessionOp};
+use crate::commands::{self, sign_in::SessionOp};
 use crate::model::{AccountStatus, AccountSummary, InstanceState};
 
 const SIGN_IN_FIRST: Duration = Duration::from_secs(90);
@@ -31,7 +31,11 @@ async fn sign_ins(app: &AppHandle) -> bool {
     s.store_rotated_later();
     let stale = commands::now_ms() - JUST_CHECKED_MS;
     let ids: Vec<i64> = match s.db.accounts() {
-        Ok(list) => list.into_iter().filter(|a| a.status != AccountStatus::Invalid && a.status_checked_at.is_none_or(|t| t < stale)).map(|a| a.id).collect(),
+        Ok(list) => list
+            .into_iter()
+            .filter(|a| a.status != AccountStatus::Invalid && a.status_checked_at.is_none_or(|t| t < stale))
+            .map(|a| a.id)
+            .collect(),
         Err(e) => {
             log::info!("sign-in watch: accounts unreadable: {e}");
             return false;
@@ -39,7 +43,7 @@ async fn sign_ins(app: &AppHandle) -> bool {
     };
     if !ids.is_empty() {
         log::debug!("sign-in watch: checking {} accounts", ids.len());
-        if let Err(e) = commands::validate_accounts(app, &s, Some(ids)).await {
+        if let Err(e) = commands::sign_in::validate_accounts(app, &s, Some(ids)).await {
             log::info!("sign-in watch: not checked: {e}");
             return false;
         }
@@ -59,7 +63,7 @@ async fn refresh_sessions(app: &AppHandle, s: &App) {
         if s.vault.is_locked() || s.bulk.any_busy() || crate::webview::browsing(app) {
             return;
         }
-        match commands::swap_session(app, s, id, SessionOp::Refresh).await {
+        match commands::sign_in::swap_session(app, s, id, SessionOp::Refresh).await {
             Ok(()) => log::info!("sign-in watch: refreshed the session of account {id}"),
             Err(e) => log::info!("sign-in watch: session of account {id} not refreshed: {e}"),
         }
@@ -70,7 +74,9 @@ async fn refresh_sessions(app: &AppHandle, s: &App) {
 fn due_for_refresh(accounts: &[AccountSummary], busy: &dyn Fn(i64) -> bool, now: i64) -> Vec<i64> {
     let mut due: Vec<&AccountSummary> = accounts
         .iter()
-        .filter(|a| a.status == AccountStatus::Valid && a.refreshed_at.unwrap_or(0) < now - REFRESH_EVERY_MS && !busy(a.id))
+        .filter(|a| {
+            a.status == AccountStatus::Valid && a.refreshed_at.unwrap_or(0) < now - REFRESH_EVERY_MS && !busy(a.id)
+        })
         .collect();
     due.sort_by_key(|a| a.refreshed_at.unwrap_or(0));
     due.into_iter().map(|a| a.id).collect()

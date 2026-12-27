@@ -1,3 +1,6 @@
+#[cfg(test)]
+mod tests;
+
 use std::collections::VecDeque;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -10,8 +13,12 @@ use super::tracker::Rejoin;
 use crate::App;
 use crate::commands::{self, notice};
 use crate::error::AppError;
+use crate::instances::process;
 use crate::launcher::bulk::{jittered, shown_name};
-use crate::model::{AccountStatus, AccountSummary, ActivityKind, CrashKind, Instance, InstanceState, LaunchTarget, Settings, Standing};
+use crate::launcher::update;
+use crate::model::{
+    AccountStatus, AccountSummary, ActivityKind, CrashKind, Instance, InstanceState, LaunchTarget, Settings, Standing,
+};
 
 static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -60,22 +67,31 @@ pub fn handle(app: &AppHandle, rejoins: Vec<Rejoin>) {
     };
     let (on, off): (Vec<Rejoin>, Vec<Rejoin>) = rejoins.into_iter().partition(|r| wanted(&s, &v, r));
     if v.auto_rejoin
-        && off.iter().any(|r| r.cause == CrashKind::Crash && s.db.effective(r.account_id).is_ok_and(|a| !a.allow_disconnect))
+        && off
+            .iter()
+            .any(|r| r.cause == CrashKind::Crash && s.db.effective(r.account_id).is_ok_and(|a| !a.allow_disconnect))
         && !CRASH_HINT_SAID.swap(true, Ordering::Relaxed)
     {
-        notice(app, true, tr!("A client closed unexpectedly and wasn't relaunched: {rejoin} only covers disconnects. To relaunch crashed clients too, turn on {restart} in Settings.", rejoin = tr!("Auto-rejoin"), restart = tr!("Auto-restart after a crash")));
+        notice(
+            app,
+            true,
+            tr!(
+                "A client closed unexpectedly and wasn't relaunched: {rejoin} only covers disconnects. To relaunch crashed clients too, turn on {restart} in Settings.",
+                rejoin = tr!("Auto-rejoin"),
+                restart = tr!("Auto-restart after a crash")
+            ),
+        );
     }
     let mut dropped = Vec::new();
     for r in on {
-        let account = s
-            .db
-            .effective(r.account_id)
-            .inspect_err(|e| {
-                if !matches!(e, crate::error::AppError::NotFound) {
-                    log::warn!("auto-rejoin: could not read account {}: {e}", r.account_id);
-                }
-            })
-            .ok();
+        let account =
+            s.db.effective(r.account_id)
+                .inspect_err(|e| {
+                    if !matches!(e, crate::error::AppError::NotFound) {
+                        log::warn!("auto-rejoin: could not read account {}: {e}", r.account_id);
+                    }
+                })
+                .ok();
         if account.as_ref().is_some_and(|a| a.allow_disconnect) {
             continue;
         }
@@ -127,10 +143,21 @@ fn note_drops(app: &AppHandle, accounts: &[i64]) {
         o.since = Some((commands::now_ms(), now));
         n
     };
-    log::warn!("outage: {clients} accounts dropped within {} s; relaunches wait up to {} h", WAVE_WINDOW.as_secs(), OUTAGE_MAX.as_secs() / 3600);
-    notice(app, true, tr!("Roblox or the connection seems to be down (clients dropped at once: {n}). RoALT waits and brings them back.", n = clients));
+    log::warn!(
+        "outage: {clients} accounts dropped within {} s; relaunches wait up to {} h",
+        WAVE_WINDOW.as_secs(),
+        OUTAGE_MAX.as_secs() / 3600
+    );
+    notice(
+        app,
+        true,
+        tr!(
+            "Roblox or the connection seems to be down (clients dropped at once: {n}). RoALT waits and brings them back.",
+            n = clients
+        ),
+    );
     crate::activity::record(app, None, None, ActivityKind::Outage, Some(&clients.to_string()));
-    crate::discord::notify(app, crate::discord::Event::Outage { clients });
+    crate::discord::notify(app, &[], crate::discord::Event::Outage { clients });
     commands::instances_changed(app);
 }
 
@@ -155,7 +182,7 @@ pub fn got_through(app: &AppHandle) {
     let back = tr!("Back after {minutes} min: clients are coming back.", minutes = minutes);
     notice(app, false, back);
     crate::activity::record(app, None, None, ActivityKind::Recovered, Some(&format!("{minutes} min")));
-    crate::discord::notify(app, crate::discord::Event::Recovered { minutes });
+    crate::discord::notify(app, &[], crate::discord::Event::Recovered { minutes });
     retry_now();
     commands::instances_changed(app);
 }
@@ -200,7 +227,6 @@ pub fn woke() {
     retry_now();
 }
 
-// A task can thaw before Windows' resume message arrives.
 pub fn sleeping() {
     ASLEEP.store(true, Ordering::Relaxed);
 }
@@ -232,7 +258,8 @@ async fn rejoin(app: &AppHandle, r: Rejoin, user_id: Option<i64>) {
     });
     let window_ms = i64::from(v.breaker_window_min) * 60_000;
     let now = commands::now_ms();
-    let n = with_recent(&s.db, r.account_id, |t| recent_ms(t, now, window_ms)) + u32::from(cooling(&unlocked_list(), r.account_id, now));
+    let n = with_recent(&s.db, r.account_id, |t| recent_ms(t, now, window_ms))
+        + u32::from(cooling(&unlocked_list(), r.account_id, now));
     let (kills, started) = (s.bulk.kills(), Instant::now());
     let mut since = started;
     let (mut closed, mut tries) = (false, 0);
@@ -264,16 +291,39 @@ async fn rejoin(app: &AppHandle, r: Rejoin, user_id: Option<i64>) {
             let streamer = s.db.settings().is_ok_and(|v| v.streamer_mode);
             let name = acct.as_ref().map_or_else(|| tr!("An account"), |a| shown_name(a, streamer));
             let text = if r.cause == CrashKind::Disconnect {
-                tr!("{name} wasn't rejoined after {minutes} minutes of trying: {why}", name = name, minutes = minutes, why = why)
+                tr!(
+                    "{name} wasn't rejoined after {minutes} minutes of trying: {why}",
+                    name = name,
+                    minutes = minutes,
+                    why = why
+                )
             } else {
-                tr!("{name} wasn't restarted after {minutes} minutes of trying: {why}", name = name, minutes = minutes, why = why)
+                tr!(
+                    "{name} wasn't restarted after {minutes} minutes of trying: {why}",
+                    name = name,
+                    minutes = minutes,
+                    why = why
+                )
             };
             notice(app, true, text);
-            record_gave_up(app, acct.as_ref(), r.account_id, tr!("gave up after {minutes} minutes: {why}", minutes = minutes, why = why));
+            record_gave_up(
+                app,
+                acct.as_ref(),
+                r.account_id,
+                tr!("gave up after {minutes} minutes: {why}", minutes = minutes, why = why),
+            );
             return;
         }
         if !outage && say_waiting(Instant::now()) {
-            notice(app, false, tr!("Waiting to relaunch clients. RoALT keeps trying for up to {minutes} minutes. Last problem: {why}", minutes = RETRY_FOR.as_secs() / 60, why = why));
+            notice(
+                app,
+                false,
+                tr!(
+                    "Waiting to relaunch clients. RoALT keeps trying for up to {minutes} minutes. Last problem: {why}",
+                    minutes = RETRY_FOR.as_secs() / 60,
+                    why = why
+                ),
+            );
         }
         wait = if outage { outage_wait(tries) } else { retry_wait(tries) };
         tries += 1;
@@ -287,7 +337,15 @@ fn give_up(s: &App, r: &Rejoin, closed: bool, note: String) {
     s.tracker.give_up(&r.from, note);
 }
 
-async fn attempt(app: &AppHandle, s: &App, r: &Rejoin, user_id: Option<i64>, kills: u64, closed: &mut bool, parked: bool) -> Option<String> {
+async fn attempt(
+    app: &AppHandle,
+    s: &App,
+    r: &Rejoin,
+    user_id: Option<i64>,
+    kills: u64,
+    closed: &mut bool,
+    parked: bool,
+) -> Option<String> {
     let v = s.db.settings().unwrap_or_else(|e| {
         log::warn!("auto-rejoin of instance {}: could not read settings, using defaults: {e}", r.from);
         Settings::default()
@@ -297,17 +355,17 @@ async fn attempt(app: &AppHandle, s: &App, r: &Rejoin, user_id: Option<i64>, kil
     if over(*closed) {
         return None;
     }
-    let r = &Rejoin { cause: if *closed { r.cause } else { s.tracker.cause_of(&r.from).unwrap_or(r.cause) }, ..r.clone() };
-    let account = s
-        .db
-        .effective(r.account_id)
-        .inspect_err(|e| {
-            if !matches!(e, crate::error::AppError::NotFound) {
-                log::warn!("auto-rejoin: could not read account {}: {e}", r.account_id);
-            }
-        })
-        .ok()
-        .filter(|a| Some(a.user_id) == user_id);
+    let r =
+        &Rejoin { cause: if *closed { r.cause } else { s.tracker.cause_of(&r.from).unwrap_or(r.cause) }, ..r.clone() };
+    let account =
+        s.db.effective(r.account_id)
+            .inspect_err(|e| {
+                if !matches!(e, crate::error::AppError::NotFound) {
+                    log::warn!("auto-rejoin: could not read account {}: {e}", r.account_id);
+                }
+            })
+            .ok()
+            .filter(|a| Some(a.user_id) == user_id);
     let streamer = s.db.settings().is_ok_and(|v| v.streamer_mode);
     let name = account.as_ref().map_or_else(|| tr!("An account"), |a| shown_name(a, streamer));
     let rejoin = r.cause == CrashKind::Disconnect;
@@ -332,27 +390,27 @@ async fn attempt(app: &AppHandle, s: &App, r: &Rejoin, user_id: Option<i64>, kil
         if over(*closed) {
             return None;
         }
-        let hold = crate::launcher::update::update_hold(s, s.tracker.relaunches_open()).await;
+        let hold = update::update_hold(s, s.tracker.relaunches_open()).await;
         if over(*closed) {
             return None;
         }
         if let Some(hold) = hold {
             return Some(fleet_or_hold(app, s, hold));
         }
-        crate::launcher::update::publish(app);
+        update::publish(app);
         let check = crate::launcher::launch_check(s, r.account_id, &target).await;
         if over(*closed) {
             return None;
         }
         if let Err(e) = check {
-            if let Err(e) = commands::record_cookie_error(app, s, r.account_id, &e) {
+            if let Err(e) = commands::sign_in::record_cookie_error(app, s, r.account_id, &e) {
                 log::warn!("auto-{again}: could not record account {}'s cookie problem: {e}", r.account_id);
             }
             return failed(app, account.as_ref(), r.account_id, &name, rejoin, &e);
         }
     }
     let _turn = TURN.lock().await;
-    let wait_until = Instant::now() + crate::launcher::update::INSTALL_TIMEOUT;
+    let wait_until = Instant::now() + update::INSTALL_TIMEOUT;
     let busy = loop {
         let busy = s.bulk.begin_rejoin();
         if busy.is_none() || !s.update.installing() || s.bulk.kills() != kills || Instant::now() > wait_until {
@@ -365,7 +423,7 @@ async fn attempt(app: &AppHandle, s: &App, r: &Rejoin, user_id: Option<i64>, kil
         return None;
     }
     if s.update.installing() {
-        return Some(commands::installing());
+        return Some(commands::launching::installing());
     }
     if let Some((why, passes, notify_discord)) = skip_reason(s, r, account.as_ref(), busy.is_none()) {
         if passes {
@@ -412,18 +470,27 @@ async fn attempt(app: &AppHandle, s: &App, r: &Rejoin, user_id: Option<i64>, kil
         give_up(s, r, *closed, note);
         commands::instances_changed(app);
         notice(app, true, text);
-        crate::activity::record(app, Some(r.account_id), Some(&r.from), ActivityKind::Breaker, Some(&format!("{n}/{} min", v.breaker_window_min)));
+        crate::activity::record(
+            app,
+            Some(r.account_id),
+            Some(&r.from),
+            ActivityKind::Breaker,
+            Some(&format!("{n}/{} min", v.breaker_window_min)),
+        );
         if !account.as_ref().is_some_and(|a| a.discord_muted) {
             let name = crate::discord::name_of(account.as_ref(), r.account_id);
-            crate::discord::notify(app, crate::discord::Event::Breaker { name, count: n, window_min: v.breaker_window_min });
+            crate::discord::notify(
+                app,
+                &[r.account_id],
+                crate::discord::Event::Breaker { name, count: n, window_min: v.breaker_window_min },
+            );
         }
         return None;
     }
     *closed |= open(s);
     if let Some((pid, started)) = s.tracker.mark_restart(&r.from, Some(r.cause)) {
         let grace = Duration::from_secs(u64::from(v.close_grace_s));
-        let ended =
-            tauri::async_runtime::spawn_blocking(move || crate::instances::process::close(pid, started, false, grace)).await;
+        let ended = tauri::async_runtime::spawn_blocking(move || process::close(pid, started, false, grace)).await;
         if let Ok(Err(e)) | Err(e) = ended.map_err(|e| crate::error::AppError::Internal(e.to_string())) {
             log::warn!("auto-{again}: closing instance {} failed: {e}", r.from);
             s.tracker.clear_closing(&r.from);
@@ -450,16 +517,10 @@ async fn attempt(app: &AppHandle, s: &App, r: &Rejoin, user_id: Option<i64>, kil
         return None;
     }
     let fps_cap = s.tracker.get(&r.from).and_then(|i| i.fps_cap);
-    match commands::launch_tracked(app, s, r.account_id, target, None, fps_cap, !*closed, None).await {
+    match commands::launching::launch_tracked(app, s, r.account_id, target, None, fps_cap, !*closed, None).await {
         Ok((_, inst)) if !s.tracker.is_relaunching(&r.from) => {
             log::debug!("auto-{again} of instance {} dropped during the launch: closing {}", r.from, inst.id);
-            if let Some((pid, started)) = s.tracker.mark_closing(&inst.id) {
-                match tauri::async_runtime::spawn_blocking(move || crate::instances::process::close(pid, started, true, Duration::ZERO)).await {
-                    Ok(Ok(())) => {}
-                    Ok(Err(e)) => log::warn!("could not close client {pid} started during close all: {e}"),
-                    Err(e) => log::warn!("close of client {pid} started during close all failed: {e}"),
-                }
-            }
+            commands::instances::close_started(s, &inst.id).await;
             None
         }
         Ok((_, inst)) => {
@@ -467,11 +528,23 @@ async fn attempt(app: &AppHandle, s: &App, r: &Rejoin, user_id: Option<i64>, kil
             s.tracker.set_rejoins(&inst.id, r.rejoins, &r.target);
             s.tracker.carry_session(&inst.id, &r.from);
             commands::instances_changed(app);
-            log::info!("auto-{again} ({}/{} in the window): instance {} relaunched as {}", n + 1, v.breaker_max, r.from, inst.id);
-            crate::activity::record(app, Some(r.account_id), Some(&inst.id), ActivityKind::Restart, Some(r.cause.as_str()));
+            log::info!(
+                "auto-{again} ({}/{} in the window): instance {} relaunched as {}",
+                n + 1,
+                v.breaker_max,
+                r.from,
+                inst.id
+            );
+            crate::activity::record(
+                app,
+                Some(r.account_id),
+                Some(&inst.id),
+                ActivityKind::Restart,
+                Some(r.cause.as_str()),
+            );
             if !parked && !account.as_ref().is_some_and(|a| a.discord_muted) {
                 let name = crate::discord::name_of(account.as_ref(), r.account_id);
-                crate::discord::notify(app, crate::discord::Event::Restart { name, cause: r.cause });
+                crate::discord::notify(app, &[r.account_id], crate::discord::Event::Restart { name, cause: r.cause });
             }
             None
         }
@@ -487,20 +560,24 @@ fn fleet_or_hold(app: &AppHandle, s: &App, hold: String) -> String {
     if !s.db.settings().is_ok_and(|v| v.restart_fleet_for_updates) {
         return hold;
     }
-    let c = crate::launcher::update::client(s);
+    let c = update::client(s);
     let list = s.tracker.list();
     let loading = list.iter().filter(|i| matches!(i.state, InstanceState::Starting | InstanceState::Joining)).count();
     let tracked_live = list.iter().filter(|i| i.state != InstanceState::Exited).count();
-    let roblox_running = super::process::roblox_processes().len().saturating_sub(super::process::idle_tray_copies().len());
+    let roblox_running =
+        super::process::roblox_processes().len().saturating_sub(super::process::idle_tray_copies().len());
     let held = list.iter().any(|i| i.held && i.state != InstanceState::Exited);
-    let busy = held || s.bulk.any_busy() || s.update.installing() || s.self_update.installing() || s.update.restarting_fleet();
+    let busy =
+        held || s.bulk.any_busy() || s.update.installing() || s.self_update.installing() || s.update.restarting_fleet();
     let tried = s.update.fleet_tried(c.latest.as_deref());
-    let gate = |away| crate::launcher::update::may_restart_fleet(true, &c, tracked_live, roblox_running, loading, away, busy, tried);
+    let gate = |away| update::may_restart_fleet(true, &c, tracked_live, roblox_running, loading, away, busy, tried);
     if gate(crate::session::locked() || super::afk::user_idle_ms() >= AWAY_MS) {
-        tauri::async_runtime::spawn(crate::launcher::update::restart_fleet(app.clone()));
+        tauri::async_runtime::spawn(update::restart_fleet(app.clone()));
         tr!("Roblox has an update: restarting every client for it.")
     } else if gate(true) {
-        tr!("Roblox has an update. Once nobody has used this PC for 10 minutes, RoALT closes every client, updates Roblox and starts them again.")
+        tr!(
+            "Roblox has an update. Once nobody has used this PC for 10 minutes, RoALT closes every client, updates Roblox and starts them again."
+        )
     } else {
         hold
     }
@@ -510,10 +587,15 @@ fn effective_target(r: &Rejoin, same_server: bool) -> LaunchTarget {
     if let Some(rescue) = &r.rescue {
         return rescue.clone();
     }
-    if same_server && r.cause == CrashKind::Disconnect && let Some(server) = &r.last_server {
+    if same_server
+        && r.cause == CrashKind::Disconnect
+        && let Some(server) = &r.last_server
+    {
         return server.clone();
     }
-    if r.fallback_place && let LaunchTarget::Server { place_id, .. } = &r.target {
+    if r.fallback_place
+        && let LaunchTarget::Server { place_id, .. } = &r.target
+    {
         return LaunchTarget::Place { place_id: *place_id, launch_data: None };
     }
     r.target.clone()
@@ -523,12 +605,18 @@ fn record_gave_up(app: &AppHandle, account: Option<&AccountSummary>, account_id:
     crate::activity::record(app, Some(account_id), None, ActivityKind::GaveUp, Some(&reason));
     if !account.is_some_and(|a| a.discord_muted) {
         let name = crate::discord::name_of(account, account_id);
-        crate::discord::notify(app, crate::discord::Event::GaveUp { name, reason });
+        crate::discord::notify(app, &[account_id], crate::discord::Event::GaveUp { name, reason });
     }
 }
 
-// Roblox missing counts as passing: its updater swaps the install, and that closes clients too.
-fn failed(app: &AppHandle, account: Option<&AccountSummary>, account_id: i64, name: &str, rejoin: bool, e: &AppError) -> Option<String> {
+fn failed(
+    app: &AppHandle,
+    account: Option<&AccountSummary>,
+    account_id: i64,
+    name: &str,
+    rejoin: bool,
+    e: &AppError,
+) -> Option<String> {
     let why = e.message();
     if e.temporary() || crate::launcher::client::find().is_err() {
         return Some(why);
@@ -664,10 +752,15 @@ fn skip_reason(s: &App, r: &Rejoin, account: Option<&AccountSummary>, batch: boo
     let busy = |i: &Instance| {
         i.id != r.from
             && i.account_id == r.account_id
-            && matches!(i.state, InstanceState::Starting | InstanceState::Joining | InstanceState::InGame)
+            && (i.state.arrived() || matches!(i.state, InstanceState::Starting | InstanceState::Joining))
     };
     let others = |i: &Instance| i.id != r.from && i.state != InstanceState::Exited;
-    if !s.db.settings().inspect_err(|e| log::warn!("auto-rejoin of instance {}: could not read settings: {e}", r.from)).is_ok_and(|v| wanted(s, &v, r)) {
+    if !s
+        .db
+        .settings()
+        .inspect_err(|e| log::warn!("auto-rejoin of instance {}: could not read settings: {e}", r.from))
+        .is_ok_and(|v| wanted(s, &v, r))
+    {
         Some((
             match r.cause {
                 CrashKind::Disconnect => tr!("auto-rejoin was turned off"),
@@ -694,176 +787,8 @@ fn skip_reason(s: &App, r: &Rejoin, account: Option<&AccountSummary>, batch: boo
     } else if s.tracker.list().iter().any(busy) {
         Some((tr!("it already has a client running"), false, false))
     } else if !s.multi.is_active() && s.tracker.list().iter().any(others) {
-        // Without the multi-instance lock the new client would replace the running one.
         Some((tr!("another client is running and multi-instance is off"), false, true))
     } else {
         None
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_back_off_waits_at_least_90_seconds() {
-        let base = Duration::from_secs(12);
-        assert_eq!(first_wait(Policy::BackOff, base), BACK_OFF);
-        assert_eq!(first_wait(Policy::BackOff, Duration::from_secs(120)), Duration::from_secs(120));
-        assert_eq!(first_wait(Policy::Rejoin, base), base);
-        assert_eq!(first_wait(Policy::ToPlace, base), base);
-    }
-
-    #[test]
-    fn the_breaker_counts_relaunches_within_the_window() {
-        let t0: i64 = 1_700_000_000_000;
-        let min: i64 = 60_000;
-        let window = 10 * min;
-        let mut times = VecDeque::new();
-        assert_eq!(recent_ms(&mut times, t0, window), 0);
-        for m in [0, 4, 8] {
-            times.push_back(t0 + m * min);
-        }
-        assert_eq!(recent_ms(&mut times, t0 + 9 * min, window), 3, "3 in 10 minutes: a breaker of 3 trips");
-        assert_eq!(recent_ms(&mut times, t0 + 10 * min, window), 2);
-        assert_eq!(recent_ms(&mut times, t0 + 14 * min, window), 1);
-        assert_eq!(times.front(), Some(&(t0 + 8 * min)));
-        assert_eq!(recent_ms(&mut times, t0 + 60 * min, window), 0);
-        assert!(times.is_empty());
-    }
-
-    #[test]
-    fn persisted_breaker_round_trips_and_prunes_old_entries() {
-        let now: i64 = 1_700_000_000_000;
-        let entries = vec![
-            (1, VecDeque::from([now - 20_000, now - 5_000])),
-            (2, VecDeque::from([now - 100_000])),
-        ];
-        let json = encode_recent(&entries, now, 30_000);
-        let decoded = decode_recent(&json);
-        assert_eq!(decoded.len(), 1);
-        assert_eq!(decoded[0].0, 1);
-        assert_eq!(decoded[0].1, VecDeque::from([now - 20_000, now - 5_000]));
-        assert!(decode_recent("not valid json").is_empty());
-    }
-
-    #[test]
-    fn retries_slow_down_to_two_minutes() {
-        let secs: Vec<u64> = [0, 1, 2, 3, 4, 40].map(|t| retry_wait(t).as_secs()).to_vec();
-        assert_eq!(secs, [15, 30, 60, 120, 120, 120]);
-        assert!(RETRY_FOR > 10 * retry_wait(3));
-    }
-
-    #[test]
-    fn an_outage_slows_retries_and_lifts_the_hour_limit() {
-        let secs: Vec<u64> = [0, 1, 2, 3, 4].map(|t| outage_wait(t).as_secs()).to_vec();
-        assert_eq!(secs, [60, 120, 300, 600, 600]);
-        let min = |m: u64| Duration::from_secs(m * 60);
-        assert!(gives_up(min(61), min(61)));
-        assert!(!gives_up(min(120), min(1)));
-        assert!(!gives_up(min(180), min(59)));
-        assert!(gives_up(min(180), min(61)));
-        assert!(gives_up(OUTAGE_MAX, Duration::ZERO));
-    }
-
-    #[test]
-    fn a_wave_needs_three_accounts_within_30_seconds() {
-        let t0 = Instant::now();
-        let at = |s: u64| t0 + Duration::from_secs(s);
-        let mut one: VecDeque<(Instant, i64)> = [(at(0), 1), (at(1), 1), (at(2), 1)].into();
-        assert_eq!(wave(&mut one, at(2)), 1);
-        let mut three: VecDeque<(Instant, i64)> = [(at(0), 1), (at(15), 2), (at(30), 3)].into();
-        assert_eq!(wave(&mut three, at(30)), WAVE_K);
-        let mut spread: VecDeque<(Instant, i64)> = [(at(0), 1), (at(15), 2), (at(31), 3)].into();
-        assert_eq!(wave(&mut spread, at(31)), 2);
-        assert_eq!(spread.len(), 2, "the old drop is forgotten");
-    }
-
-    #[test]
-    fn an_outage_forgets_only_its_own_relaunches() {
-        let mut entries = vec![(1, VecDeque::from([100, 200, 300])), (2, VecDeque::from([50]))];
-        drop_since(&mut entries, 200);
-        assert_eq!(entries, vec![(1, VecDeque::from([100])), (2, VecDeque::from([50]))]);
-    }
-
-    #[test]
-    fn says_it_is_waiting_once_per_outage_not_once_per_client() {
-        let t0 = Instant::now();
-        assert!(say_waiting(t0));
-        assert!(!say_waiting(t0 + Duration::from_secs(1)));
-        assert!(!say_waiting(t0 + WAITING_SAY_EVERY - Duration::from_secs(1)));
-        assert!(say_waiting(t0 + WAITING_SAY_EVERY));
-    }
-
-    #[test]
-    fn only_what_can_pass_by_itself_is_tried_again() {
-        let passing = [AppError::Network("x".into()), AppError::RateLimited(5), AppError::Roblox("HTTP 503".into()), AppError::Roblox("no ticket".into()), AppError::Locked, AppError::Wait("x".into()), AppError::Busy("x".into())];
-        for e in passing {
-            assert!(e.temporary(), "{e}");
-        }
-        for e in [AppError::CookieInvalid, AppError::Challenge, AppError::BoundSessionRequired, AppError::NotFound, AppError::Invalid("x".into()), AppError::Roblox("HTTP 403".into())] {
-            assert!(!e.temporary(), "{e}");
-        }
-    }
-
-    #[test]
-    fn an_unlocked_account_cools_down_for_a_day() {
-        let list = [(7, 1_000), (8, 0)];
-        assert!(cooling(&list, 7, 1_000 + RECENT_KEEP_MS - 1));
-        assert!(!cooling(&list, 7, 1_000 + RECENT_KEEP_MS));
-        assert!(!cooling(&list, 9, 1_000));
-    }
-
-    #[test]
-    fn the_backoff_doubles_and_is_capped() {
-        assert_eq!(backoff(6_000, 0), 6_000);
-        assert_eq!(backoff(6_000, 1), 12_000);
-        assert_eq!(backoff(6_000, 3), 48_000);
-        assert_eq!(backoff(6_000, 40), backoff(6_000, 16));
-        assert_eq!(backoff(u32::MAX, 1), u32::MAX, "saturates");
-        assert!((59_000..=61_000).contains(&jittered(backoff(6_000, 5)).as_millis()));
-    }
-
-    #[test]
-    fn server_rejoin_falls_back_to_place_when_flagged() {
-        let srv = LaunchTarget::Server { place_id: 1818, job_id: "job-1".into() };
-        let r = |target: &LaunchTarget, fallback_place| Rejoin {
-            from: "i".into(),
-            account_id: 1,
-            target: target.clone(),
-            rejoins: 1,
-            cause: CrashKind::Disconnect,
-            fallback_place,
-            policy: Policy::Rejoin,
-            last_server: None,
-            rescue: None,
-            outage: false,
-        };
-        assert_eq!(effective_target(&r(&srv, false), false), srv);
-        assert_eq!(effective_target(&r(&srv, true), true), LaunchTarget::Place { place_id: 1818, launch_data: None });
-        let place = LaunchTarget::Place { place_id: 1818, launch_data: Some("hi".into()) };
-        assert_eq!(effective_target(&r(&place, true), false), place, "non-Server targets stay untouched");
-
-        let last = LaunchTarget::Server { place_id: 1818, job_id: "job-2".into() };
-        let lost = Rejoin { last_server: Some(last.clone()), ..r(&place, true) };
-        assert_eq!(effective_target(&lost, true), last, "the account opted in");
-        assert_eq!(effective_target(&lost, false), place);
-        assert_eq!(effective_target(&Rejoin { cause: CrashKind::Crash, ..lost.clone() }, true), place, "a crash keeps its target");
-
-        let siblings = LaunchTarget::Server { place_id: 1919, job_id: "job-3".into() };
-        let rescued = Rejoin { rescue: Some(siblings.clone()), ..lost };
-        assert_eq!(effective_target(&rescued, true), siblings, "a failed teleport follows its siblings first");
-        assert_eq!(effective_target(&Rejoin { last_server: None, ..rescued }, false), siblings);
-    }
-
-    #[test]
-    fn disconnects_follow_auto_rejoin_and_the_rest_auto_restart() {
-        let v = |auto_rejoin, auto_restart_on_crash| Settings { auto_rejoin, auto_restart_on_crash, ..Settings::default() };
-        assert!(enabled(&v(true, false), CrashKind::Disconnect));
-        assert!(!enabled(&v(true, false), CrashKind::Crash) && !enabled(&v(true, false), CrashKind::Hang));
-        assert!(enabled(&v(false, true), CrashKind::Crash) && enabled(&v(false, true), CrashKind::Hang));
-        assert!(!enabled(&v(false, true), CrashKind::Disconnect));
-        assert!(!enabled(&v(true, true), CrashKind::Mem));
-        assert!(enabled(&Settings { mem_restart_mb: 4_096, ..Settings::default() }, CrashKind::Mem));
     }
 }

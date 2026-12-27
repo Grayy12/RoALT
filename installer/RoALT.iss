@@ -4,7 +4,6 @@
 #ifndef AppVersion
   #error Pass /DAppVersion=x.y.z, or build with scripts\build-installer.ps1
 #endif
-; VersionInfoVersion must be numeric.
 #ifndef AppNumVersion
   #define AppNumVersion AppVersion
 #endif
@@ -19,13 +18,11 @@ AppVersion={#AppVersion}
 AppPublisher=inspectsoftware
 AppPublisherURL=https://github.com/inspectsoftware/RoALT
 VersionInfoVersion={#AppNumVersion}
-; Per-user: {autopf} is %LOCALAPPDATA%\Programs.
 DefaultDirName={autopf}\RoALT
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-; Windows 10 1809, the oldest Windows Tauri 2 supports.
 MinVersion=10.0.17763
 WizardStyle=modern dynamic windows11
 SetupIconFile=..\src-tauri\icons\icon.ico
@@ -136,7 +133,6 @@ Filename: "{app}\RoALT.exe"; Flags: nowait; Check: Relaunch
 const
   WebView2Key = 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
   WebView2Download = 'https://go.microsoft.com/fwlink/p/?LinkId=2124703';
-  { tauri-plugin-single-instance holds <identifier>-sim while RoALT runs. }
   RunningMutex = 'com.inspectsoftware.roalt-sim';
 
 function HasWebView2(Root: Integer): Boolean;
@@ -146,7 +142,6 @@ begin
   Result := RegQueryStringValue(Root, WebView2Key, 'pv', Version) and (Version <> '') and (Version <> '0.0.0.0');
 end;
 
-{ The machine-wide runtime (HKLM32 is WOW6432Node) or a per-user one. }
 function WebView2Installed: Boolean;
 begin
   Result := HasWebView2(HKLM32) or HasWebView2(HKCU);
@@ -214,7 +209,6 @@ begin
   Where := FmtMessage(CustomMessage('UninstallWhere'), [Data]);
   if FileExists(Data + '\location.json') and not FileExists(Data + '\roalt.db') then
     Where := FmtMessage(CustomMessage('UninstallWhereMoved'), [Data]);
-  { TaskDialogMsgBox has no default-button flag: the first button is the default. }
   if TaskDialogMsgBox(CustomMessage('UninstallDeleteTitle'),
       Where + ' ' + CustomMessage('UninstallNotAffected'),
       mbConfirmation, MB_YESNO, [CustomMessage('UninstallKeep'), CustomMessage('UninstallDelete')], 0) = IDNO then begin

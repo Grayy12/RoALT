@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { api, type AccountSummary, type Group } from "../../api";
 import { groupColor, qk, removeLater, useSaveGroup } from "../../data";
 import { fmtNum, t } from "../../i18n";
+import { anchorStyle } from "../../ui/anchorFallback";
 import { Chip } from "../../ui/Bits";
 import { Button, IconButton } from "../../ui/Button";
 import { Num } from "../../ui/motion";
@@ -14,7 +15,12 @@ const EDITOR = "acc-group-editor";
 const anchorOf = (id: number | "new") => `--acc-group-${id}`;
 const editor = () => document.getElementById(EDITOR);
 
-export function GroupChips({ groups, accounts, active, onPick }: {
+export function GroupChips({
+  groups,
+  accounts,
+  active,
+  onPick,
+}: {
   groups: Group[];
   accounts: AccountSummary[];
   active: number | null;
@@ -54,19 +60,29 @@ export function GroupChips({ groups, accounts, active, onPick }: {
 
   return (
     <>
-      <div ref={chips} className="scroll flex-[1_1_320px] min-w-0 flex flex-wrap items-center gap-2 max-h-[124px] p-1 -m-1">
-        <Chip pressed={active === null} onClick={() => onPick(null)}>{t("accounts.filter.all")}</Chip>
+      <div
+        ref={chips}
+        className="scroll flex-[1_1_320px] min-w-0 flex flex-wrap items-center gap-2 max-h-[124px] p-1 -m-1"
+      >
+        <Chip pressed={active === null} onClick={() => onPick(null)}>
+          {t("accounts.filter.all")}
+        </Chip>
         {groups.map((g) => (
           <span
             key={g.id}
             className="acc-chip relative inline-flex"
-            style={{ anchorName: anchorOf(g.id) }}
+            style={anchorStyle(anchorOf(g.id))}
             onContextMenu={(e) => {
               e.preventDefault();
               setEditing(g.id);
             }}
           >
-            <Chip pressed={active === g.id} dot={groupColor(g)} className="pe-10" onClick={() => onPick(active === g.id ? null : g.id)}>
+            <Chip
+              pressed={active === g.id}
+              dot={groupColor(g)}
+              className="pe-10"
+              onClick={() => onPick(active === g.id ? null : g.id)}
+            >
               <span className="max-w-[180px] truncate">{g.name}</span>
               <span className="acc-chip-count absolute end-3.5 text-fg-3 font-normal tabular-nums">
                 <Num value={counts.get(g.id) ?? 0} format={(v) => fmtNum(Math.round(v))} />
@@ -84,8 +100,15 @@ export function GroupChips({ groups, accounts, active, onPick }: {
             />
           </span>
         ))}
-        <span className="inline-flex" style={{ anchorName: anchorOf("new") }}>
-          <Button size="md" variant="ghost" icon="plus" aria-haspopup="dialog" aria-expanded={editing === "new"} onClick={() => setEditing("new")}>
+        <span className="inline-flex" style={anchorStyle(anchorOf("new"))}>
+          <Button
+            size="md"
+            variant="ghost"
+            icon="plus"
+            aria-haspopup="dialog"
+            aria-expanded={editing === "new"}
+            onClick={() => setEditing("new")}
+          >
             {t("accounts.groups.newEllipsis")}
           </Button>
         </span>
@@ -118,12 +141,21 @@ export function GroupChips({ groups, accounts, active, onPick }: {
         )}
       </Popover>
 
-      <GroupDefaultsDialog group={defaultsOpen ? (groups.find((g) => g.id === defaultsOf?.id) ?? null) : null} onClose={() => setDefaultsOpen(false)} />
+      <GroupDefaultsDialog
+        group={defaultsOpen ? (groups.find((g) => g.id === defaultsOf?.id) ?? null) : null}
+        onClose={() => setDefaultsOpen(false)}
+      />
     </>
   );
 }
 
-function GroupEditor({ group, groups, onDone, onDefaults, onDelete }: {
+function GroupEditor({
+  group,
+  groups,
+  onDone,
+  onDefaults,
+  onDelete,
+}: {
   group?: Group;
   groups: Group[];
   onDone: () => void;
@@ -160,7 +192,11 @@ function GroupEditor({ group, groups, onDone, onDefaults, onDelete }: {
           setError(null);
         }}
       />
-      {error && <p id={`${EDITOR}-error`} role="alert" className="text-[13px] text-attention -mt-1">{error}</p>}
+      {error && (
+        <p id={`${EDITOR}-error`} role="alert" className="text-[13px] text-attention -mt-1">
+          {error}
+        </p>
+      )}
       <div className="flex flex-wrap gap-2" role="group" aria-label={t("accounts.groups.colour")}>
         {SWATCHES.map((c) => (
           <button
@@ -175,13 +211,24 @@ function GroupEditor({ group, groups, onDone, onDefaults, onDelete }: {
         ))}
       </div>
       {onDefaults && (
-        <Button size="md" variant="ghost" icon="sliders" className="self-start" aria-haspopup="dialog" onClick={onDefaults}>
+        <Button
+          size="md"
+          variant="ghost"
+          icon="sliders"
+          className="self-start"
+          aria-haspopup="dialog"
+          onClick={onDefaults}
+        >
           {t("groups.defaultsEllipsis")}
         </Button>
       )}
       <div className="flex items-center gap-2 pt-1">
-        {onDelete && <IconButton icon="trash" label={t("accounts.groups.delete")} className="acc-danger" onClick={onDelete} />}
-        <Button size="md" variant="ghost" className="ms-auto" onClick={onDone}>{t("common.cancel")}</Button>
+        {onDelete && (
+          <IconButton icon="trash" label={t("accounts.groups.delete")} className="acc-danger" onClick={onDelete} />
+        )}
+        <Button size="md" variant="ghost" className="ms-auto" onClick={onDone}>
+          {t("common.cancel")}
+        </Button>
         <Button size="md" variant="primary" type="submit" busy={save.isPending}>
           {group ? t("common.save") : t("accounts.groups.create")}
         </Button>

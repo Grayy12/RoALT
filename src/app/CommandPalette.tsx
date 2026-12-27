@@ -4,7 +4,7 @@ import { api, type AccountSummary, type Favourite, type GameInfo } from "../api"
 import { qk, useFavourites, useInstances } from "../data";
 import { t, type Key } from "../i18n";
 import { checkedToast } from "../features/accounts/shared";
-import { clientName } from "../features/dashboard/ClientCard";
+import { clientName } from "../features/dashboard/clientCard/clientName";
 import { useWindowTools } from "../features/dashboard/windowTools";
 import { recentPlaces } from "../features/launch/RecentGames";
 import { isRunning } from "../features/launch/Running";
@@ -36,7 +36,14 @@ const checkAll = (qc: QueryClient) => {
   }, toastError);
 };
 
-export default function CommandPalette({ accounts, onClose, onView, onPickFavourite, onAdd, onLock }: {
+export default function CommandPalette({
+  accounts,
+  onClose,
+  onView,
+  onPickFavourite,
+  onAdd,
+  onLock,
+}: {
   accounts: AccountSummary[];
   onClose: () => void;
   onView: (v: View) => void;
@@ -58,7 +65,18 @@ export default function CommandPalette({ accounts, onClose, onView, onPickFavour
   const accountById = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
   const words = q.trim();
   const settings = useMemo(
-    () => (words ? search(words, ctx).flatMap((g) => g.hits.map(({ row }): Item => ({ id: `setting:${row.id}`, kind: "setting", label: t(row.label), words, run: () => jumpTo(row.id) }))) : []),
+    () =>
+      words
+        ? search(words, ctx).flatMap((g) =>
+            g.hits.map(({ row }): Item => ({
+              id: `setting:${row.id}`,
+              kind: "setting",
+              label: t(row.label),
+              words,
+              run: () => jumpTo(row.id),
+            })),
+          )
+        : [],
     [words, ctx],
   );
   const places = useMemo(() => recentPlaces(playtime, RECENT), [playtime]);
@@ -69,7 +87,12 @@ export default function CommandPalette({ accounts, onClose, onView, onPickFavour
       ...(running.length
         ? [
             { id: "act:tile", kind: "action", label: t("dashboard.tile"), run: () => void tools.tile(false) },
-            { id: "act:minimize", kind: "action", label: t("dashboard.minimizeAll"), run: () => void tools.minimizeAll() },
+            {
+              id: "act:minimize",
+              kind: "action",
+              label: t("dashboard.minimizeAll"),
+              run: () => void tools.minimizeAll(),
+            },
             { id: "act:restore", kind: "action", label: t("dashboard.restoreAll"), run: () => void tools.restoreAll() },
           ]
         : []),
@@ -82,7 +105,12 @@ export default function CommandPalette({ accounts, onClose, onView, onPickFavour
         label: t("palette.show", { name: clientName(i, accountById.get(i.accountId)) }),
         run: () => void api.instanceShow(i.id, "focus").catch(toastError),
       })),
-      ...favourites.map((f): Item => ({ id: `fav:${f.id}`, kind: "favourite", label: f.name, run: () => onPickFavourite(f) })),
+      ...favourites.map((f): Item => ({
+        id: `fav:${f.id}`,
+        kind: "favourite",
+        label: f.name,
+        run: () => onPickFavourite(f),
+      })),
       ...places.map((p): Item => ({
         id: `recent:${p}`,
         kind: "recent",
@@ -92,7 +120,20 @@ export default function CommandPalette({ accounts, onClose, onView, onPickFavour
       })),
       ...settings,
     ];
-  }, [ctx.caps.mods, running, tools, onView, onAdd, qc, onLock, accountById, favourites, onPickFavourite, places, settings]);
+  }, [
+    ctx.caps.mods,
+    running,
+    tools,
+    onView,
+    onAdd,
+    qc,
+    onLock,
+    accountById,
+    favourites,
+    onPickFavourite,
+    places,
+    settings,
+  ]);
   const shown = useMemo(() => rank(items, q), [items, q]);
 
   const run = (i: number) => {
@@ -102,12 +143,7 @@ export default function CommandPalette({ accounts, onClose, onView, onPickFavour
   const box = useListbox(shown.length, run);
 
   return (
-    <dialog
-      {...modal}
-      className="dlg palette"
-      aria-label={t("palette.title")}
-      data-tauri-drag-region="false"
-    >
+    <dialog {...modal} className="dlg palette" aria-label={t("palette.title")} data-tauri-drag-region="false">
       <Input
         leading="search"
         role="combobox"
@@ -136,7 +172,11 @@ export default function CommandPalette({ accounts, onClose, onView, onPickFavour
           );
         })}
       </ul>
-      {!shown.length && <p role="status" className="px-4 pb-4 text-[13px] text-fg-2">{t("palette.empty")}</p>}
+      {!shown.length && (
+        <p role="status" className="px-4 pb-4 text-[13px] text-fg-2">
+          {t("palette.empty")}
+        </p>
+      )}
     </dialog>
   );
 }

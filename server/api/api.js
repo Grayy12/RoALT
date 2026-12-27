@@ -1,5 +1,19 @@
 import { newKey, wellFormed, displayOf } from "./keys.js";
-import { applyEvent, signatureOk, effectivePlan, equalText } from "./paddle.js";
+import { applyEvent, signatureOk, effectivePlan, equalText, LIVE_SUBSCRIPTION } from "./paddle.js";
+import {
+  Problem,
+  fail,
+  json,
+  readJson,
+  bearer,
+  byteLength,
+  b64url,
+  sha256,
+  sha256hex,
+  paddleApi,
+  billingLink,
+} from "./http.js";
+import { remote, rekey, cleanupRemote } from "./remote.js";
 
 const SECOND = 1000;
 const DAY = 86_400_000;
@@ -23,7 +37,6 @@ const RESULT_ID = /^[a-z2-7]{16}$/;
 const ESTIMATE_FIELDS = ["preset", "cpu", "gpu", "threads", "ram", "vram", "integrated"];
 const RESULTS_FIELDS = ["preset", "sort", "cpu", "gpu", "ram", "page"];
 const KEY_PARAMS = ["key", "api_key", "apikey", "access_token", "token"];
-const LIVE_SUBSCRIPTION = ["active", "trialing", "past_due", "paused"];
 const GITHUB_AUTHORIZE = "https://github.com/login/oauth/authorize";
 const GITHUB_TOKEN = "https://github.com/login/oauth/access_token";
 const GITHUB_API = "https://api.github.com";
@@ -42,6 +55,9 @@ const TITLES = {
   github_unavailable: "GitHub is not answering",
   paddle_unavailable: "Paddle is not answering",
   not_found: "Not found",
+  not_for_sale: "Remote Plus is not on sale yet",
+  not_plus: "This license has no active Remote Plus subscription",
+  pc_limit: "This license is already in use on its maximum number of PCs",
   no_subscription: "There is no subscription to change",
   subscription_active: "Cancel the subscription in the billing portal first",
   quota_exceeded: "The daily quota is used up",
@@ -52,47 +68,21 @@ const TITLES = {
   internal: "Internal error",
 };
 
-class Problem extends Error {
-  constructor(status, code, headers = {}, extra = {}) {
-    super(code);
-    this.status = status;
-    this.code = code;
-    this.headers = headers;
-    this.extra = extra;
-  }
-}
-
-const fail = (status, code, headers, extra) => {
-  throw new Problem(status, code, headers, extra);
-};
-
-const utf8 = new TextEncoder();
-
-function b64url(bytes) {
-  let s = "";
-  for (const b of bytes) s += String.fromCharCode(b);
-  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
 const randomToken = () => b64url(crypto.getRandomValues(new Uint8Array(32)));
-
-async function sha256(text) {
-  return new Uint8Array(await crypto.subtle.digest("SHA-256", utf8.encode(text)));
-}
-
-const sha256hex = async (text) => Array.from(await sha256(text), (b) => b.toString(16).padStart(2, "0")).join("");
-
-function json(status, body, headers = {}) {
-  return new Response(body === null ? null : JSON.stringify(body), {
-    status,
-    headers: { "content-type": "application/json", "cache-control": "no-store", ...headers },
-  });
-}
 
 function problem(error, origin) {
   return new Response(
-    JSON.stringify({ type: `${origin}/docs/#${error.code}`, title: TITLES[error.code] ?? error.code, status: error.status, code: error.code, ...error.extra }),
-    { status: error.status, headers: { "content-type": "application/problem+json", "cache-control": "no-store", ...error.headers } },
+    JSON.stringify({
+      type: `${origin}/docs/#${error.code}`,
+      title: TITLES[error.code] ?? error.code,
+      status: error.status,
+      code: error.code,
+      ...error.extra,
+    }),
+    {
+      status: error.status,
+      headers: { "content-type": "application/problem+json", "cache-control": "no-store", ...error.headers },
+    },
   );
 }
 
@@ -104,17 +94,8 @@ function cookie(request, name) {
   return "";
 }
 
-const setCookie = (name, value, maxAgeS) => `${name}=${value}; Path=/; Max-Age=${maxAgeS}; HttpOnly; Secure; SameSite=Lax`;
-
-async function readJson(request, max) {
-  const text = await request.text();
-  if (utf8.encode(text).length > max) fail(413, "too_large");
-  try {
-    const value = JSON.parse(text);
-    if (value && typeof value === "object" && !Array.isArray(value)) return value;
-  } catch {}
-  fail(400, "bad_request");
-}
+const setCookie = (name, value, maxAgeS) =>
+  `${name}=${value}; Path=/; Max-Age=${maxAgeS}; HttpOnly; Secure; SameSite=Lax`;
 
 const dayOf = (now) => new Date(now).toISOString().slice(0, 10);
 const secondsToMidnight = (now) => Math.ceil((DAY - (now % DAY)) / SECOND);
@@ -152,12 +133,15 @@ async function keyRow(env, hash, now) {
 }
 
 function refuseKeyInUrl(url) {
-  if (KEY_PARAMS.some((k) => url.searchParams.has(k)) || [...url.searchParams.values()].some((v) => /roalt_[0-9A-Za-z]{16}/.test(v))) fail(400, "key_in_url");
+  if (
+    KEY_PARAMS.some((k) => url.searchParams.has(k)) ||
+    [...url.searchParams.values()].some((v) => /roalt_[0-9A-Za-z]{16}/.test(v))
+  )
+    fail(400, "key_in_url");
 }
 
 async function authKey(request, env, now) {
-  const header = request.headers.get("authorization") ?? "";
-  const key = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+  const key = bearer(request);
   if (!wellFormed(key)) fail(401, "invalid_key");
   const hash = await sha256hex(key);
   const row = await keyRow(env, hash, now);
@@ -178,12 +162,14 @@ function canonical(source, fields) {
   return out.toString();
 }
 
-const fromParams = (params, fields) => canonical(Object.fromEntries(fields.filter((f) => params.has(f)).map((f) => [f, params.get(f)])), fields);
+const fromParams = (params, fields) =>
+  canonical(Object.fromEntries(fields.filter((f) => params.has(f)).map((f) => [f, params.get(f)])), fields);
 
 function estimateQuery(source) {
   const query = canonical(source, ESTIMATE_FIELDS);
   const p = new URLSearchParams(query);
-  if (!p.get("cpu") || !p.get("gpu") || !(Number(p.get("threads")) > 0) || !(Number(p.get("ram")) > 0)) fail(400, "bad_request");
+  if (!p.get("cpu") || !p.get("gpu") || !(Number(p.get("threads")) > 0) || !(Number(p.get("ram")) > 0))
+    fail(400, "bad_request");
   return query;
 }
 
@@ -192,7 +178,8 @@ const UPSTREAM = { bad_request: [400, "bad_request"], no_result: [404, "not_foun
 async function metered(request, env, ctx, now, cost, work) {
   const key = await authKey(request, env, now);
   const burst = await env.KEY_LIMIT.limit({ key: key.hash });
-  if (!burst.success) fail(429, "rate_limited", { "retry-after": String(BURST.window), ratelimit: `"burst";r=0;t=${BURST.window}` });
+  if (!burst.success)
+    fail(429, "rate_limited", { "retry-after": String(BURST.window), ratelimit: `"burst";r=0;t=${BURST.window}` });
   const limit = plans(env)[effectivePlan(key, now)].bench_day;
   const day = dayOf(now);
   const meter = meterOf(env, key.dev_id);
@@ -226,8 +213,12 @@ async function bench(request, env, ctx, now, url, path) {
     const body = await readJson(request, BODY_MAX);
     const list = body.queries;
     if (!Array.isArray(list) || list.length < 1 || list.length > MAX_BATCH) fail(400, "bad_request");
-    const queries = list.map((q) => (q && typeof q === "object" && !Array.isArray(q) ? estimateQuery(q) : fail(400, "bad_request")));
-    return metered(request, env, ctx, now, queries.length, async () => ({ estimates: await env.BENCH.estimates(queries) }));
+    const queries = list.map((q) =>
+      q && typeof q === "object" && !Array.isArray(q) ? estimateQuery(q) : fail(400, "bad_request"),
+    );
+    return metered(request, env, ctx, now, queries.length, async () => ({
+      estimates: await env.BENCH.estimates(queries),
+    }));
   }
   if (method === "GET" && path === "/v1/bench/results") {
     const perPage = url.searchParams.has("per_page") ? Number(url.searchParams.get("per_page")) : MAX_PAGE;
@@ -267,17 +258,23 @@ async function oauthStart(env, url) {
   target.searchParams.set("allow_signup", "true");
   return new Response(null, {
     status: 302,
-    headers: { location: target.toString(), "set-cookie": setCookie(OAUTH_COOKIE, `${state}.${verifier}`, OAUTH_MS / SECOND), "cache-control": "no-store" },
+    headers: {
+      location: target.toString(),
+      "set-cookie": setCookie(OAUTH_COOKIE, `${state}.${verifier}`, OAUTH_MS / SECOND),
+      "cache-control": "no-store",
+    },
   });
 }
 
 async function oauthCallback(request, env, url, now) {
   const clearOauth = setCookie(OAUTH_COOKIE, "", 0);
-  if (url.searchParams.get("error")) return new Response(null, { status: 303, headers: { location: "/portal/", "set-cookie": clearOauth } });
+  if (url.searchParams.get("error"))
+    return new Response(null, { status: 303, headers: { location: "/portal/", "set-cookie": clearOauth } });
   const [state, verifier] = cookie(request, OAUTH_COOKIE).split(".");
   const sent = url.searchParams.get("state") ?? "";
   const code = url.searchParams.get("code") ?? "";
-  if (!TOKEN.test(state ?? "") || !TOKEN.test(verifier ?? "") || !equalText(state, sent)) fail(400, "bad_state", { "set-cookie": clearOauth });
+  if (!TOKEN.test(state ?? "") || !TOKEN.test(verifier ?? "") || !equalText(state, sent))
+    fail(400, "bad_state", { "set-cookie": clearOauth });
   if (!/^[\x21-\x7e]{1,512}$/.test(code)) fail(400, "bad_code", { "set-cookie": clearOauth });
   const token = await githubJson(GITHUB_TOKEN, {
     method: "POST",
@@ -292,11 +289,19 @@ async function oauthCallback(request, env, url, now) {
   });
   const access = token.body?.access_token;
   if (typeof access !== "string" || !access) fail(400, "bad_code", { "set-cookie": clearOauth });
-  const headers = { authorization: `Bearer ${access}`, accept: "application/vnd.github+json", "user-agent": "roalt-api", "x-github-api-version": "2022-11-28" };
+  const headers = {
+    authorization: `Bearer ${access}`,
+    accept: "application/vnd.github+json",
+    "user-agent": "roalt-api",
+    "x-github-api-version": "2022-11-28",
+  };
   const user = await githubJson(`${GITHUB_API}/user`, { headers });
   const emails = await githubJson(`${GITHUB_API}/user/emails`, { headers });
-  if (!user.ok || !Number.isSafeInteger(user.body?.id) || typeof user.body?.login !== "string") fail(400, "bad_code", { "set-cookie": clearOauth });
-  const email = Array.isArray(emails.body) ? emails.body.find((e) => e?.primary && e?.verified && typeof e.email === "string")?.email : undefined;
+  if (!user.ok || !Number.isSafeInteger(user.body?.id) || typeof user.body?.login !== "string")
+    fail(400, "bad_code", { "set-cookie": clearOauth });
+  const email = Array.isArray(emails.body)
+    ? emails.body.find((e) => e?.primary && e?.verified && typeof e.email === "string")?.email
+    : undefined;
   if (!email) fail(403, "no_verified_email", { "set-cookie": clearOauth });
   const dev = await env.DB.prepare(
     "INSERT INTO developers (id, gh_id, gh_login, email, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (gh_id) DO UPDATE SET gh_login = excluded.gh_login, email = excluded.email RETURNING id",
@@ -306,7 +311,11 @@ async function oauthCallback(request, env, url, now) {
   const session = randomToken();
   await env.DB.batch([
     env.DB.prepare("DELETE FROM sessions WHERE dev_id = ? AND exp <= ?").bind(dev.id, now),
-    env.DB.prepare("INSERT INTO sessions (hash, dev_id, exp) VALUES (?, ?, ?)").bind(await sha256hex(session), dev.id, now + SESSION_MS),
+    env.DB.prepare("INSERT INTO sessions (hash, dev_id, exp) VALUES (?, ?, ?)").bind(
+      await sha256hex(session),
+      dev.id,
+      now + SESSION_MS,
+    ),
   ]);
   const out = new Headers({ location: "/portal/", "cache-control": "no-store" });
   out.append("set-cookie", clearOauth);
@@ -318,7 +327,11 @@ async function signedIn(request, env, now) {
   const token = cookie(request, SESSION_COOKIE);
   if (!TOKEN.test(token)) fail(401, "signed_out");
   const hash = await sha256hex(token);
-  const dev = await env.DB.prepare("SELECT d.* FROM sessions s JOIN developers d ON d.id = s.dev_id WHERE s.hash = ? AND s.exp > ?").bind(hash, now).first();
+  const dev = await env.DB.prepare(
+    "SELECT d.* FROM sessions s JOIN developers d ON d.id = s.dev_id WHERE s.hash = ? AND s.exp > ?",
+  )
+    .bind(hash, now)
+    .first();
   if (!dev) fail(401, "signed_out");
   return { dev, hash };
 }
@@ -335,26 +348,16 @@ async function liveSubscription(env, devId) {
     .first();
 }
 
-async function paddleApi(env, path, init) {
-  let r;
-  try {
-    r = await fetch(`${env.PADDLE_API}${path}`, {
-      ...init,
-      headers: { authorization: `Bearer ${env.PADDLE_API_KEY}`, "content-type": "application/json", accept: "application/json" },
-    });
-  } catch {
-    fail(503, "paddle_unavailable");
-  }
-  if (!r.ok) fail(503, "paddle_unavailable");
-  return r.json();
-}
-
 async function me(env, dev, now) {
   const all = plans(env);
   const plan = effectivePlan(dev, now);
   const [keys, history, sub, today] = await Promise.all([
-    env.DB.prepare("SELECT display, name, created_at, revoked_at FROM keys WHERE dev_id = ? ORDER BY created_at DESC").bind(dev.id).all(),
-    env.DB.prepare("SELECT day, bench_calls FROM usage_daily WHERE dev_id = ? AND day >= ? ORDER BY day").bind(dev.id, dayOf(now - 30 * DAY)).all(),
+    env.DB.prepare("SELECT display, name, created_at, revoked_at FROM keys WHERE dev_id = ? ORDER BY created_at DESC")
+      .bind(dev.id)
+      .all(),
+    env.DB.prepare("SELECT day, bench_calls FROM usage_daily WHERE dev_id = ? AND day >= ? ORDER BY day")
+      .bind(dev.id, dayOf(now - 30 * DAY))
+      .all(),
     liveSubscription(env, dev.id),
     meterOf(env, dev.id)
       .used(dayOf(now))
@@ -368,9 +371,21 @@ async function me(env, dev, now) {
     limits: { benchPerDay: all[plan].bench_day, pcs: all[plan].pcs },
     today,
     history: history.results,
-    keys: keys.results.map((k) => ({ id: k.display, name: k.name, createdAt: new Date(k.created_at).toISOString(), revokedAt: k.revoked_at === null ? null : new Date(k.revoked_at).toISOString() })),
-    subscription: sub ? { status: sub.status, periodEnd: sub.period_end === null ? null : new Date(sub.period_end).toISOString() } : null,
-    plans: Object.fromEntries(Object.entries(all).map(([name, p]) => [name, { benchPerDay: p.bench_day, pcs: p.pcs, eur: p.eur ?? 0, price: p.price ?? null }])),
+    keys: keys.results.map((k) => ({
+      id: k.display,
+      name: k.name,
+      createdAt: new Date(k.created_at).toISOString(),
+      revokedAt: k.revoked_at === null ? null : new Date(k.revoked_at).toISOString(),
+    })),
+    subscription: sub
+      ? { status: sub.status, periodEnd: sub.period_end === null ? null : new Date(sub.period_end).toISOString() }
+      : null,
+    plans: Object.fromEntries(
+      Object.entries(all).map(([name, p]) => [
+        name,
+        { benchPerDay: p.bench_day, pcs: p.pcs, eur: p.eur ?? 0, price: p.price ?? null },
+      ]),
+    ),
     paddle: { environment: env.PADDLE_ENV, token: env.PADDLE_CLIENT_TOKEN, developerId: dev.id },
   };
 }
@@ -393,7 +408,11 @@ function keyName(value) {
 }
 
 async function revokeKey(env, devId, display, now) {
-  const result = await env.DB.prepare("UPDATE keys SET revoked_at = ? WHERE dev_id = ? AND display = ? AND revoked_at IS NULL").bind(now, devId, display).run();
+  const result = await env.DB.prepare(
+    "UPDATE keys SET revoked_at = ? WHERE dev_id = ? AND display = ? AND revoked_at IS NULL",
+  )
+    .bind(now, devId, display)
+    .run();
   if (!result.meta.changes) fail(404, "not_found");
   forgetKeyCache();
 }
@@ -420,7 +439,9 @@ async function portal(request, env, now, url, path) {
       return new Response(null, { status: 204 });
     }
     if (method === "POST" && keyPath[2]) {
-      const old = await env.DB.prepare("SELECT name FROM keys WHERE dev_id = ? AND display = ? AND revoked_at IS NULL").bind(dev.id, display).first();
+      const old = await env.DB.prepare("SELECT name FROM keys WHERE dev_id = ? AND display = ? AND revoked_at IS NULL")
+        .bind(dev.id, display)
+        .first();
       if (!old) fail(404, "not_found");
       await revokeKey(env, dev.id, display, now);
       const key = await createKey(env, dev.id, old.name, now);
@@ -435,25 +456,24 @@ async function portal(request, env, now, url, path) {
     if (!sub) fail(409, "no_subscription");
     await paddleApi(env, `/subscriptions/${encodeURIComponent(sub.paddle_sub)}`, {
       method: "PATCH",
-      body: JSON.stringify({ items: [{ price_id: target.price, quantity: 1 }], proration_billing_mode: "prorated_immediately" }),
+      body: JSON.stringify({
+        items: [{ price_id: target.price, quantity: 1 }],
+        proration_billing_mode: "prorated_immediately",
+      }),
     });
     return json(202, { plan: body.plan });
   }
   if (method === "POST" && path === "/v1/portal/billing") {
     if (!dev.paddle_customer) fail(409, "no_subscription");
     const sub = await liveSubscription(env, dev.id);
-    const answer = await paddleApi(env, `/customers/${encodeURIComponent(dev.paddle_customer)}/portal-sessions`, {
-      method: "POST",
-      body: JSON.stringify(sub ? { subscription_ids: [sub.paddle_sub] } : {}),
-    });
-    const link = answer?.data?.urls?.general?.overview;
-    if (typeof link !== "string" || !link.startsWith("https://")) fail(503, "paddle_unavailable");
-    return json(200, { url: link });
+    return json(200, { url: await billingLink(env, dev.paddle_customer, sub?.paddle_sub) });
   }
   if (method === "DELETE" && path === "/v1/portal/account") {
     if (await liveSubscription(env, dev.id)) fail(409, "subscription_active", {}, { billing: true });
     await env.DB.batch(
-      ["keys", "sessions", "usage_daily", "subscriptions"].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE dev_id = ?`).bind(dev.id)).concat(env.DB.prepare("DELETE FROM developers WHERE id = ?").bind(dev.id)),
+      ["keys", "sessions", "usage_daily", "subscriptions"]
+        .map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE dev_id = ?`).bind(dev.id))
+        .concat(env.DB.prepare("DELETE FROM developers WHERE id = ?").bind(dev.id)),
     );
     forgetKeyCache();
     await meterOf(env, dev.id)
@@ -461,17 +481,27 @@ async function portal(request, env, now, url, path) {
       .catch(() => {});
     return new Response(null, { status: 204, headers: { "set-cookie": setCookie(SESSION_COOKIE, "", 0) } });
   }
+  if (
+    path.startsWith("/v1/portal/admin/") &&
+    !String(env.ADMIN_GH_IDS ?? "")
+      .split(",")
+      .includes(String(dev.gh_id))
+  )
+    fail(404, "not_found");
+  if (method === "POST" && path === "/v1/portal/admin/remote/rekey") return rekey(request, env);
   if (method === "GET" && path === "/v1/portal/admin/orphans") {
-    if (!String(env.ADMIN_GH_IDS ?? "").split(",").includes(String(dev.gh_id))) fail(404, "not_found");
-    return json(200, { orphans: (await env.DB.prepare("SELECT * FROM paddle_orphans ORDER BY occurred_at DESC LIMIT 200").all()).results });
+    return json(200, {
+      orphans: (await env.DB.prepare("SELECT * FROM paddle_orphans ORDER BY occurred_at DESC LIMIT 200").all()).results,
+    });
   }
   fail(404, "not_found");
 }
 
 async function webhook(request, env, now) {
   const raw = await request.text();
-  if (utf8.encode(raw).length > WEBHOOK_MAX) fail(413, "too_large");
-  if (!(await signatureOk(env.PADDLE_WEBHOOK_SECRET, request.headers.get("paddle-signature"), raw, now))) fail(400, "bad_signature");
+  if (byteLength(raw) > WEBHOOK_MAX) fail(413, "too_large");
+  if (!(await signatureOk(env.PADDLE_WEBHOOK_SECRET, request.headers.get("paddle-signature"), raw, now)))
+    fail(400, "bad_signature");
   let event;
   try {
     event = JSON.parse(raw);
@@ -486,6 +516,7 @@ async function webhook(request, env, now) {
 
 export async function cleanup(env, now) {
   await env.DB.prepare("DELETE FROM sessions WHERE exp <= ?").bind(now).run();
+  await cleanupRemote(env, now);
 }
 
 export async function handle(request, env, ctx, now) {
@@ -493,9 +524,11 @@ export async function handle(request, env, ctx, now) {
   const path = url.pathname;
   try {
     if (path.startsWith("/v1/bench/")) return await bench(request, env, ctx, now, url, path);
+    if (path.startsWith("/v1/remote/")) return await remote(request, env, now, path);
     if (path.startsWith("/v1/portal/")) return await portal(request, env, now, url, path);
     if (request.method === "GET" && path === "/v1/auth/github") return await oauthStart(env, url);
-    if (request.method === "GET" && path === "/v1/auth/github/callback") return await oauthCallback(request, env, url, now);
+    if (request.method === "GET" && path === "/v1/auth/github/callback")
+      return await oauthCallback(request, env, url, now);
     if (request.method === "POST" && path === "/v1/paddle/webhook") return await webhook(request, env, now);
     fail(404, "not_found");
   } catch (error) {

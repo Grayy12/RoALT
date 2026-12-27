@@ -66,7 +66,9 @@ fn to_prune(names: &[String], keep: usize) -> Vec<String> {
 }
 
 fn names_in(folder: &Path) -> Vec<String> {
-    std::fs::read_dir(folder).map(|d| d.filter_map(|e| e.ok()?.file_name().into_string().ok()).collect()).unwrap_or_default()
+    std::fs::read_dir(folder)
+        .map(|d| d.filter_map(|e| e.ok()?.file_name().into_string().ok()).collect())
+        .unwrap_or_default()
 }
 
 fn last(s: &App) -> Option<AutoBackupLast> {
@@ -74,7 +76,8 @@ fn last(s: &App) -> Option<AutoBackupLast> {
 }
 
 fn password(s: &App) -> Result<Secret> {
-    let stored = s.db.setting_value(PASSWORD_KEY)?.ok_or_else(|| AppError::Invalid(tr!("Set up automatic backups first.")))?;
+    let stored =
+        s.db.setting_value(PASSWORD_KEY)?.ok_or_else(|| AppError::Invalid(tr!("Set up automatic backups first.")))?;
     s.vault.decrypt_secret(PASSWORD_AAD, &hex::decode(&stored).map_err(|_| AppError::Crypto)?)
 }
 
@@ -94,7 +97,9 @@ pub fn check_folder(folder: &str) -> Result<()> {
 
 pub fn configure(s: &App, cfg: AutoBackup, pw: Option<&str>) -> Result<()> {
     match pw {
-        Some(pw) => s.db.set_setting_value(PASSWORD_KEY, Some(&hex::encode(&s.vault.encrypt(PASSWORD_AAD, pw.as_bytes())?)))?,
+        Some(pw) => {
+            s.db.set_setting_value(PASSWORD_KEY, Some(&hex::encode(&s.vault.encrypt(PASSWORD_AAD, pw.as_bytes())?)))?
+        }
         None => {
             s.db.set_setting_value(PASSWORD_KEY, None)?;
             s.db.set_setting_value(LAST_KEY, None)?;
@@ -112,8 +117,15 @@ pub fn run(s: &App) -> Result<AutoBackupLast> {
     if let Err(e) = &written {
         log::warn!("automatic backup: {e}");
     }
-    let last = AutoBackupLast { at: now_ms(), bytes: *written.as_ref().unwrap_or(&0), error: written.err().map(|e| e.message()) };
-    s.db.set_setting_value(LAST_KEY, Some(&serde_json::to_string(&last).map_err(|e| AppError::Internal(e.to_string()))?))?;
+    let last = AutoBackupLast {
+        at: now_ms(),
+        bytes: *written.as_ref().unwrap_or(&0),
+        error: written.err().map(|e| e.message()),
+    };
+    s.db.set_setting_value(
+        LAST_KEY,
+        Some(&serde_json::to_string(&last).map_err(|e| AppError::Internal(e.to_string()))?),
+    )?;
     Ok(last)
 }
 
@@ -121,7 +133,7 @@ fn write(s: &App) -> Result<u64> {
     let cfg = s.db.settings()?.auto_backup;
     let pw = password(s)?;
     check_folder(&cfg.folder)?;
-    let payload = crate::commands::backup_payload(s)?;
+    let payload = crate::commands::backups::backup_payload(s)?;
     let path = Path::new(&cfg.folder).join(file_name(crate::cookie_export::local_now()));
     backup::write(&path, pw.expose(), &payload)?;
     for name in to_prune(&names_in(Path::new(&cfg.folder)), cfg.keep.max(1) as usize) {
@@ -134,9 +146,16 @@ fn write(s: &App) -> Result<u64> {
 
 pub fn test(s: &App) -> Result<BackupCounts> {
     let folder = PathBuf::from(s.db.settings()?.auto_backup.folder);
-    let newest = ours(&names_in(&folder)).last().map(|n| folder.join(n)).ok_or_else(|| AppError::Invalid(tr!("There's no automatic backup in that folder yet.")))?;
+    let newest = ours(&names_in(&folder))
+        .last()
+        .map(|n| folder.join(n))
+        .ok_or_else(|| AppError::Invalid(tr!("There's no automatic backup in that folder yet.")))?;
     let p = backup::read(&newest, password(s)?.expose())?;
-    Ok(BackupCounts { accounts: p.accounts.len() as u32, groups: p.groups.len() as u32, favourites: p.favourites.len() as u32 })
+    Ok(BackupCounts {
+        accounts: p.accounts.len() as u32,
+        groups: p.groups.len() as u32,
+        favourites: p.favourites.len() as u32,
+    })
 }
 
 pub fn reencrypt_password(s: &App, new_key: &[u8; 32]) -> Result<Option<String>> {
@@ -194,11 +213,12 @@ mod tests {
     fn the_password_survives_a_key_rotation() {
         let db = Db::open_in_memory().unwrap();
         let (v, _) = Vault::create().unwrap();
-        db.set_setting_value(PASSWORD_KEY, Some(&hex::encode(v.encrypt(PASSWORD_AAD, b"backup password").unwrap()))).unwrap();
+        db.set_setting_value(PASSWORD_KEY, Some(&hex::encode(v.encrypt(PASSWORD_AAD, b"backup password").unwrap())))
+            .unwrap();
         let (new_key, new_rec) = v.prepare_master_rotation(Some("strong master password")).unwrap();
         let blob = hex::decode(db.setting_value(PASSWORD_KEY).unwrap().unwrap()).unwrap();
         let rotated = hex::encode(v.reencrypt_with_key(&new_key, PASSWORD_AAD, &blob).unwrap());
-        db.commit_key_rotation(&new_rec, &[], &[], &[(PASSWORD_KEY, Some(rotated))]).unwrap();
+        db.commit_key_rotation(&new_rec, &[], &[], &[], &[(PASSWORD_KEY, Some(rotated))]).unwrap();
         v.commit_rotation(new_key, VaultMode::Master);
         let reopened = Vault::open(&db.vault_record().unwrap().unwrap()).unwrap();
         reopened.unlock(&new_rec, "strong master password").unwrap();

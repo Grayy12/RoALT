@@ -1,13 +1,12 @@
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { readFileSync } from "node:fs";
 import { handle, cleanup, forgetKeyCache } from "../api.js";
 import { newKey, wellFormed, displayOf, crc32 } from "../keys.js";
 import { MeterStore } from "../meter.js";
 import { hmacHex, signatureOk, effectivePlan } from "../paddle.js";
+import { d1, limiter } from "./fakes.mjs";
 
-const SCHEMA = readFileSync(new URL("../schema.sql", import.meta.url), "utf8");
 const T0 = Date.UTC(2026, 11, 15, 12);
 const DAY = 86_400_000;
 const ORIGIN = "https://api.test";
@@ -18,32 +17,6 @@ const PLANS = {
   pro: { bench_day: 50000, pcs: 50, eur: 29, price: "pri_pro" },
   scale: { bench_day: 250000, pcs: 500, eur: 99, price: "pri_scale" },
 };
-
-function d1() {
-  const db = new DatabaseSync(":memory:");
-  db.exec(SCHEMA);
-  const statement = (query, params = []) => ({
-    bind: (...next) => statement(query, next),
-    all: async () => ({ results: db.prepare(query).all(...params) }),
-    first: async () => db.prepare(query).get(...params) ?? null,
-    run: async () => ({ meta: { changes: Number(db.prepare(query).run(...params).changes) } }),
-    exec: () => db.prepare(query).run(...params),
-  });
-  return {
-    raw: db,
-    prepare: (query) => statement(query),
-    batch: async (statements) => {
-      db.exec("BEGIN");
-      try {
-        for (const s of statements) s.exec();
-        db.exec("COMMIT");
-      } catch (error) {
-        db.exec("ROLLBACK");
-        throw error;
-      }
-    },
-  };
-}
 
 function sqlite() {
   const db = new DatabaseSync(":memory:");
@@ -66,10 +39,12 @@ function meters() {
     get(id) {
       if (!stores.has(id)) stores.set(id, new MeterStore(sqlite()));
       const store = stores.get(id);
-      const guard = (fn) => async (...args) => {
-        if (ns.down) throw new Error("unreachable");
-        return fn(...args);
-      };
+      const guard =
+        (fn) =>
+        async (...args) => {
+          if (ns.down) throw new Error("unreachable");
+          return fn(...args);
+        };
       return {
         take: guard((_dev, day, n, limit) => store.take(day, n, limit)),
         give: guard((day, n) => store.give(day, n)),
@@ -79,16 +54,6 @@ function meters() {
     },
   };
   return ns;
-}
-
-function limiter(max) {
-  const seen = new Map();
-  return {
-    limit: async ({ key }) => {
-      seen.set(key, (seen.get(key) ?? 0) + 1);
-      return { success: seen.get(key) <= max };
-    },
-  };
 }
 
 function benchFake() {
@@ -137,6 +102,7 @@ beforeEach(() => {
     KEY_LIMIT: limiter(100),
     BENCH: benchFake(),
     PLANS,
+    REMOTE_PLUS: { month_price: "pri_remote", slot_days: 14 },
     GITHUB_CLIENT_ID: "Ov23test",
     GITHUB_CLIENT_SECRET: "gh-secret",
     PADDLE_ENV: "sandbox",
@@ -163,7 +129,8 @@ beforeEach(() => {
     }
     if (url.startsWith(env.PADDLE_API)) {
       paddleCalls.push([url, init.method, init.body ? JSON.parse(init.body) : null]);
-      if (url.includes("/portal-sessions")) return Response.json({ data: { urls: { general: { overview: "https://customer-portal.paddle.com/x" } } } });
+      if (url.includes("/portal-sessions"))
+        return Response.json({ data: { urls: { general: { overview: "https://customer-portal.paddle.com/x" } } } });
       return Response.json({ data: {} });
     }
     throw new Error(`unexpected fetch ${url}`);
@@ -181,7 +148,12 @@ async function call(method, path, { body, key, cookie, origin, headers = {}, now
   if (key) h.authorization = `Bearer ${key}`;
   if (cookie) h.cookie = cookie;
   if (origin) h.origin = origin;
-  const request = new Request(`${ORIGIN}${path}`, { method, headers: h, body: raw ?? (body === undefined ? undefined : JSON.stringify(body)), redirect: "manual" });
+  const request = new Request(`${ORIGIN}${path}`, {
+    method,
+    headers: h,
+    body: raw ?? (body === undefined ? undefined : JSON.stringify(body)),
+    redirect: "manual",
+  });
   const r = await handle(request, env, ctx, now);
   await Promise.all(waits);
   const text = await r.text();
@@ -222,7 +194,11 @@ const devId = () => env.DB.raw.prepare("SELECT id FROM developers").get().id;
 async function paddle(event, now = T0) {
   const raw = JSON.stringify(event);
   const ts = Math.floor(now / 1000);
-  return call("POST", "/v1/paddle/webhook", { raw, now, headers: { "paddle-signature": `ts=${ts};h1=${await hmacHex(SECRET, `${ts}:${raw}`)}` } });
+  return call("POST", "/v1/paddle/webhook", {
+    raw,
+    now,
+    headers: { "paddle-signature": `ts=${ts};h1=${await hmacHex(SECRET, `${ts}:${raw}`)}` },
+  });
 }
 
 const sub = (id, status, extra = {}) => ({
@@ -267,11 +243,16 @@ test("GitHub sign-in creates one developer, two devices keep two sessions", asyn
 test("sign-in refuses a bad state, no verified email, and a GitHub outage", async () => {
   const start = await call("GET", "/v1/auth/github");
   const oauth = cookieFrom(start.headers, "__Host-roalt_oauth");
-  const bad = await call("GET", "/v1/auth/github/callback?code=abc&state=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", { cookie: oauth });
+  const bad = await call("GET", "/v1/auth/github/callback?code=abc&state=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", {
+    cookie: oauth,
+  });
   assert.equal(bad.status, 400);
   assert.equal(bad.body.code, "bad_state");
   assert.equal(bad.headers.get("content-type"), "application/problem+json");
-  const replay = await call("GET", `/v1/auth/github/callback?code=abc&state=${new URL(start.headers.get("location")).searchParams.get("state")}`);
+  const replay = await call(
+    "GET",
+    `/v1/auth/github/callback?code=abc&state=${new URL(start.headers.get("location")).searchParams.get("state")}`,
+  );
   assert.equal(replay.body.code, "bad_state");
 
   github.emails = [{ email: "x@example.com", primary: true, verified: false }];
@@ -279,9 +260,13 @@ test("sign-in refuses a bad state, no verified email, and a GitHub outage", asyn
   github.emails = [{ email: "x@example.com", primary: true, verified: true }];
   github.down = true;
   const s2 = await call("GET", "/v1/auth/github");
-  const r = await call("GET", `/v1/auth/github/callback?code=abc&state=${new URL(s2.headers.get("location")).searchParams.get("state")}`, {
-    cookie: cookieFrom(s2.headers, "__Host-roalt_oauth"),
-  });
+  const r = await call(
+    "GET",
+    `/v1/auth/github/callback?code=abc&state=${new URL(s2.headers.get("location")).searchParams.get("state")}`,
+    {
+      cookie: cookieFrom(s2.headers, "__Host-roalt_oauth"),
+    },
+  );
   assert.equal(r.status, 503);
   assert.equal(r.body.code, "github_unavailable");
   const denied = await call("GET", "/v1/auth/github/callback?error=access_denied");
@@ -291,7 +276,11 @@ test("sign-in refuses a bad state, no verified email, and a GitHub outage", asyn
 test("session cookies are __Host-, HttpOnly, Secure, Lax, 30 days", async () => {
   const start = await call("GET", "/v1/auth/github");
   const oauth = cookieFrom(start.headers, "__Host-roalt_oauth");
-  const done = await call("GET", `/v1/auth/github/callback?code=abc&state=${new URL(start.headers.get("location")).searchParams.get("state")}`, { cookie: oauth });
+  const done = await call(
+    "GET",
+    `/v1/auth/github/callback?code=abc&state=${new URL(start.headers.get("location")).searchParams.get("state")}`,
+    { cookie: oauth },
+  );
   const line = done.headers.getSetCookie().find((c) => c.startsWith("__Host-roalt_session="));
   assert.match(line, /Path=\/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax/);
   assert.equal((await call("GET", "/v1/portal/me", { cookie: line.split(";")[0], now: T0 + 31 * DAY })).status, 401);
@@ -302,7 +291,10 @@ test("session cookies are __Host-, HttpOnly, Secure, Lax, 30 days", async () => 
 test("portal writes need the same Origin", async () => {
   const s = await signIn();
   assert.equal((await call("POST", "/v1/portal/keys", { cookie: s, body: { name: "x" } })).body.code, "bad_origin");
-  assert.equal((await call("POST", "/v1/portal/keys", { cookie: s, origin: "https://evil.test", body: { name: "x" } })).status, 403);
+  assert.equal(
+    (await call("POST", "/v1/portal/keys", { cookie: s, origin: "https://evil.test", body: { name: "x" } })).status,
+    403,
+  );
   assert.equal((await call("GET", "/v1/portal/me")).status, 401);
 });
 
@@ -314,7 +306,10 @@ test("five keys at most; revoke the last one; rotate races end in 404", async ()
   assert.equal(sixth.status, 409);
   assert.equal(sixth.body.code, "key_limit");
   assert.equal((await call("POST", "/v1/portal/keys", { cookie: s, origin: ORIGIN, body: { name: "" } })).status, 400);
-  assert.equal((await call("POST", "/v1/portal/keys", { cookie: s, origin: ORIGIN, body: { name: "x".repeat(41) } })).status, 400);
+  assert.equal(
+    (await call("POST", "/v1/portal/keys", { cookie: s, origin: ORIGIN, body: { name: "x".repeat(41) } })).status,
+    400,
+  );
 
   const id = displayOf(keys[0]);
   const [a, b] = await Promise.all([
@@ -324,11 +319,15 @@ test("five keys at most; revoke the last one; rotate races end in 404", async ()
   assert.deepEqual([a.status, b.status].sort(), [201, 404]);
   const me = (await call("GET", "/v1/portal/me", { cookie: s })).body;
   assert.equal(me.keys.filter((k) => !k.revokedAt).length, 5);
-  for (const k of me.keys.filter((k) => !k.revokedAt)) assert.equal((await call("DELETE", `/v1/portal/keys/${k.id}`, { cookie: s, origin: ORIGIN })).status, 204);
+  for (const k of me.keys.filter((k) => !k.revokedAt))
+    assert.equal((await call("DELETE", `/v1/portal/keys/${k.id}`, { cookie: s, origin: ORIGIN })).status, 204);
   assert.equal((await call("DELETE", `/v1/portal/keys/${id}`, { cookie: s, origin: ORIGIN })).status, 404);
   const other = await signIn({ id: 2, login: "other" });
   const theirs = await portalKey(other);
-  assert.equal((await call("DELETE", `/v1/portal/keys/${displayOf(theirs)}`, { cookie: s, origin: ORIGIN })).status, 404);
+  assert.equal(
+    (await call("DELETE", `/v1/portal/keys/${displayOf(theirs)}`, { cookie: s, origin: ORIGIN })).status,
+    404,
+  );
 });
 
 test("bad, revoked and URL keys are refused before any work", async () => {
@@ -336,7 +335,10 @@ test("bad, revoked and URL keys are refused before any work", async () => {
   const key = await portalKey(s);
   const q = "/v1/bench/estimate?cpu=Ryzen&gpu=RTX&threads=12&ram=16";
   assert.equal((await call("GET", q)).body.code, "invalid_key");
-  assert.equal((await call("GET", q, { key: key.slice(0, -1) + (key.at(-1) === "a" ? "b" : "a") })).body.code, "invalid_key");
+  assert.equal(
+    (await call("GET", q, { key: key.slice(0, -1) + (key.at(-1) === "a" ? "b" : "a") })).body.code,
+    "invalid_key",
+  );
   const unknown = newKey();
   assert.equal((await call("GET", q, { key: unknown })).status, 401);
   assert.equal((await call("GET", `${q}&key=${key}`, { key })).body.code, "key_in_url");
@@ -368,7 +370,10 @@ test("estimate passes a canonical query, adds RateLimit headers, and validates i
   assert.equal(r.headers.get("ratelimit-policy"), `"daily";q=1000;w=86400, "burst";q=100;w=10`);
   assert.equal(r.headers.get("ratelimit"), `"daily";r=999;t=43200`);
   assert.equal((await call("GET", "/v1/bench/estimate?cpu=Ryzen&gpu=RTX&threads=12", { key })).status, 400);
-  assert.equal((await call("GET", `/v1/bench/estimate?cpu=${"x".repeat(129)}&gpu=RTX&threads=12&ram=16`, { key })).status, 400);
+  assert.equal(
+    (await call("GET", `/v1/bench/estimate?cpu=${"x".repeat(129)}&gpu=RTX&threads=12&ram=16`, { key })).status,
+    400,
+  );
   const unknownPreset = await call("GET", "/v1/bench/estimate?preset=nope&cpu=R&gpu=G&threads=1&ram=1", { key });
   assert.equal(unknownPreset.status, 400);
   assert.equal(unknownPreset.headers.get("ratelimit"), `"daily";r=999;t=43200`);
@@ -399,8 +404,19 @@ test("batch: 1..100 queries, counts N, refuses past the remaining quota without 
   const key = await portalKey(s);
   const one = { cpu: "R", gpu: "G", threads: 8, ram: 16 };
   assert.equal((await call("POST", "/v1/bench/estimates", { key, body: { queries: [] } })).status, 400);
-  assert.equal((await call("POST", "/v1/bench/estimates", { key, body: { queries: Array(101).fill(one) } })).status, 400);
-  assert.equal((await call("POST", "/v1/bench/estimates", { key, body: { queries: [{ cpu: { x: 1 }, gpu: "G", threads: 1, ram: 1 }] } })).status, 400);
+  assert.equal(
+    (await call("POST", "/v1/bench/estimates", { key, body: { queries: Array(101).fill(one) } })).status,
+    400,
+  );
+  assert.equal(
+    (
+      await call("POST", "/v1/bench/estimates", {
+        key,
+        body: { queries: [{ cpu: { x: 1 }, gpu: "G", threads: 1, ram: 1 }] },
+      })
+    ).status,
+    400,
+  );
   assert.equal((await call("POST", "/v1/bench/estimates", { key, body: "nope" })).status, 400);
   const ok = await call("POST", "/v1/bench/estimates", { key, body: { queries: Array(7).fill(one) } });
   assert.equal(ok.status, 200);
@@ -477,8 +493,14 @@ test("webhook: signature, tolerance, duplicates, ordering, past_due grace, cance
   const ts = Math.floor(T0 / 1000);
   const good = `ts=${ts};h1=${await hmacHex(SECRET, `${ts}:${raw}`)}`;
   assert.equal((await call("POST", "/v1/paddle/webhook", { raw, headers: {} })).status, 400);
-  assert.equal((await call("POST", "/v1/paddle/webhook", { raw: `${raw} `, headers: { "paddle-signature": good } })).body.code, "bad_signature");
-  assert.equal((await call("POST", "/v1/paddle/webhook", { raw, headers: { "paddle-signature": good }, now: T0 + 6000 })).status, 400);
+  assert.equal(
+    (await call("POST", "/v1/paddle/webhook", { raw: `${raw} `, headers: { "paddle-signature": good } })).body.code,
+    "bad_signature",
+  );
+  assert.equal(
+    (await call("POST", "/v1/paddle/webhook", { raw, headers: { "paddle-signature": good }, now: T0 + 6000 })).status,
+    400,
+  );
   assert.ok(await signatureOk(SECRET, `ts=${ts};h1=deadbeef;h1=${await hmacHex(SECRET, `${ts}:${raw}`)}`, raw, T0));
   assert.equal((await call("POST", "/v1/paddle/webhook", { raw, headers: { "paddle-signature": good } })).status, 200);
   assert.equal((await call("POST", "/v1/paddle/webhook", { raw, headers: { "paddle-signature": good } })).status, 200);
@@ -507,16 +529,31 @@ test("webhook: unknown developer is logged, refunds and chargebacks set Free, tr
   assert.equal((await paddle(orphan)).status, 200);
   const orphans = await call("GET", "/v1/portal/admin/orphans", { cookie: s });
   assert.equal(orphans.body.orphans[0].reason, "unknown_developer");
-  await paddle({ event_id: "evt_tx", event_type: "transaction.completed", occurred_at: new Date(T0).toISOString(), data: { customer_id: "ctm_9", custom_data: { developer_id: devId() } } });
+  await paddle({
+    event_id: "evt_tx",
+    event_type: "transaction.completed",
+    occurred_at: new Date(T0).toISOString(),
+    data: { customer_id: "ctm_9", custom_data: { developer_id: devId() } },
+  });
   assert.equal(env.DB.raw.prepare("SELECT paddle_customer FROM developers").get().paddle_customer, "ctm_9");
   const active = sub("sub_2", "active");
   active.data.custom_data = null;
   active.data.customer_id = "ctm_9";
   await paddle(active);
   assert.equal(env.DB.raw.prepare("SELECT plan FROM developers").get().plan, "pro");
-  await paddle({ event_id: "evt_partial", event_type: "adjustment.created", occurred_at: new Date(T0).toISOString(), data: { action: "refund", type: "partial", status: "approved", subscription_id: "sub_2" } });
+  await paddle({
+    event_id: "evt_partial",
+    event_type: "adjustment.created",
+    occurred_at: new Date(T0).toISOString(),
+    data: { action: "refund", type: "partial", status: "approved", subscription_id: "sub_2" },
+  });
   assert.equal(env.DB.raw.prepare("SELECT plan FROM developers").get().plan, "pro");
-  await paddle({ event_id: "evt_cb", event_type: "adjustment.created", occurred_at: new Date(T0).toISOString(), data: { action: "chargeback", status: "approved", subscription_id: "sub_2" } });
+  await paddle({
+    event_id: "evt_cb",
+    event_type: "adjustment.created",
+    occurred_at: new Date(T0).toISOString(),
+    data: { action: "chargeback", status: "approved", subscription_id: "sub_2" },
+  });
   assert.equal(env.DB.raw.prepare("SELECT plan FROM developers").get().plan, "free");
   const unknownPrice = sub("sub_3", "active", { price: "pri_mystery" });
   unknownPrice.event_id = "evt_price";
@@ -528,11 +565,20 @@ test("webhook: unknown developer is logged, refunds and chargebacks set Free, tr
 
 test("plan change and billing portal go through Paddle's API", async () => {
   const s = await signIn();
-  assert.equal((await call("POST", "/v1/portal/plan", { cookie: s, origin: ORIGIN, body: { plan: "scale" } })).body.code, "no_subscription");
+  assert.equal(
+    (await call("POST", "/v1/portal/plan", { cookie: s, origin: ORIGIN, body: { plan: "scale" } })).body.code,
+    "no_subscription",
+  );
   assert.equal((await call("POST", "/v1/portal/billing", { cookie: s, origin: ORIGIN })).body.code, "no_subscription");
   await paddle(sub("sub_1", "active"));
-  assert.equal((await call("POST", "/v1/portal/plan", { cookie: s, origin: ORIGIN, body: { plan: "free" } })).status, 400);
-  assert.equal((await call("POST", "/v1/portal/plan", { cookie: s, origin: ORIGIN, body: { plan: "scale" } })).status, 202);
+  assert.equal(
+    (await call("POST", "/v1/portal/plan", { cookie: s, origin: ORIGIN, body: { plan: "free" } })).status,
+    400,
+  );
+  assert.equal(
+    (await call("POST", "/v1/portal/plan", { cookie: s, origin: ORIGIN, body: { plan: "scale" } })).status,
+    202,
+  );
   assert.deepEqual(paddleCalls[0], [
     "https://sandbox-api.paddle.test/subscriptions/sub_1",
     "PATCH",
@@ -554,9 +600,13 @@ test("account deletion waits for cancellation, then removes everything but Paddl
   assert.equal(blocked.body.code, "subscription_active");
   await paddle(sub("sub_1", "canceled", { at: 5, end: -1 }));
   assert.equal((await call("DELETE", "/v1/portal/account", { cookie: s, origin: ORIGIN })).status, 204);
-  for (const t of ["developers", "keys", "sessions", "usage_daily", "subscriptions"]) assert.equal(env.DB.raw.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get().n, 0, t);
+  for (const t of ["developers", "keys", "sessions", "usage_daily", "subscriptions"])
+    assert.equal(env.DB.raw.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get().n, 0, t);
   assert.equal(env.METER.stores.size, 0);
-  assert.equal((await call("GET", "/v1/bench/estimate?cpu=R&gpu=G&threads=1&ram=1", { key, now: T0 + 6000 })).status, 401);
+  assert.equal(
+    (await call("GET", "/v1/bench/estimate?cpu=R&gpu=G&threads=1&ram=1", { key, now: T0 + 6000 })).status,
+    401,
+  );
   assert.equal((await call("GET", "/v1/portal/me", { cookie: s })).status, 401);
 });
 
@@ -600,7 +650,10 @@ test("webhook: a late event from an old subscription does not undo a newer one",
   late.event_id = "evt_late_other";
   await paddle(late);
   await paddle(sub("sub_old", "canceled", { price: "pri_starter", at: 30, end: 30 }));
-  assert.deepEqual({ ...env.DB.raw.prepare("SELECT plan, plan_until FROM developers").get() }, { plan: "pro", plan_until: null });
+  assert.deepEqual(
+    { ...env.DB.raw.prepare("SELECT plan, plan_until FROM developers").get() },
+    { plan: "pro", plan_until: null },
+  );
 });
 
 test("webhook: two developers sharing one Paddle customer both get their plan", async () => {

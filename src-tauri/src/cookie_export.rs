@@ -17,7 +17,6 @@ fn exports() -> std::sync::MutexGuard<'static, Vec<PathBuf>> {
     EXPORTS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Sized once: Zeroizing scrubs only the live allocation, so a regrow would leave cookie copies behind.
 pub fn lines(accounts: &[(String, Secret)]) -> Zeroizing<String> {
     let total = accounts.iter().map(|(n, c)| n.len() + c.expose().len() + 3).sum();
     let mut out = Zeroizing::new(String::with_capacity(total));

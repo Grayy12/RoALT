@@ -1,5 +1,3 @@
-/* Unlayered: these must win over every layered rule. */
-
 @keyframes rise {
   from {
     opacity: 0;
@@ -76,7 +74,6 @@
   }
 }
 
-/* "backwards" only: a forwards fill would override the transform drag-to-reorder sets inline. */
 .enter {
   animation: rise var(--dur-base) var(--ease-out) backwards;
 }
@@ -96,6 +93,9 @@
   border-radius: var(--r-xs);
   background: var(--surface-3);
   animation: breathe 1.6s ease-in-out infinite;
+}
+[data-away] :is(.pulse, .skel, .home-pic-wait, .launch-pip > i, .launch-mark-shape) {
+  animation-play-state: paused;
 }
 .live-bar {
   position: relative;
@@ -141,12 +141,20 @@ textarea.mono {
   inset: 0;
   transform: scaleX(0);
   transform-origin: left;
-  background: linear-gradient(to right, color-mix(in srgb, var(--err) 22%, transparent) 88%, color-mix(in srgb, var(--err) 70%, transparent));
+  background: linear-gradient(
+    to right,
+    color-mix(in srgb, var(--err) 22%, transparent) 88%,
+    color-mix(in srgb, var(--err) 70%, transparent)
+  );
   transition: transform 0.22s var(--ease-out);
 }
 :root[dir="rtl"] .hold-fill {
   transform-origin: right;
-  background: linear-gradient(to left, color-mix(in srgb, var(--err) 22%, transparent) 88%, color-mix(in srgb, var(--err) 70%, transparent));
+  background: linear-gradient(
+    to left,
+    color-mix(in srgb, var(--err) 22%, transparent) 88%,
+    color-mix(in srgb, var(--err) 70%, transparent)
+  );
 }
 .hold-btn[data-held] .hold-fill {
   transform: scaleX(1);
@@ -157,16 +165,33 @@ textarea.mono {
   animation: hold-busy 0.9s ease-in-out infinite;
 }
 @keyframes hold-tremble {
-  0%, 64% { transform: scale(0.975); }
-  70% { transform: scale(0.975) translateX(-0.5px); }
-  76% { transform: scale(0.975) translateX(0.5px); }
-  82% { transform: scale(0.97) translateX(-1px); }
-  88% { transform: scale(0.97) translateX(1px); }
-  94% { transform: scale(0.965) translateX(-1.5px); }
-  100% { transform: scale(0.965) translateX(1.5px); }
+  0%,
+  64% {
+    transform: scale(0.975);
+  }
+  70% {
+    transform: scale(0.975) translateX(-0.5px);
+  }
+  76% {
+    transform: scale(0.975) translateX(0.5px);
+  }
+  82% {
+    transform: scale(0.97) translateX(-1px);
+  }
+  88% {
+    transform: scale(0.97) translateX(1px);
+  }
+  94% {
+    transform: scale(0.965) translateX(-1.5px);
+  }
+  100% {
+    transform: scale(0.965) translateX(1.5px);
+  }
 }
 @keyframes hold-busy {
-  50% { opacity: 0.45; }
+  50% {
+    opacity: 0.45;
+  }
 }
 
 :root {
@@ -308,16 +333,32 @@ textarea.mono {
   transform-origin: left center;
 }
 @keyframes lq-thumb-on {
-  0% { transform: scaleX(1); }
-  35% { transform: scaleX(1.55); }
-  70% { transform: scale(0.88, 1.08); }
-  100% { transform: none; }
+  0% {
+    transform: scaleX(1);
+  }
+  35% {
+    transform: scaleX(1.55);
+  }
+  70% {
+    transform: scale(0.88, 1.08);
+  }
+  100% {
+    transform: none;
+  }
 }
 @keyframes lq-thumb-off {
-  0% { transform: scaleX(1); }
-  35% { transform: scaleX(1.55); }
-  70% { transform: scale(0.88, 1.08); }
-  100% { transform: none; }
+  0% {
+    transform: scaleX(1);
+  }
+  35% {
+    transform: scaleX(1.55);
+  }
+  70% {
+    transform: scale(0.88, 1.08);
+  }
+  100% {
+    transform: none;
+  }
 }
 
 .cb[data-moved]:checked {
@@ -330,18 +371,34 @@ textarea.mono {
   animation: lq-tick 300ms var(--ease-out) 80ms both;
 }
 @keyframes lq-jelly {
-  30% { scale: 0.8 0.86; }
-  55% { scale: 1.14 1.08; }
-  80% { scale: 0.96; }
+  30% {
+    scale: 0.8 0.86;
+  }
+  55% {
+    scale: 1.14 1.08;
+  }
+  80% {
+    scale: 0.96;
+  }
 }
 @keyframes lq-jelly2 {
-  30% { scale: 0.8 0.86; }
-  55% { scale: 1.14 1.08; }
-  80% { scale: 0.96; }
+  30% {
+    scale: 0.8 0.86;
+  }
+  55% {
+    scale: 1.14 1.08;
+  }
+  80% {
+    scale: 0.96;
+  }
 }
 @keyframes lq-tick {
-  from { clip-path: inset(0 0 0 100%); }
-  to { clip-path: inset(0 0 0 0); }
+  from {
+    clip-path: inset(0 0 0 100%);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
 }
 
 .home-card {
@@ -385,7 +442,6 @@ textarea.mono {
   animation-duration: 0.01ms !important;
   animation-iteration-count: 1 !important;
 }
-/* `*` misses pseudo-elements. */
 :root[data-rm] .live-bar::before {
   width: 100%;
   animation: pulse 1.6s ease-in-out infinite;

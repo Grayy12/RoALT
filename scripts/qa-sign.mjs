@@ -12,7 +12,15 @@ if (!exe || !/^[0-9a-f]{128}$/.test(hex ?? "")) {
 
 const data = Buffer.concat([Buffer.from(`${basename(exe)}\n`), readFileSync(exe)]);
 const xy = Buffer.from(hex, "hex");
-const pub = createPublicKey({ key: { kty: "EC", crv: "P-256", x: xy.subarray(0, 32).toString("base64url"), y: xy.subarray(32).toString("base64url") }, format: "jwk" });
+const pub = createPublicKey({
+  key: {
+    kty: "EC",
+    crv: "P-256",
+    x: xy.subarray(0, 32).toString("base64url"),
+    y: xy.subarray(32).toString("base64url"),
+  },
+  format: "jwk",
+});
 const valid = (sig) => verify("sha256", data, { key: pub, dsaEncoding: "ieee-p1363" }, sig);
 
 if (check) {

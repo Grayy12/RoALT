@@ -17,6 +17,7 @@ const snapshot: RemoteSnapshot = {
       id: "i1",
       accountId: 1,
       state: "inGame",
+      atHome: false,
       target: { kind: "place", placeId: 5 },
       placeId: 5,
       startedAt: 0,
@@ -26,30 +27,87 @@ const snapshot: RemoteSnapshot = {
       antiAfk: false,
       fpsCap: null,
       relaunching: false,
+      fallen: false,
       next: [{ kind: "antiAfk", at: 60_000 }],
     },
   ],
-  metrics: [{ instanceId: "i1", pid: 9, cpuPct: null, memoryMb: 1, privateMb: 1, readBps: null, writeBps: null, gpuPct: null, gpuMemMb: null, fps: null, fpsLow: null, frameWhy: null }],
+  metrics: [
+    {
+      instanceId: "i1",
+      pid: 9,
+      cpuPct: null,
+      memoryMb: 1,
+      privateMb: 1,
+      readBps: null,
+      writeBps: null,
+      gpuPct: null,
+      gpuMemMb: null,
+      fps: null,
+      fpsLow: null,
+      frameWhy: null,
+    },
+  ],
   systemUsage: { cpuPct: 3, memUsedMb: 1, memTotalMb: 2 },
-  bulkProgress: { batchId: "b", done: false, items: [{ accountId: 1, userId: 7, stage: { kind: "failed", message: "x" }, instanceId: null }] },
+  bulkProgress: {
+    batchId: "b",
+    done: false,
+    items: [{ accountId: 1, userId: 7, stage: { kind: "failed", message: "x" }, instanceId: null }],
+  },
   shutdownAt: null,
   crashes: [{ id: 1, accountId: 1, kind: "crash", at: 0, reason: null }],
   tuner: { phase: "protecting", heldBack: 3, mainFps: 58.4, mainLow: 41.2 },
+  plus: { tier: "grace", until: 5 },
+  limited: false,
+  features: ["history", "crash", "accountSettings", "rejoinCrashed"],
 };
 
 describe("parseEvent", () => {
   it("accepts well-formed events", () => {
     expect(parseEvent({ t: "snapshot", batch: 1, data: snapshot })).not.toBeNull();
-    const { next: _, ...olderDesktop } = snapshot.instances[0];
+    const { next: _, fallen: ____, atHome: _______, ...olderDesktop } = snapshot.instances[0];
     expect(parseEvent({ t: "snapshot", batch: 1, data: { ...snapshot, instances: [olderDesktop] } })).not.toBeNull();
+    const onHomePage = {
+      ...snapshot.instances[0],
+      atHome: true,
+      target: { kind: "home", placeId: null },
+      placeId: null,
+    };
+    expect(parseEvent({ t: "snapshot", batch: 1, data: { ...snapshot, instances: [onHomePage] } })).not.toBeNull();
     expect(parseEvent({ t: "accountsPage", batch: 1, offset: 1, accounts: snapshot.accounts })).not.toBeNull();
-    expect(parseEvent({ t: "page", batch: 1, offset: 1, page: { list: "instances", items: snapshot.instances } })).not.toBeNull();
-    expect(parseEvent({ t: "page", batch: 1, offset: 1, page: { list: "bulkItems", items: snapshot.bulkProgress!.items } })).not.toBeNull();
-    const { tuner: __, ...noTuner } = snapshot;
-    expect(parseEvent({ t: "snapshot", batch: 1, data: noTuner })).not.toBeNull();
-    expect(parseEvent({ t: "metricsUpdated", batch: 1, metrics: [], systemUsage: null, windowsLocked: false, vaultLocked: false, shutdownAt: null, tuner: snapshot.tuner })).not.toBeNull();
+    expect(
+      parseEvent({ t: "page", batch: 1, offset: 1, page: { list: "instances", items: snapshot.instances } }),
+    ).not.toBeNull();
+    expect(
+      parseEvent({ t: "page", batch: 1, offset: 1, page: { list: "bulkItems", items: snapshot.bulkProgress!.items } }),
+    ).not.toBeNull();
+    const { tuner: __, plus: ___, limited: _____, features: ______, ...older } = snapshot;
+    expect(parseEvent({ t: "snapshot", batch: 1, data: older })).not.toBeNull();
+    expect(
+      parseEvent({ t: "snapshot", batch: 1, data: { ...snapshot, plus: { tier: "somethingNew" } } }),
+    ).not.toBeNull();
+    expect(
+      parseEvent({
+        t: "snapshot",
+        batch: 1,
+        data: { ...snapshot, features: ["history", "somethingNew"], aFieldFromTheFuture: { x: 1 } },
+      }),
+    ).not.toBeNull();
+    expect(
+      parseEvent({
+        t: "metricsUpdated",
+        batch: 1,
+        metrics: [],
+        systemUsage: null,
+        windowsLocked: false,
+        vaultLocked: false,
+        shutdownAt: null,
+        tuner: snapshot.tuner,
+      }),
+    ).not.toBeNull();
     expect(parseEvent({ t: "rpcResult", reqId: 4, ok: true, data: { pong: true } })).not.toBeNull();
-    expect(parseEvent({ t: "rpcResult", reqId: 4, ok: false, code: "rate_limited", error: "slow down" })).not.toBeNull();
+    expect(
+      parseEvent({ t: "rpcResult", reqId: 4, ok: false, code: "rate_limited", error: "slow down" }),
+    ).not.toBeNull();
   });
 
   it("drops events that would break rendering", () => {
@@ -62,11 +120,39 @@ describe("parseEvent", () => {
       { t: "snapshot", batch: 1, data: { ...snapshot, role: "admin" } },
       { t: "snapshot", batch: 1, data: { ...snapshot, accounts: [{ ...snapshot.accounts[0], username: { a: 1 } }] } },
       { t: "snapshot", batch: 1, data: { ...snapshot, instances: [{ ...snapshot.instances[0], state: "weird" }] } },
-      { t: "snapshot", batch: 1, data: { ...snapshot, instances: [{ ...snapshot.instances[0], next: [{ kind: "nap", at: 1 }] }] } },
-      { t: "snapshot", batch: 1, data: { ...snapshot, bulkProgress: { ...snapshot.bulkProgress, items: [{ accountId: 1, userId: 1, stage: { kind: "failed" } }] } } },
+      {
+        t: "snapshot",
+        batch: 1,
+        data: { ...snapshot, instances: [{ ...snapshot.instances[0], next: [{ kind: "nap", at: 1 }] }] },
+      },
+      {
+        t: "snapshot",
+        batch: 1,
+        data: {
+          ...snapshot,
+          bulkProgress: { ...snapshot.bulkProgress, items: [{ accountId: 1, userId: 1, stage: { kind: "failed" } }] },
+        },
+      },
       { t: "instancesUpdated", batch: 1, instances: "x" },
-      { t: "metricsUpdated", batch: 1, metrics: [], systemUsage: null, windowsLocked: "no", vaultLocked: false, shutdownAt: null },
-      { t: "metricsUpdated", batch: 1, metrics: [], systemUsage: null, windowsLocked: false, vaultLocked: false, shutdownAt: null, tuner: { phase: "steady", heldBack: "2" } },
+      {
+        t: "metricsUpdated",
+        batch: 1,
+        metrics: [],
+        systemUsage: null,
+        windowsLocked: "no",
+        vaultLocked: false,
+        shutdownAt: null,
+      },
+      {
+        t: "metricsUpdated",
+        batch: 1,
+        metrics: [],
+        systemUsage: null,
+        windowsLocked: false,
+        vaultLocked: false,
+        shutdownAt: null,
+        tuner: { phase: "steady", heldBack: "2" },
+      },
       { t: "rpcResult", reqId: "4", ok: true },
       { t: "accountsPage", batch: 1, offset: Number.NaN, accounts: [] },
       { t: "page", batch: 1, offset: 1, page: { list: "accounts", items: snapshot.accounts } },
@@ -87,7 +173,8 @@ describe("PC names", () => {
 
   it("clash when they only look alike", () => {
     const key = nameKey("Gaming PC");
-    for (const lookalike of ["gaming pc", "Gaming​PC", "Gаming PC", "Ｇaming PC", "Gaming PC"]) expect(nameKey(lookalike)).toBe(key);
+    for (const lookalike of ["gaming pc", "Gaming​PC", "Gаming PC", "Ｇaming PC", "Gaming PC"])
+      expect(nameKey(lookalike)).toBe(key);
     for (const lookalike of ["Ꮐaming PC", "Gaminց PC"]) expect(nameKey(lookalike)).toBe(key);
     expect(nameKey("Gaming PC 2")).not.toBe(key);
   });
@@ -96,13 +183,17 @@ describe("PC names", () => {
 describe("optional fields", () => {
   it("may be left out, so the views must treat a missing value like null", () => {
     const metrics = { instanceId: "i1", pid: 9, memoryMb: 1, privateMb: 1 };
-    expect(parseEvent({ t: "metricsUpdated", batch: 1, metrics: [metrics], windowsLocked: false, vaultLocked: false })).not.toBeNull();
+    expect(
+      parseEvent({ t: "metricsUpdated", batch: 1, metrics: [metrics], windowsLocked: false, vaultLocked: false }),
+    ).not.toBeNull();
   });
 });
 
 describe("parseTargetParse", () => {
   it("accepts each target shape", () => {
-    expect(parseTargetParse({ parsed: { kind: "target", target: { kind: "privateLink", placeId: 1, linkCode: "123" } } })).not.toBeNull();
+    expect(
+      parseTargetParse({ parsed: { kind: "target", target: { kind: "privateLink", placeId: 1, linkCode: "123" } } }),
+    ).not.toBeNull();
     expect(parseTargetParse({ parsed: { kind: "invalid", reason: "no" } })).not.toBeNull();
   });
 

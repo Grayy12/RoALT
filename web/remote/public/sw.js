@@ -18,7 +18,8 @@ async function remember(item) {
     const tx = db.transaction(INBOX_STORE, "readwrite");
     const store = tx.objectStore(INBOX_STORE);
     const req = store.get(INBOX_KEY);
-    req.onsuccess = () => store.put([item, ...(Array.isArray(req.result) ? req.result : [])].slice(0, INBOX_MAX), INBOX_KEY);
+    req.onsuccess = () =>
+      store.put([item, ...(Array.isArray(req.result) ? req.result : [])].slice(0, INBOX_MAX), INBOX_KEY);
     tx.oncomplete = resolve;
     tx.onerror = () => reject(tx.error);
   });
@@ -29,7 +30,12 @@ async function remember(item) {
 function readPush(data) {
   try {
     const m = data ? data.json() : {};
-    return { pc: String(m.pc ?? ""), title: String(m.title ?? "RoALT"), body: String(m.body ?? ""), at: Number(m.at) || Date.now() };
+    return {
+      pc: String(m.pc ?? ""),
+      title: String(m.title ?? "RoALT"),
+      body: String(m.body ?? ""),
+      at: Number(m.at) || Date.now(),
+    };
   } catch {
     return { pc: "", title: "RoALT", body: "", at: Date.now() };
   }
@@ -43,7 +49,13 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     Promise.all([
       remember(item).catch(() => {}),
-      self.registration.showNotification(item.title, { body: item.body, tag: item.pc || "roalt", renotify: true, icon: "/icon.svg", data: { pc: item.pc } }),
+      self.registration.showNotification(item.title, {
+        body: item.body,
+        tag: item.pc || "roalt",
+        renotify: true,
+        icon: "/icon.svg",
+        data: { pc: item.pc },
+      }),
     ]),
   );
 });

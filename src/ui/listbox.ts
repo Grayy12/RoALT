@@ -11,7 +11,8 @@ export function useListbox(count: number, onPick: (i: number) => void) {
     const box = el?.parentElement;
     if (!el || !box) return;
     if (el.offsetTop < box.scrollTop) box.scrollTop = el.offsetTop;
-    else if (el.offsetTop + el.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = el.offsetTop + el.offsetHeight - box.clientHeight;
+    else if (el.offsetTop + el.offsetHeight > box.scrollTop + box.clientHeight)
+      box.scrollTop = el.offsetTop + el.offsetHeight - box.clientHeight;
   }, [activeId]);
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
     if ((e.key === "ArrowDown" || e.key === "ArrowUp") && count) {

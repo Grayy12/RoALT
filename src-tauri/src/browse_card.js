@@ -28,7 +28,9 @@ li span:last-child { font-variant-numeric: tabular-nums; }`;
     if (text != null) e.textContent = String(text);
     return e;
   };
-  const here = () => card && new RegExp(`^/(?:[a-z]{2}(?:-[a-z]{2,4})?/)?users/${Number(card.userId)}/profile`, "i").test(location.pathname);
+  const here = () =>
+    card &&
+    new RegExp(`^/(?:[a-z]{2}(?:-[a-z]{2,4})?/)?users/${Number(card.userId)}/profile`, "i").test(location.pathname);
   function render() {
     if (!here()) {
       host?.remove();

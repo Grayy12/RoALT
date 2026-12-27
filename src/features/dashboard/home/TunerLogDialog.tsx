@@ -19,7 +19,12 @@ function Log({ name }: { name: (accountId: number | null) => string }) {
     getNextPageParam: (last) => (last.length < PAGE ? undefined : last[last.length - 1].id),
   });
   if (log.isError) return <p className="dlg-body alert">{friendly(asError(log.error))}</p>;
-  if (!log.data) return <div className="dlg-body"><Skeleton width="100%" height={120} /></div>;
+  if (!log.data)
+    return (
+      <div className="dlg-body">
+        <Skeleton width="100%" height={120} />
+      </div>
+    );
   const days = byDay(decisionRows(log.data.pages.flat(), name, fmtList));
   if (!days.length) return <p className="dlg-body text-fg-2">{t("tuner.logEmpty")}</p>;
   return (
@@ -32,7 +37,9 @@ function Log({ name }: { name: (accountId: number | null) => string }) {
               const detail = r.details.map(say).join(" · ");
               return (
                 <li key={r.id} className="tuner-log-row" data-would={r.would || undefined}>
-                  <time className="tuner-row-time tabular-nums" dateTime={new Date(r.atMs).toISOString()}>{fmtClock(r.atMs)}</time>
+                  <time className="tuner-row-time tabular-nums" dateTime={new Date(r.atMs).toISOString()}>
+                    {fmtClock(r.atMs)}
+                  </time>
                   <span className="min-w-0">
                     <span className="block">{say(r.text)}</span>
                     {detail && <span className="block text-fg-3 text-[12px]">{detail}</span>}
@@ -44,7 +51,13 @@ function Log({ name }: { name: (accountId: number | null) => string }) {
         </section>
       ))}
       {log.hasNextPage && (
-        <Button size="sm" variant="ghost" className="self-start" busy={log.isFetchingNextPage} onClick={() => !log.isFetchingNextPage && void log.fetchNextPage()}>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="self-start"
+          busy={log.isFetchingNextPage}
+          onClick={() => !log.isFetchingNextPage && void log.fetchNextPage()}
+        >
           {t("tuner.logOlder")}
         </Button>
       )}
@@ -52,12 +65,22 @@ function Log({ name }: { name: (accountId: number | null) => string }) {
   );
 }
 
-export function TunerLogDialog({ open, onClose, name }: { open: boolean; onClose: () => void; name: (accountId: number | null) => string }) {
+export function TunerLogDialog({
+  open,
+  onClose,
+  name,
+}: {
+  open: boolean;
+  onClose: () => void;
+  name: (accountId: number | null) => string;
+}) {
   return (
     <Dialog open={open} onClose={onClose} title={t("tuner.logTitle")} width={560}>
       {open && <Log name={name} />}
       <div className="dlg-foot">
-        <Button onClick={onClose} data-autofocus>{t("common.close")}</Button>
+        <Button onClick={onClose} data-autofocus>
+          {t("common.close")}
+        </Button>
       </div>
     </Dialog>
   );

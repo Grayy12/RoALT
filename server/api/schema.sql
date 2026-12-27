@@ -60,3 +60,35 @@ CREATE TABLE IF NOT EXISTS usage_daily (
   peak_pcs INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (dev_id, day)
 );
+
+CREATE TABLE IF NOT EXISTS remote_licenses (
+  id TEXT PRIMARY KEY,
+  secret_hash TEXT NOT NULL,
+  plan TEXT NOT NULL DEFAULT 'free',
+  plan_until INTEGER,
+  paddle_customer TEXT,
+  created_at INTEGER NOT NULL,
+  paid_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS remote_licenses_unpaid ON remote_licenses (created_at) WHERE paid_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS remote_subs (
+  paddle_sub TEXT PRIMARY KEY,
+  license_id TEXT NOT NULL,
+  status TEXT NOT NULL,
+  price_id TEXT NOT NULL,
+  period_end INTEGER,
+  ends_at INTEGER,
+  occurred_at INTEGER NOT NULL,
+  past_due_since INTEGER,
+  refunded_until INTEGER
+);
+CREATE INDEX IF NOT EXISTS remote_subs_license ON remote_subs (license_id);
+
+CREATE TABLE IF NOT EXISTS remote_pcs (
+  license_id TEXT NOT NULL,
+  pc_id TEXT NOT NULL,
+  label TEXT NOT NULL,
+  last_seen INTEGER NOT NULL,
+  PRIMARY KEY (license_id, pc_id)
+);

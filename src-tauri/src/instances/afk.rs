@@ -1,7 +1,3 @@
-// Roblox kicks a client after 20 minutes without input (reason 278). Keys posted to its window
-// (WM_KEYDOWN, with or without WM_ACTIVATE) and focus alone don't count; a real SendInput key does
-// (measured 2026-11-02).
-
 #[cfg(windows)]
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread::sleep;
@@ -24,7 +20,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     KEYEVENTF_SCANCODE, LASTINPUTINFO, MOUSEEVENTF_MOVE, MOUSEINPUT, SendInput, VIRTUAL_KEY,
 };
 #[cfg(windows)]
-use windows::Win32::UI::WindowsAndMessaging::{BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow};
+use windows::Win32::UI::WindowsAndMessaging::{
+    BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow,
+};
 
 #[cfg(windows)]
 use super::{process, window};
@@ -35,7 +33,6 @@ use crate::commands::{instances_changed, now_ms};
 use crate::model::Settings;
 
 #[cfg(target_os = "macos")]
-#[path = "afk_mac.rs"]
 mod mac;
 #[cfg(target_os = "macos")]
 pub(crate) use mac::{mark_ours, note_user, user_idle_ms};
@@ -43,12 +40,11 @@ pub(crate) use mac::{mark_ours, note_user, user_idle_ms};
 pub(super) use mac::{send_vk, tick};
 
 #[cfg(target_os = "linux")]
-#[path = "afk_linux.rs"]
 mod linux;
 #[cfg(target_os = "linux")]
-pub(crate) use linux::{mark_ours, note_user, user_idle_ms};
-#[cfg(target_os = "linux")]
 pub(super) use linux::tick;
+#[cfg(target_os = "linux")]
+pub(crate) use linux::{mark_ours, note_user, user_idle_ms};
 
 const IDLE_MS: u32 = 5_000;
 const TICK: Duration = Duration::from_secs(10);
@@ -80,7 +76,8 @@ pub fn due_at(since: i64, interval_min: u32) -> i64 {
 }
 
 pub fn plan(clients: &[AfkClient], now: i64, interval_min: u32, idle_ms: u32) -> Plan {
-    let due: Vec<String> = clients.iter().filter(|c| now >= due_at(c.since, interval_min)).map(|c| c.id.clone()).collect();
+    let due: Vec<String> =
+        clients.iter().filter(|c| now >= due_at(c.since, interval_min)).map(|c| c.id.clone()).collect();
     if due.is_empty() {
         Plan::Wait
     } else if idle_ms < IDLE_MS {
@@ -117,7 +114,6 @@ fn tick(app: &AppHandle) -> Duration {
     };
     let clients = if v.anti_afk.enabled { s.tracker.afk_clients() } else { Vec::new() };
     keep_awake(awake_wanted(&v, s.tracker.any_live(), !clients.is_empty()));
-    // Windows brings no window to the front while the session is locked.
     if clients.is_empty() || crate::session::locked() {
         return TICK;
     }
@@ -132,9 +128,10 @@ fn tick(app: &AppHandle) -> Duration {
         Plan::Press(ids) => ids,
     };
     let mut failed = false;
-    // Our own SendInput moves GetLastInputInfo too.
     let mut ours = last_input();
-    if let Some(t) = ours && t != OURS.load(Ordering::Relaxed) {
+    if let Some(t) = ours
+        && t != OURS.load(Ordering::Relaxed)
+    {
         USER_AT.store(t, Ordering::Relaxed);
     }
     for c in clients.iter().filter(|c| ids.contains(&c.id)) {
@@ -186,18 +183,15 @@ fn tick(app: &AppHandle) -> Duration {
     if failed { RETRY } else { TICK }
 }
 
-// SetThreadExecutionState is per thread: this one, for the app's lifetime.
 #[cfg(windows)]
 fn keep_awake(on: bool) {
     use windows::Win32::System::Power::{ES_CONTINUOUS, ES_SYSTEM_REQUIRED, SetThreadExecutionState};
-    // SAFETY: only sets this thread's execution state.
     unsafe { SetThreadExecutionState(if on { ES_CONTINUOUS | ES_SYSTEM_REQUIRED } else { ES_CONTINUOUS }) };
 }
 
 #[cfg(windows)]
 fn last_input() -> Option<u32> {
     let mut li = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
-    // SAFETY: `li` is a local with cbSize set, as GetLastInputInfo requires.
     unsafe { GetLastInputInfo(&mut li) }.as_bool().then_some(li.dwTime)
 }
 
@@ -207,7 +201,6 @@ pub(crate) fn idle_ms() -> u32 {
         log::warn!("anti-AFK: GetLastInputInfo failed: {}", std::io::Error::last_os_error());
         return 0;
     };
-    // SAFETY: no arguments; the tick count wraps the same way dwTime does.
     unsafe { GetTickCount() }.wrapping_sub(t)
 }
 
@@ -235,7 +228,6 @@ pub(crate) fn mark_ours() {
 #[cfg(windows)]
 pub(crate) fn user_idle_ms() -> u32 {
     if last_input() == Some(OURS.load(Ordering::Relaxed)) {
-        // SAFETY: no arguments; the tick count wraps the same way dwTime does.
         unsafe { GetTickCount() }.wrapping_sub(USER_AT.load(Ordering::Relaxed))
     } else {
         idle_ms()
@@ -251,9 +243,7 @@ enum Pressed {
 
 #[cfg(windows)]
 fn press(hwnd: HWND) -> Pressed {
-    // SAFETY: reads which window is in front.
     let prev = unsafe { GetForegroundWindow() };
-    // SAFETY: reads which window is in front.
     let sent = to_front(hwnd) && unsafe { GetForegroundWindow() } == hwnd;
     let mut user = false;
     if sent {
@@ -264,7 +254,6 @@ fn press(hwnd: HWND) -> Pressed {
         key(VIRTUAL_KEY(0), F13, KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP);
         sleep(Duration::from_millis(40));
     }
-    // SAFETY: reads which window is in front.
     if !prev.is_invalid() && prev != hwnd && unsafe { GetForegroundWindow() } != prev && !to_front(prev) {
         log::warn!("anti-AFK: couldn't give the focus back to the previous window; stopping this round");
         return Pressed::Interrupted;
@@ -276,13 +265,10 @@ fn press(hwnd: HWND) -> Pressed {
     }
 }
 
-// A SetForegroundWindow that worked leaves no window in front until the window's own thread takes
-// the focus (0.1 to 15 ms with Roblox clients, measured 2026-11-15).
 #[cfg(windows)]
 fn in_front(hwnd: HWND) -> bool {
     let until = Instant::now() + SETTLE;
     loop {
-        // SAFETY: reads which window is in front.
         let now = unsafe { GetForegroundWindow() };
         if !now.is_invalid() || Instant::now() >= until {
             return now == hwnd;
@@ -291,15 +277,11 @@ fn in_front(hwnd: HWND) -> bool {
     }
 }
 
-// A zero-movement mouse input makes this process the last input source, which lifts Windows'
-// foreground lock without any window reacting (an ALT tap would open menus).
 #[cfg(windows)]
 pub(super) fn to_front(hwnd: HWND) -> bool {
-    // SAFETY: a window-manager call on a top-level window handle; one that is gone just fails.
     if unsafe { SetForegroundWindow(hwnd) }.as_bool() && in_front(hwnd) {
         return true;
     }
-    // SAFETY: attaches this thread's input to the foreground thread only for these calls; both thread ids are live.
     unsafe {
         let fg_thread = GetWindowThreadProcessId(GetForegroundWindow(), None);
         let me = GetCurrentThreadId();
@@ -319,11 +301,9 @@ pub(super) fn to_front(hwnd: HWND) -> bool {
         r#type: INPUT_MOUSE,
         Anonymous: INPUT_0 { mi: MOUSEINPUT { dx: 0, dy: 0, dwFlags: MOUSEEVENTF_MOVE, ..Default::default() } },
     };
-    // SAFETY: one fully initialised mouse INPUT and its size, as SendInput requires.
     if unsafe { SendInput(&[nudge], size_of::<INPUT>() as i32) } == 0 {
         log::debug!("anti-AFK: mouse nudge not sent: {}", std::io::Error::last_os_error());
     }
-    // SAFETY: as the first SetForegroundWindow.
     let _ = unsafe { SetForegroundWindow(hwnd) };
     in_front(hwnd)
 }
@@ -334,7 +314,6 @@ pub(super) fn key(vk: VIRTUAL_KEY, scan: u16, flags: KEYBD_EVENT_FLAGS) {
         r#type: INPUT_KEYBOARD,
         Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: 0 } },
     };
-    // SAFETY: one fully initialised keyboard INPUT and its size, as SendInput requires.
     if unsafe { SendInput(&[input], size_of::<INPUT>() as i32) } == 0 {
         log::warn!("anti-AFK: SendInput sent no key: {}", std::io::Error::last_os_error());
     }
@@ -364,7 +343,8 @@ mod tests {
     #[test]
     fn presses_up_to_a_fifth_early_and_never_late() {
         let every = 15 * 60_000;
-        let dues: Vec<i64> = (0..500).map(|i| 1_700_000_000_000 + i * 7_919).map(|since| due_at(since, 15) - since).collect();
+        let dues: Vec<i64> =
+            (0..500).map(|i| 1_700_000_000_000 + i * 7_919).map(|since| due_at(since, 15) - since).collect();
         assert!(dues.iter().all(|&d| (every - every / 5..=every).contains(&d)));
         assert!(dues.iter().any(|&d| d < every - every / 10), "the interval varies");
     }
@@ -388,13 +368,16 @@ mod tests {
     #[test]
     #[ignore]
     fn fronts_real_clients() {
-        let clients: Vec<HWND> =
-            process::roblox_processes().iter().filter_map(|p| process::main_window(p.pid)).filter(|&(_, minimized)| !minimized).map(|(w, _)| w).collect();
+        let clients: Vec<HWND> = process::roblox_processes()
+            .iter()
+            .filter_map(|p| process::main_window(p.pid))
+            .filter(|&(_, minimized)| !minimized)
+            .map(|(w, _)| w)
+            .collect();
         assert!(!clients.is_empty(), "needs a Roblox client that isn't minimized");
         while idle_ms() < IDLE_MS {
             sleep(Duration::from_millis(250));
         }
-        // SAFETY: reads which window is in front.
         let prev = unsafe { GetForegroundWindow() };
         assert!(!prev.is_invalid(), "needs a window in front to go back to");
         let mut failed = 0;

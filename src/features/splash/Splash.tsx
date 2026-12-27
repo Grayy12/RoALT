@@ -45,8 +45,7 @@ export function Splash() {
     const grow = () => {
       try {
         sessionStorage.setItem(KEY, "1");
-      } catch {
-      }
+      } catch {}
       api.splashDone().finally(() => setState("out"));
     };
     let left = false;

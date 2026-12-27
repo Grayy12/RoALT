@@ -8,11 +8,13 @@ const INFO = "my/account#!/info";
 
 type Known = boolean | null;
 const or = (a: Known, b: Known): Known => (a || b ? true : a === null || b === null ? null : false);
-const and = (a: Known, b: Known): Known => (a === false || b === false ? false : a === null || b === null ? null : true);
+const and = (a: Known, b: Known): Known =>
+  a === false || b === false ? false : a === null || b === null ? null : true;
 const state = (v: Known): CheckState => (v === null ? "unknown" : v ? "ok" : "missing");
 
-// Roblox's recovery rule for 2-step users: a verified email plus a verified phone or a passkey.
-export function checkup(d: Pick<AccountInfo, "twoStepMethods" | "emailVerified" | "phoneVerified" | "pinEnabled">): Check[] {
+export function checkup(
+  d: Pick<AccountInfo, "twoStepMethods" | "emailVerified" | "phoneVerified" | "pinEnabled">,
+): Check[] {
   const m = d.twoStepMethods;
   const passkey = m && m.some((x) => x === "Passkey" || x === "SecurityKey");
   return [

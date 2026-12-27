@@ -9,7 +9,8 @@ const STEP_MS = 4;
 
 type Tween = { from: number; to: number; start: number };
 
-const valueAt = (tw: Tween, ms: number) => (ms >= DURATION_MS ? tw.to : tw.from + (tw.to - tw.from) * ease(Math.max(0, ms) / DURATION_MS));
+const valueAt = (tw: Tween, ms: number) =>
+  ms >= DURATION_MS ? tw.to : tw.from + (tw.to - tw.from) * ease(Math.max(0, ms) / DURATION_MS);
 
 function writeText(el: HTMLElement | null, shown: { current: string }, text: string) {
   if (!el || text === shown.current) return;
@@ -19,7 +20,12 @@ function writeText(el: HTMLElement | null, shown: { current: string }, text: str
   else el.textContent = text;
 }
 
-export function Num({ value, format = (n) => String(Math.round(n)), empty = "—", className }: {
+export function Num({
+  value,
+  format = (n) => String(Math.round(n)),
+  empty = "—",
+  className,
+}: {
   value: number | null | undefined;
   format?: (n: number) => string;
   empty?: string;

@@ -1,12 +1,4 @@
 #!/usr/bin/env bash
-# RoALT Phase 0 — macOS empirical verification probe.
-# Runs read-only diagnostics (plus optional opt-in live launch/multi-instance probes)
-# on a Mac and writes a secret-redacted Markdown + JSON report to share back.
-#
-# Usage:
-#   chmod +x scripts/macos-probe.sh
-#   ./scripts/macos-probe.sh                  # Safe read-only system + Roblox + log probe
-#   ./scripts/macos-probe.sh --live-multi     # Also probes live multi-instance behavior (launches Roblox)
 
 set -euo pipefail
 
@@ -26,7 +18,6 @@ done
 OUT="${TMPDIR:-/tmp}/roalt-macos-probe-$(date +%Y%m%d-%H%M%S).md"
 
 redact() {
-  # Strip any auth tickets, cookies, access/link codes, or usernames from paths
   sed -E \
     -e "s|$HOME|~|g" \
     -e 's/(gameinfo:)[^+&"[:space:]]+/\1<REDACTED>/gi' \

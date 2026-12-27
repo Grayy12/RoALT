@@ -28,7 +28,10 @@ export function DebugView() {
   const findField = useRef<HTMLInputElement>(null);
   const deferred = useDeferredValue(query);
   const find = useMemo(() => finder(deferred.trim()), [deferred]);
-  const visible = useMemo(() => log.lines.filter((l) => shown[l.level] && (!find || find.test(l.text))), [log.lines, shown, find]);
+  const visible = useMemo(
+    () => log.lines.filter((l) => shown[l.level] && (!find || find.test(l.text))),
+    [log.lines, shown, find],
+  );
   const counts = useMemo(() => {
     const c: Record<Level, number> = { error: 0, warn: 0, info: 0, debug: 0 };
     for (const l of log.lines) c[l.level]++;
@@ -47,7 +50,10 @@ export function DebugView() {
   };
   const saveReport = async () => {
     try {
-      const path = await saveFile({ defaultPath: `RoALT-diagnostics-${new Date().toISOString().slice(0, 10)}.txt`, filters: [{ name: t("debug.reportFilter"), extensions: ["txt"] }] });
+      const path = await saveFile({
+        defaultPath: `RoALT-diagnostics-${new Date().toISOString().slice(0, 10)}.txt`,
+        filters: [{ name: t("debug.reportFilter"), extensions: ["txt"] }],
+      });
       if (!path) return;
       await api.diagnosticsSave(path);
       toast(t("debug.reportSaved"));
@@ -104,10 +110,18 @@ export function DebugView() {
         </Morph>
       </div>
       <Popover id="debug-more" anchor={more.name} placement="below-end" role="menu" label={t("home.more")}>
-        <MenuItem icon="copy" disabled={!visible.length} onSelect={copyShown}>{t("debug.copy")}</MenuItem>
-        <MenuItem icon="trash" disabled={!log.lines.length && !log.held} onSelect={log.clear}>{t("debug.clear")}</MenuItem>
-        <MenuItem icon="external" onSelect={() => api.logsOpen().catch(toastError)}>{t("debug.openFolder")}</MenuItem>
-        <MenuItem icon="download" onSelect={saveReport}>{t("debug.saveReport")}</MenuItem>
+        <MenuItem icon="copy" disabled={!visible.length} onSelect={copyShown}>
+          {t("debug.copy")}
+        </MenuItem>
+        <MenuItem icon="trash" disabled={!log.lines.length && !log.held} onSelect={log.clear}>
+          {t("debug.clear")}
+        </MenuItem>
+        <MenuItem icon="external" onSelect={() => api.logsOpen().catch(toastError)}>
+          {t("debug.openFolder")}
+        </MenuItem>
+        <MenuItem icon="download" onSelect={saveReport}>
+          {t("debug.saveReport")}
+        </MenuItem>
         <MenuSeparator />
         <div className="dbg-note">{t("debug.reportHint")}</div>
       </Popover>
@@ -116,13 +130,17 @@ export function DebugView() {
         <div className="notice" data-tone="attention" role="alert">
           <Icon name="alert" className="text-attention" />
           <span className="flex-1 min-w-0">{log.error && friendly(log.error)}</span>
-          <Button size="md" icon="refresh" onClick={log.retry}>{t("common.tryAgain")}</Button>
+          <Button size="md" icon="refresh" onClick={log.retry}>
+            {t("common.tryAgain")}
+          </Button>
         </div>
       </Collapse>
 
       <LogView lines={visible} find={find} label={t("debug.title")}>
         {log.loading ? (
-          <p dir="auto" className="dbg-status dbg-wait">{t("common.loading")}</p>
+          <p dir="auto" className="dbg-status dbg-wait">
+            {t("common.loading")}
+          </p>
         ) : visible.length ? null : (
           <div dir="auto" className="dbg-status">
             <p>{t("debug.empty")}</p>

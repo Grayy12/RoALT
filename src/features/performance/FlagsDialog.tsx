@@ -9,7 +9,6 @@ import { copyText, friendly } from "../../ui/Toast";
 export type Flags = Record<string, string>;
 type Row = { key: number; name: string; value: string };
 
-// Roblox's file holds `true` as "True", as Bloxstrap writes it.
 function fromJson(text: string): Flags | string {
   let v: unknown;
   try {
@@ -44,7 +43,13 @@ const json = (f: Flags) => JSON.stringify(f, null, 2);
 let nextKey = 0;
 const rowsOf = (f: Flags): Row[] => Object.entries(f).map(([name, value]) => ({ key: nextKey++, name, value }));
 
-export function FlagsDialog({ open, onClose, title, flags, onSave }: {
+export function FlagsDialog({
+  open,
+  onClose,
+  title,
+  flags,
+  onSave,
+}: {
   open: boolean;
   onClose: () => void;
   title: string;
@@ -117,13 +122,35 @@ export function FlagsDialog({ open, onClose, title, flags, onSave }: {
               {rows.length === 0 && <p className="text-fg-2">{t("flags.empty")}</p>}
               {rows.map((r) => (
                 <div key={r.key} className="flag-row flex items-center gap-2">
-                  <Input mono className="flex-[3] min-w-0" aria-label={t("flags.name")} placeholder={t("flags.name")} value={r.name} maxLength={128} onChange={(e) => edit(r.key, { name: e.target.value })} />
-                  <Input mono className="flex-[2] min-w-0" aria-label={t("flags.valueOf", { name: r.name || t("flags.name") })} placeholder={t("flags.value")} value={r.value} maxLength={1024} onChange={(e) => edit(r.key, { value: e.target.value })} />
-                  <IconButton icon="trash" label={t("flags.remove", { name: r.name || t("flags.name") })} onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))} />
+                  <Input
+                    mono
+                    className="flex-[3] min-w-0"
+                    aria-label={t("flags.name")}
+                    placeholder={t("flags.name")}
+                    value={r.name}
+                    maxLength={128}
+                    onChange={(e) => edit(r.key, { name: e.target.value })}
+                  />
+                  <Input
+                    mono
+                    className="flex-[2] min-w-0"
+                    aria-label={t("flags.valueOf", { name: r.name || t("flags.name") })}
+                    placeholder={t("flags.value")}
+                    value={r.value}
+                    maxLength={1024}
+                    onChange={(e) => edit(r.key, { value: e.target.value })}
+                  />
+                  <IconButton
+                    icon="trash"
+                    label={t("flags.remove", { name: r.name || t("flags.name") })}
+                    onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))}
+                  />
                 </div>
               ))}
               <div>
-                <Button size="sm" variant="ghost" icon="plus" onClick={add}>{t("flags.add")}</Button>
+                <Button size="sm" variant="ghost" icon="plus" onClick={add}>
+                  {t("flags.add")}
+                </Button>
               </div>
             </div>
           ) : (
@@ -144,15 +171,31 @@ export function FlagsDialog({ open, onClose, title, flags, onSave }: {
               data-autofocus
             />
           )}
-          {error && <p role="alert" className="text-[13px] text-attention">{error}</p>}
+          {error && (
+            <p role="alert" className="text-[13px] text-attention">
+              {error}
+            </p>
+          )}
         </div>
         <div className="dlg-foot">
-          <Button size="md" variant="ghost" icon={text === null ? "terminal" : "sliders"} className="me-auto" onClick={toggle}>
+          <Button
+            size="md"
+            variant="ghost"
+            icon={text === null ? "terminal" : "sliders"}
+            className="me-auto"
+            onClick={toggle}
+          >
             {text === null ? t("flags.editJson") : t("flags.editRows")}
           </Button>
-          <Button size="md" variant="ghost" icon="copy" onClick={copy}>{t("flags.copy")}</Button>
-          <Button size="md" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button size="md" type="submit" variant="primary" busy={busy} aria-disabled={busy || undefined}>{t("common.save")}</Button>
+          <Button size="md" variant="ghost" icon="copy" onClick={copy}>
+            {t("flags.copy")}
+          </Button>
+          <Button size="md" onClick={onClose}>
+            {t("common.cancel")}
+          </Button>
+          <Button size="md" type="submit" variant="primary" busy={busy} aria-disabled={busy || undefined}>
+            {t("common.save")}
+          </Button>
         </div>
       </form>
     </Dialog>

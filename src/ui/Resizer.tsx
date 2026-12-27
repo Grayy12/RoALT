@@ -11,7 +11,11 @@ export function usePanelWidth(id: string, initial: number, min: number, max: num
   return { width, setWidth, reset: () => setWidth(initial), min, max };
 }
 
-export function Divider({ panel, side, label }: {
+export function Divider({
+  panel,
+  side,
+  label,
+}: {
   panel: ReturnType<typeof usePanelWidth>;
   side: "left" | "right";
   label: string;

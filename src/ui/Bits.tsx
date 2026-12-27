@@ -2,8 +2,20 @@ import type { ButtonHTMLAttributes, CSSProperties, ReactNode } from "react";
 import { formatShortcutKey, useIsMac } from "../app/platform";
 import { Icon } from "./Icon";
 
-export function Skeleton({ width, height = 12, radius, className = "" }: { width?: number | string; height?: number; radius?: number; className?: string }) {
-  return <span aria-hidden="true" className={`skel block ${className}`} style={{ width, height, borderRadius: radius }} />;
+export function Skeleton({
+  width,
+  height = 12,
+  radius,
+  className = "",
+}: {
+  width?: number | string;
+  height?: number;
+  radius?: number;
+  className?: string;
+}) {
+  return (
+    <span aria-hidden="true" className={`skel block ${className}`} style={{ width, height, borderRadius: radius }} />
+  );
 }
 
 export function Kbd({ keys }: { keys: string }) {
@@ -11,13 +23,23 @@ export function Kbd({ keys }: { keys: string }) {
   return (
     <span className="inline-flex items-center gap-1" dir="ltr">
       {keys.split("+").map((k) => (
-        <kbd key={k} className="kbd">{formatShortcutKey(k, mac)}</kbd>
+        <kbd key={k} className="kbd">
+          {formatShortcutKey(k, mac)}
+        </kbd>
       ))}
     </span>
   );
 }
 
-export function Chip({ pressed, dot, count, small, className = "", children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & {
+export function Chip({
+  pressed,
+  dot,
+  count,
+  small,
+  className = "",
+  children,
+  ...rest
+}: ButtonHTMLAttributes<HTMLButtonElement> & {
   pressed?: boolean;
   dot?: string;
   count?: number;
@@ -25,14 +47,26 @@ export function Chip({ pressed, dot, count, small, className = "", children, ...
 }) {
   return (
     <button type="button" className={`chip ${small ? "chip-sm" : ""} ${className}`} aria-pressed={pressed} {...rest}>
-      {dot && <span aria-hidden="true" className="w-2 h-2 rounded-full flex-none" style={{ background: dot } as CSSProperties} />}
+      {dot && (
+        <span
+          aria-hidden="true"
+          className="w-2 h-2 rounded-full flex-none"
+          style={{ background: dot } as CSSProperties}
+        />
+      )}
       {children}
       {count !== undefined && <span className="text-fg-3 font-normal tabular-nums">{count}</span>}
     </button>
   );
 }
 
-export function Disclosure({ summary, defaultOpen, onToggle, className = "", children }: {
+export function Disclosure({
+  summary,
+  defaultOpen,
+  onToggle,
+  className = "",
+  children,
+}: {
   summary: ReactNode;
   defaultOpen?: boolean;
   onToggle?: (open: boolean) => void;
@@ -40,7 +74,11 @@ export function Disclosure({ summary, defaultOpen, onToggle, className = "", chi
   children: ReactNode;
 }) {
   return (
-    <details className={`disclosure ${className}`} open={defaultOpen} onToggle={(e) => onToggle?.(e.currentTarget.open)}>
+    <details
+      className={`disclosure ${className}`}
+      open={defaultOpen}
+      onToggle={(e) => onToggle?.(e.currentTarget.open)}
+    >
       <summary className="disclosure-summary">
         <span className="min-w-0">{summary}</span>
         <Icon name="chevron" size={14} className="disclosure-chevron" />

@@ -20,10 +20,9 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      # tauri::generate_context! needs ../dist.
       - run: npm run build
-      - run: npm run test:sounds && npm run test:news && npm run test:liquid && npm run test:look && npm run test:simple
-        shell: bash
+      - run: npm run test:rules
+      - run: npm run test:workers
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy

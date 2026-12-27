@@ -4,9 +4,25 @@ import { Icon, type IconName } from "./Icon";
 type Variant = "primary" | "secondary" | "ghost" | "danger";
 type Size = "lg" | "md" | "sm";
 const SIZE: Record<Size, string> = { lg: "", md: "btn-sm", sm: "btn-xs" };
-const VARIANT: Record<Variant, string> = { primary: "btn-primary", secondary: "", ghost: "btn-ghost", danger: "btn-danger" };
+const VARIANT: Record<Variant, string> = {
+  primary: "btn-primary",
+  secondary: "",
+  ghost: "btn-ghost",
+  danger: "btn-danger",
+};
 
-export function Button({ variant = "secondary", size = "lg", icon, iconEnd, busy, block, className = "", children, ref, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & {
+export function Button({
+  variant = "secondary",
+  size = "lg",
+  icon,
+  iconEnd,
+  busy,
+  block,
+  className = "",
+  children,
+  ref,
+  ...rest
+}: ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: Variant;
   size?: Size;
   icon?: IconName;
@@ -34,7 +50,15 @@ export function Button({ variant = "secondary", size = "lg", icon, iconEnd, busy
 
 const ICON_SIZE: Record<Size, string> = { lg: "w-10 h-10", md: "", sm: "w-7 h-7" };
 
-export function IconButton({ icon, label, size = "md", shortcut, className = "", iconSize, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & {
+export function IconButton({
+  icon,
+  label,
+  size = "md",
+  shortcut,
+  className = "",
+  iconSize,
+  ...rest
+}: ButtonHTMLAttributes<HTMLButtonElement> & {
   icon: IconName;
   label: string;
   size?: Size;

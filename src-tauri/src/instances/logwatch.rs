@@ -1,5 +1,6 @@
 pub use aerozine::log::*;
 
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -25,6 +26,24 @@ pub fn logs_dir() -> Option<PathBuf> {
     }
 }
 
+const GAME_LEFT: &str = "[FLog::SingleSurfaceApp] leaveUGCGameInternal";
+const GAME_JOINED: &str = "[FLog::Output] ! Joining game '";
+const MAX_SCAN_BYTES: u64 = 16 << 20;
+
+pub fn left_game(path: &Path, from: u64, to: u64) -> std::io::Result<bool> {
+    let from = from.max(to.saturating_sub(MAX_SCAN_BYTES));
+    let mut file = std::fs::File::open(path)?;
+    file.seek(SeekFrom::Start(from))?;
+    let mut read = Vec::new();
+    file.take(to.saturating_sub(from)).read_to_end(&mut read)?;
+    let text = String::from_utf8_lossy(&read);
+    let last = text.lines().rev().find_map(|line| {
+        let tagged = &line[line.find('[')?..];
+        [(GAME_LEFT, true), (GAME_JOINED, false)].into_iter().find(|(mark, _)| tagged.starts_with(mark))
+    });
+    Ok(last.is_some_and(|(_, left)| left))
+}
+
 const CLEAN_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 const CLEAN_BYTES: u64 = 50 << 20;
 
@@ -32,7 +51,9 @@ pub fn stale(files: Vec<(PathBuf, u64, SystemTime)>, now: SystemTime, keep: &[Pa
     files
         .into_iter()
         .filter(|(p, _, _)| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("log")) && !keep.contains(p))
-        .filter(|&(_, len, modified)| len > CLEAN_BYTES || now.duration_since(modified).is_ok_and(|age| age > CLEAN_AGE))
+        .filter(|&(_, len, modified)| {
+            len > CLEAN_BYTES || now.duration_since(modified).is_ok_and(|age| age > CLEAN_AGE)
+        })
         .map(|(p, len, _)| (p, len))
         .collect()
 }
@@ -72,6 +93,27 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("roalt-logwatch-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn a_game_is_left_until_the_next_join() {
+        let dir = temp_dir();
+        let path = dir.join("client.log");
+        let line = |msg: &str| format!("2026-12-17T19:55:54.488Z,3.488311,150c,6 {msg}\n");
+        let joined =
+            line("[FLog::Output] ! Joining game '0d6c3f4e-5b2a-4c1d-9e8f-7a6b5c4d3e2f' place 1818 at 10.9.2.90");
+        let left = line("[FLog::SingleSurfaceApp] leaveUGCGameInternal");
+        let printed = line("[FLog::Output] [FLog::SingleSurfaceApp] leaveUGCGameInternal");
+        let after = |lines: &[&String]| {
+            let text: String = lines.iter().map(|l| l.as_str()).collect();
+            std::fs::write(&path, &text).unwrap();
+            left_game(&path, 0, text.len() as u64).unwrap()
+        };
+        assert!(after(&[&joined, &left]));
+        assert!(!after(&[&joined, &left, &joined]));
+        assert!(!after(&[&joined, &printed]), "a game's own output");
+        assert!(!left_game(&path, 0, 0).unwrap(), "nothing new");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

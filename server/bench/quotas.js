@@ -1,0 +1,13 @@
+const MINUTE = 60_000;
+export const HOUR = 60 * MINUTE;
+export const DAY = 24 * HOUR;
+export const RUN_TTL_MS = 6 * HOUR;
+export const RUNS_PER_HOUR = 6;
+export const MAX_SLOTS = 200;
+export const MAX_WINDOWS_PER_SLOT = 120;
+export const WINDOW_TTL_MS = 90 * DAY;
+export const TELEMETRY_MAX_BYTES = 32 * 1024;
+export const RESULT_MAX_BYTES = 256 * 1024;
+export const PUBLIC_MAX_BYTES = 8 * 1024;
+export const HALL_PAGE = 20;
+export const MAX_PAGE = 100;

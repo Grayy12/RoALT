@@ -7,16 +7,16 @@ use tauri::{AppHandle, Emitter, Manager};
 use windows::Win32::Foundation::ERROR_BUFFER_OVERFLOW;
 #[cfg(windows)]
 use windows::Win32::NetworkManagement::IpHelper::{
-    GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST, GAA_FLAG_SKIP_UNICAST, GetAdaptersAddresses,
-    GetBestInterface, IF_TYPE_PROP_VIRTUAL, IF_TYPE_TUNNEL, IP_ADAPTER_ADDRESSES_LH,
+    GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST, GAA_FLAG_SKIP_UNICAST,
+    GetAdaptersAddresses, GetBestInterface, IF_TYPE_PROP_VIRTUAL, IF_TYPE_TUNNEL, IP_ADAPTER_ADDRESSES_LH,
 };
-#[cfg(windows)]
-use windows::Win32::Networking::WinSock::AF_INET;
 #[cfg(windows)]
 use windows::Win32::Networking::NetworkListManager::{
     INetworkListManager, NLM_CONNECTIVITY, NLM_CONNECTIVITY_IPV4_INTERNET, NLM_CONNECTIVITY_IPV6_INTERNET,
     NLM_ENUM_NETWORK_CONNECTED, NLM_NETWORK_CATEGORY, NLM_NETWORK_CATEGORY_PUBLIC, NetworkListManager,
 };
+#[cfg(windows)]
+use windows::Win32::Networking::WinSock::AF_INET;
 #[cfg(windows)]
 use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
 
@@ -93,7 +93,6 @@ fn public_of(nets: &[Seen]) -> bool {
 
 #[cfg(windows)]
 fn read_with(nlm: &INetworkListManager) -> windows::core::Result<Vec<Seen>> {
-    // SAFETY: reads connected networks on an MTA-initialized thread reusing `nlm`.
     unsafe {
         let list = nlm.GetNetworks(NLM_ENUM_NETWORK_CONNECTED)?;
         let mut out = Vec::new();
@@ -102,34 +101,29 @@ fn read_with(nlm: &INetworkListManager) -> windows::core::Result<Vec<Seen>> {
             let mut got = 0;
             list.Next(&mut one, Some(&mut got))?;
             let Some(net) = one[0].take().filter(|_| got == 1) else { break };
-            out.push(Seen {
-                category: net.GetCategory()?,
-                connectivity: net.GetConnectivity()?,
-            });
+            out.push(Seen { category: net.GetCategory()?, connectivity: net.GetConnectivity()? });
         }
         Ok(out)
     }
 }
 
 pub fn blocked(s: &App) -> Option<String> {
-    if !s.network.wait_initial().public || s
-        .db
-        .settings()
-        .inspect_err(|e| log::warn!("network: settings unreadable, public networks not allowed: {e}"))
-        .is_ok_and(|v| v.allow_public_networks) {
+    if !s.network.wait_initial().public
+        || s.db
+            .settings()
+            .inspect_err(|e| log::warn!("network: settings unreadable, public networks not allowed: {e}"))
+            .is_ok_and(|v| v.allow_public_networks)
+    {
         return None;
     }
-    Some(tr!(
-        "You're on a public network. RoALT doesn't launch there; join a private network, or allow public \
-         networks in Settings, Security."
-    ))
+    Some(tr!("You're on a public network. RoALT doesn't launch there; join a private network, or allow public \
+         networks in Settings, Security."))
 }
 
 pub fn spawn(app: AppHandle) {
     let started = std::thread::Builder::new().name("network".into()).spawn(move || {
         #[cfg(windows)]
         let mut nlm: Option<INetworkListManager> = {
-            // SAFETY: initializes COM once on this dedicated persistent worker thread.
             unsafe {
                 let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
                 CoCreateInstance(&NetworkListManager, None, CLSCTX_ALL).ok()
@@ -146,7 +140,6 @@ pub fn spawn(app: AppHandle) {
             #[cfg(windows)]
             let now = {
                 if nlm.is_none() {
-                    // SAFETY: retries creating INetworkListManager on this MTA thread if initial creation failed.
                     nlm = unsafe { CoCreateInstance(&NetworkListManager, None, CLSCTX_ALL).ok() };
                 }
                 match nlm.as_ref().map(read_with) {
@@ -190,7 +183,7 @@ fn enforce(app: &AppHandle, why: &str) {
     }
     let lock = s.vault.mode() == VaultMode::Master && !s.vault.is_locked();
     if lock {
-        crate::commands::lock_vault(app);
+        crate::commands::vault::lock_vault(app);
         notice(app, true, tr!("{why} Meanwhile the vault locked.", why = why));
     }
     log::info!("public network: launches blocked{}", if lock { ", vault locked" } else { "" });
@@ -199,7 +192,6 @@ fn enforce(app: &AppHandle, why: &str) {
 #[cfg(windows)]
 const VPN_WORDS: [&str; 6] = ["vpn", "tap-", "wintun", "wireguard", "nordlynx", "tunnel"];
 
-// PPPoE broadband dials as PPP too, so PPP is left out.
 #[cfg(windows)]
 fn vpn_like(if_type: u32, description: &str) -> bool {
     let description = description.to_lowercase();
@@ -232,21 +224,19 @@ pub fn vpn_on() -> bool {
 #[cfg(unix)]
 fn unix_vpn_interface() -> bool {
     let mut head: *mut libc::ifaddrs = std::ptr::null_mut();
-    // SAFETY: allocates linked list of network interfaces; freed with `freeifaddrs` below.
     if unsafe { libc::getifaddrs(&raw mut head) } != 0 || head.is_null() {
         return false;
     }
     let mut found = false;
     let mut cur = head;
     while !cur.is_null() {
-        // SAFETY: `cur` walks a valid `getifaddrs` list until null.
         let ifa = unsafe { &*cur };
         cur = ifa.ifa_next;
-        let up = (ifa.ifa_flags as libc::c_int & (libc::IFF_UP | libc::IFF_RUNNING)) == (libc::IFF_UP | libc::IFF_RUNNING);
+        let up =
+            (ifa.ifa_flags as libc::c_int & (libc::IFF_UP | libc::IFF_RUNNING)) == (libc::IFF_UP | libc::IFF_RUNNING);
         if !up || ifa.ifa_name.is_null() || ifa.ifa_addr.is_null() {
             continue;
         }
-        // SAFETY: `ifa_name` is a NUL-terminated C string while `head` is live.
         let name = unsafe { std::ffi::CStr::from_ptr(ifa.ifa_name) }.to_string_lossy();
         let is_tunnel = name.starts_with("utun")
             || name.starts_with("ipsec")
@@ -261,13 +251,11 @@ fn unix_vpn_interface() -> bool {
         if !is_tunnel {
             continue;
         }
-        // SAFETY: `ifa_addr` is non-null; check `sa_family` before casting.
         let family = unsafe { (*ifa.ifa_addr).sa_family as libc::c_int };
         if family == libc::AF_INET {
             let sin = unsafe { &*(ifa.ifa_addr as *const libc::sockaddr_in) };
             let ip = u32::from_be(sin.sin_addr.s_addr);
             let octets = ip.to_be_bytes();
-            // Skip loopback (127/8) and link-local (169.254/16).
             if octets[0] != 127 && !(octets[0] == 169 && octets[1] == 254) && ip != 0 {
                 found = true;
                 break;
@@ -275,7 +263,6 @@ fn unix_vpn_interface() -> bool {
         } else if family == libc::AF_INET6 {
             let sin6 = unsafe { &*(ifa.ifa_addr as *const libc::sockaddr_in6) };
             let b = sin6.sin6_addr.s6_addr;
-            // Skip link-local (fe80::/10) and loopback (::1); macOS always creates system utuns with fe80:: only.
             let is_link_local = b[0] == 0xfe && (b[1] & 0xc0) == 0x80;
             let is_loopback = b[..15].iter().all(|&x| x == 0) && b[15] == 1;
             let is_unspec = b.iter().all(|&x| x == 0);
@@ -285,13 +272,14 @@ fn unix_vpn_interface() -> bool {
             }
         }
     }
-    // SAFETY: frees the list allocated by `getifaddrs`.
     unsafe { libc::freeifaddrs(head) };
     found
 }
 
 pub fn vpn_hint() -> String {
-    tr!("A VPN seems to be on, and Roblox refuses VPN addresses more often. Try without it, or leave Roblox and RoALT out of it (split tunneling).")
+    tr!(
+        "A VPN seems to be on, and Roblox refuses VPN addresses more often. Try without it, or leave Roblox and RoALT out of it (split tunneling)."
+    )
 }
 
 pub fn with_vpn_hint(why: String) -> String {
@@ -301,7 +289,6 @@ pub fn with_vpn_hint(why: String) -> String {
 #[cfg(windows)]
 fn internet_adapter() -> Option<(u32, String)> {
     let mut index = 0;
-    // SAFETY: a route lookup into a local u32.
     if unsafe { GetBestInterface(u32::from_ne_bytes([1, 1, 1, 1]), &mut index) } != 0 {
         return None;
     }
@@ -310,7 +297,6 @@ fn internet_adapter() -> Option<(u32, String)> {
     for _ in 0..3 {
         let mut buf = vec![0u64; (size as usize).div_ceil(8)];
         let first = buf.as_mut_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>();
-        // SAFETY: `buf` is `size` bytes, 8-aligned; Windows fills it with a list pointing inside it, read only while `buf` lives.
         unsafe {
             match GetAdaptersAddresses(AF_INET.0.into(), flags, None, Some(first), &mut size) {
                 0 => {}
@@ -353,7 +339,10 @@ mod tests {
         assert!(!public_of(&[]));
         assert!(!public_of(&[home(), hyperv, gone]));
         assert!(public_of(&[home(), cafe]));
-        let both = net(NLM_NETWORK_CATEGORY_PUBLIC, NLM_CONNECTIVITY(NLM_CONNECTIVITY_IPV4_INTERNET.0 | NLM_CONNECTIVITY_IPV6_INTERNET.0));
+        let both = net(
+            NLM_NETWORK_CATEGORY_PUBLIC,
+            NLM_CONNECTIVITY(NLM_CONNECTIVITY_IPV4_INTERNET.0 | NLM_CONNECTIVITY_IPV6_INTERNET.0),
+        );
         assert!(public_of(&[both]));
     }
 

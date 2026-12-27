@@ -99,11 +99,7 @@ export function HotkeyField({
         )}
       </button>
       {value && !recording && (
-        <IconButton
-          icon="x"
-          label={t("settings.hotkeyClear")}
-          onClick={() => void onCommit("").catch(() => {})}
-        />
+        <IconButton icon="x" label={t("settings.hotkeyClear")} onClick={() => void onCommit("").catch(() => {})} />
       )}
     </span>
   );

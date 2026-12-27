@@ -4,11 +4,10 @@ use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
 
 use crate::App;
-use crate::commands::parse_hotkey;
+use crate::commands::settings::parse_hotkey;
 use crate::error::{AppError, Result};
 use crate::model::Settings;
 
-// Never held while Windows is asked: that waits for the main thread, where the shortcut handler reads this.
 static KEYS: Mutex<Vec<(Shortcut, String)>> = Mutex::new(Vec::new());
 static CHANGING: Mutex<()> = Mutex::new(());
 
@@ -19,14 +18,25 @@ pub fn id_of(key: &Shortcut) -> Option<String> {
 }
 
 fn wanted(s: &App, v: &Settings, fav: Option<(Option<i64>, &str)>) -> Vec<(String, String)> {
-    let mut out: Vec<(String, String)> = [(&v.toggle_hotkey, "toggle"), (&v.tile_hotkey, "tile"), (&v.minimize_hotkey, "minimize-all"), (&v.next_client_hotkey, "client-next"), (&v.prev_client_hotkey, "client-prev")]
-        .into_iter()
-        .map(|(k, id)| (k.trim().to_owned(), id.to_owned()))
-        .collect();
+    let fixed = [
+        (&v.toggle_hotkey, "toggle"),
+        (&v.tile_hotkey, "tile"),
+        (&v.tiny_hotkey, "tile-tiny"),
+        (&v.minimize_hotkey, "minimize-all"),
+        (&v.restore_hotkey, "restore-all"),
+        (&v.next_client_hotkey, "client-next"),
+        (&v.prev_client_hotkey, "client-prev"),
+    ];
+    let mut out: Vec<(String, String)> =
+        fixed.into_iter().map(|(k, id)| (k.trim().to_owned(), id.to_owned())).collect();
     match s.db.favourites() {
         Ok(rows) => {
             let saving = fav.and_then(|(id, _)| id);
-            out.extend(rows.into_iter().filter(|f| Some(f.id) != saving).map(|f| (f.options.hotkey.trim().to_owned(), format!("fav:{}", f.id))));
+            out.extend(
+                rows.into_iter()
+                    .filter(|f| Some(f.id) != saving)
+                    .map(|f| (f.options.hotkey.trim().to_owned(), format!("fav:{}", f.id))),
+            );
         }
         Err(e) => log::warn!("hotkeys: favourites unreadable, their keys are off: {e}"),
     }
@@ -59,7 +69,12 @@ pub fn sync(app: &AppHandle) -> Vec<AppError> {
         .collect()
 }
 
-pub fn try_change(app: &AppHandle, v: Option<&Settings>, fav: Option<(Option<i64>, &str)>, changed: &[&str]) -> Result<()> {
+pub fn try_change(
+    app: &AppHandle,
+    v: Option<&Settings>,
+    fav: Option<(Option<i64>, &str)>,
+    changed: &[&str],
+) -> Result<()> {
     let s = app.state::<App>();
     let stored;
     let v = match v {
@@ -69,7 +84,8 @@ pub fn try_change(app: &AppHandle, v: Option<&Settings>, fav: Option<(Option<i64
             &stored
         }
     };
-    let changed: Vec<(&str, Option<Shortcut>)> = changed.iter().map(|c| (c.trim(), parse_hotkey(c.trim()).ok())).collect();
+    let changed: Vec<(&str, Option<Shortcut>)> =
+        changed.iter().map(|c| (c.trim(), parse_hotkey(c.trim()).ok())).collect();
     let mut refused = None;
     for (key, parsed, why) in set(app, &wanted(&s, v, fav), &reserved(v)) {
         if changed.iter().any(|(c, p)| *c == key || (parsed.is_some() && *p == parsed)) {
@@ -95,7 +111,11 @@ fn set(app: &AppHandle, keys: &[(String, String)], reserved: &[Shortcut]) -> Vec
         match parse_hotkey(key) {
             Err(e) => off.push((key.clone(), None, e)),
             Ok(k) if reserved.contains(&k) || new.iter().any(|(n, ..)| *n == k) => {
-                off.push((key.clone(), Some(k), AppError::Invalid(tr!("{key} is set for two things. Give each its own key.", key = key))));
+                off.push((
+                    key.clone(),
+                    Some(k),
+                    AppError::Invalid(tr!("{key} is set for two things. Give each its own key.", key = key)),
+                ));
             }
             Ok(k) => new.push((k, id.clone(), key)),
         }
@@ -115,7 +135,14 @@ fn set(app: &AppHandle, keys: &[(String, String)], reserved: &[Shortcut]) -> Vec
             Ok(()) => true,
             Err(e) => {
                 log::warn!("hotkeys: could not register {key}: {e}");
-                off.push(((*key).to_owned(), Some(*k), AppError::Invalid(tr!("Windows wouldn't give RoALT {key}: another app probably uses it. Pick another.", key = *key))));
+                off.push((
+                    (*key).to_owned(),
+                    Some(*k),
+                    AppError::Invalid(tr!(
+                        "Windows wouldn't give RoALT {key}: another app probably uses it. Pick another.",
+                        key = *key
+                    )),
+                ));
                 false
             }
         }

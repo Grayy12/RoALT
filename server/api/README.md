@@ -12,6 +12,8 @@ result cards, a developer portal with GitHub sign-in, and Paddle billing. Full d
 | Key format (`roalt_` + 40 base62 + 6-char CRC32) | `keys.js` |
 | Paddle signature check and plan changes | `paddle.js` |
 | Per-developer exact daily counter (Durable Object `Meter`) | `meter.js`, `worker.js` |
+| Remote Plus licenses, tokens, PC slots | `remote.js` |
+| Shared request, response and Paddle API helpers | `http.js` |
 | D1 tables | `schema.sql` |
 | Landing, portal, docs, `openapi.json`, CSP | `public/` (Static Assets) |
 
@@ -32,9 +34,29 @@ endpoints exactly. Tiers live in `[vars.PLANS]` in `wrangler.toml`.
 | `POST /v1/portal/plan` `{plan}` · `POST /v1/portal/billing` | session + Origin | Paddle plan switch, customer portal link |
 | `POST /v1/portal/logout` · `DELETE /v1/portal/account` | session + Origin | `204` |
 | `GET /v1/portal/admin/orphans` | session, `ADMIN_GH_IDS` | webhook events with no developer |
+| `POST /v1/portal/admin/remote/rekey` `{license}` | session + Origin, `ADMIN_GH_IDS` | new Remote Plus key, shown once; the old key and its PC slots end |
+| `POST /v1/remote/licenses` `{secretHash}` | — (5 a minute per address) | `{license}`, unpaid |
+| `POST /v1/remote/checkout` `{license}` | — | what the page at `/remote/#l=<license>` needs to open Paddle |
+| `POST /v1/remote/token` `{pcId, label}` | Remote Plus key | `{token, exp, renewsAt, endsAt}`; `402 not_plus`, `409 pc_limit` with `pcs` |
+| `DELETE /v1/remote/pcs/{pcId}` · `POST /v1/remote/billing` | Remote Plus key | `204` · `{url}` |
 | `POST /v1/paddle/webhook` | `Paddle-Signature` | `200` |
 
 Errors are `application/problem+json` with a stable `code` (see `public/docs/`).
+
+## Remote Plus
+
+RoALT makes a 43-character secret and sends only its SHA-256. The key the user holds is
+`rplus_` + license (22 base62) + secret (43) + 6-character CRC32. Whoever holds the key can
+also open the billing portal, so treat it like a password.
+
+Paddle events with `custom_data.remote_license`, or for a subscription stored in `remote_subs`,
+go to the license; everything else goes to developers. A full refund or chargeback ends Plus at
+once and the refunded month can't bring it back. An issued token still works until it expires,
+7 days at most.
+
+A token is `header.payload.signature` in base64url, ES256: `{alg, kid}` and
+`{v, lic, pc, exp}` with `exp` in seconds. The relay checks it offline with the public key.
+Limits live in `[vars.REMOTE_PLUS]`; nothing is sold while `month_price` is empty.
 
 ## Set up (once)
 
@@ -53,6 +75,16 @@ npx wrangler@4.173.1 secret put GITHUB_CLIENT_SECRET
 npx wrangler@4.173.1 secret put PADDLE_API_KEY
 npx wrangler@4.173.1 secret put PADDLE_WEBHOOK_SECRET
 ```
+
+The Remote Plus signing key goes straight into the Worker, in cmd from the repo root. It prints
+the `RELAY_PLUS_PUBLIC_KEYS` line for the relay's `docker-compose.yml`:
+
+```
+node scripts/remote-plus-key.mjs | npx wrangler@4.173.1 secret put REMOTE_TOKEN_JWK --config server/api/wrangler.toml
+```
+
+- **Remote Plus price:** a product "RoALT Remote Plus" with one €3.99 monthly price, tax
+  included, quantity 1. Its id goes into `[vars.REMOTE_PLUS] month_price`.
 
 - **GitHub:** generate the client secret on the "RoALT Developer API" OAuth app (client ID
   `Ov23liAj7JQ8UHd8ofbv`, already in `wrangler.toml`).
@@ -102,7 +134,8 @@ npx wrangler@4.173.1 d1 execute roalt-api --local --persist-to .wrangler/state -
 npx wrangler@4.173.1 d1 execute roalt-bench --local --config ../bench/wrangler.toml --persist-to .wrangler/state --file ../bench/schema.sql
 ```
 
-Put placeholder secrets in `.dev.vars` (gitignored).
+Put placeholder secrets in `.dev.vars` (gitignored). `REMOTE_TOKEN_JWK` there is the line that
+`node scripts/remote-plus-key.mjs` prints.
 
 ## Test
 

@@ -8,7 +8,11 @@ assert.equal(remote.level, "yourCall");
 assert.equal(remote.url, DEFAULTS.multi.url);
 assert.equal(remote.newer, true);
 
-const same = merged("customFlags", { level: "allowed", url: "https://devforum.roblox.com/t/x/1", changed: DEFAULTS.customFlags.changed });
+const same = merged("customFlags", {
+  level: "allowed",
+  url: "https://devforum.roblox.com/t/x/1",
+  changed: DEFAULTS.customFlags.changed,
+});
 assert.equal(same.url, "https://devforum.roblox.com/t/x/1");
 assert.equal(same.newer, false);
 

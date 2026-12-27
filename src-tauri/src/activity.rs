@@ -3,12 +3,12 @@ use std::sync::Mutex;
 
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::App;
 use crate::discord::{change_of, launched};
 use crate::error::Result;
 use crate::instances::Transition;
 use crate::model::{ActivityEvent, ActivityKind, CrashKind, NightReport, NightRow};
 use crate::storage::{Db, NewEvent};
-use crate::App;
 
 const AWAY_MIN_MS: i64 = 2 * 3_600_000;
 const REPORT_DEFAULT_MS: i64 = 12 * 3_600_000;
@@ -21,7 +21,13 @@ static MISSED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 static AWAY_FROM: Mutex<Option<i64>> = Mutex::new(None);
 static PENDING: Mutex<Option<NightReport>> = Mutex::new(None);
 
-pub fn record(app: &AppHandle, account_id: Option<i64>, instance_id: Option<&str>, kind: ActivityKind, detail: Option<&str>) {
+pub fn record(
+    app: &AppHandle,
+    account_id: Option<i64>,
+    instance_id: Option<&str>,
+    kind: ActivityKind,
+    detail: Option<&str>,
+) {
     let e = NewEvent { at: crate::commands::now_ms(), account_id, instance_id, kind, detail };
     if let Err(err) = app.state::<App>().db.add_event(&e) {
         log::warn!("activity: could not record {}: {err}", kind.as_str());
@@ -99,7 +105,8 @@ fn summarize(events: &[ActivityEvent]) -> Vec<NightRow> {
             _ => {}
         }
     }
-    let mut out: Vec<NightRow> = rows.into_values().filter(|r| r.drops + r.rejoined + r.restarts + r.gave_up > 0 || r.sign_in).collect();
+    let mut out: Vec<NightRow> =
+        rows.into_values().filter(|r| r.drops + r.rejoined + r.restarts + r.gave_up > 0 || r.sign_in).collect();
     out.sort_by_key(|r| !r.needs_you);
     out
 }
@@ -146,7 +153,8 @@ pub fn dismiss() {
 }
 
 fn clock(s: &str) -> Option<(u16, u16)> {
-    let digits = s.len() == 5 && s.bytes().enumerate().all(|(i, b)| if i == 2 { b == b':' } else { b.is_ascii_digit() });
+    let digits =
+        s.len() == 5 && s.bytes().enumerate().all(|(i, b)| if i == 2 { b == b':' } else { b.is_ascii_digit() });
     let (h, m): (u16, u16) = (s.get(..2)?.parse().ok()?, s.get(3..)?.parse().ok()?);
     (digits && h < 24 && m < 60).then_some((h, m))
 }
@@ -180,11 +188,16 @@ fn try_queue_report(app: &AppHandle) -> Result<()> {
     let now = crate::commands::now_ms();
     let last = s.db.setting_value(REPORT_LAST_AT)?.and_then(|t| t.parse().ok()).unwrap_or(now - REPORT_DEFAULT_MS);
     let r = report(&s.db, last.max(now - REPORT_SPAN_MS), now)?;
-    let named: Vec<(String, &NightRow)> = r.rows.iter().filter_map(|row| Some((crate::discord::named(app, row.account_id)?, row))).collect();
+    let named: Vec<(String, &NightRow)> =
+        r.rows.iter().filter_map(|row| Some((crate::discord::named(app, row.account_id)?, row))).collect();
     let sent = named.is_empty()
         || crate::discord::notify(
             app,
-            crate::discord::Event::Report { lines: report_lines(r.from, &named), needs_you: named.iter().any(|(_, row)| row.needs_you) },
+            &[],
+            crate::discord::Event::Report {
+                lines: report_lines(r.from, &named),
+                needs_you: named.iter().any(|(_, row)| row.needs_you),
+            },
         );
     if sent {
         s.db.set_setting_value(REPORT_DAY, Some(&today.to_string()))?;
@@ -200,7 +213,12 @@ fn report_lines(from: i64, named: &[(String, &NightRow)]) -> Vec<String> {
     if named.len() > shown.len() {
         lines.push(trn!(named.len() - shown.len(), "…and {n} more.", "…and {n} more."));
     }
-    lines.extend(shown.iter().filter(|(_, row)| row.needs_you).map(|(name, _)| format!("⚠️ {}", tr!("{name} still needs you.", name = name))));
+    lines.extend(
+        shown
+            .iter()
+            .filter(|(_, row)| row.needs_you)
+            .map(|(name, _)| format!("⚠️ {}", tr!("{name} still needs you.", name = name))),
+    );
     lines
 }
 
@@ -245,11 +263,17 @@ mod tests {
     fn maps_drops_launches_and_sign_in_trouble() {
         use InstanceState::*;
         let reason = "Lost connection with reason : Error Code: 277";
-        assert_eq!(kinds_of(&moved(inst(InGame), inst(Disconnected), false, Some(reason))), [(ActivityKind::Drop, Some(reason.into()))]);
+        assert_eq!(
+            kinds_of(&moved(inst(InGame), inst(Disconnected), false, Some(reason))),
+            [(ActivityKind::Drop, Some(reason.into()))]
+        );
         let game = Instance { place_id: Some(42), ..inst(InGame) };
         assert_eq!(kinds_of(&moved(inst(Joining), game, true, None)), [(ActivityKind::Launch, Some("42".into()))]);
         let trouble = Instance { sign_in_problem: true, note: Some("check".into()), ..inst(Starting) };
-        assert_eq!(kinds_of(&moved(inst(Starting), trouble.clone(), false, None)), [(ActivityKind::SignIn, Some("check".into()))]);
+        assert_eq!(
+            kinds_of(&moved(inst(Starting), trouble.clone(), false, None)),
+            [(ActivityKind::SignIn, Some("check".into()))]
+        );
         assert!(kinds_of(&moved(trouble.clone(), trouble, false, None)).is_empty());
         assert!(kinds_of(&moved(inst(InGame), inst(InGame), false, None)).is_empty());
     }
@@ -265,7 +289,14 @@ mod tests {
     }
 
     fn ev(id: i64, account: i64, kind: ActivityKind, detail: Option<&str>) -> ActivityEvent {
-        ActivityEvent { id, at: id * 1000, account_id: Some(account), instance_id: None, kind, detail: detail.map(Into::into) }
+        ActivityEvent {
+            id,
+            at: id * 1000,
+            account_id: Some(account),
+            instance_id: None,
+            kind,
+            detail: detail.map(Into::into),
+        }
     }
 
     #[test]
@@ -287,8 +318,22 @@ mod tests {
         let rows = summarize(&events);
         assert_eq!(rows.len(), 3, "an account with only a launch is left out");
         assert_eq!(rows[0], NightRow { account_id: 8, gave_up: 1, needs_you: true, ..NightRow::default() });
-        assert_eq!(rows[1], NightRow { account_id: 7, drops: 2, rejoined: 1, restarts: 1, last_reason: Some("277".into()), ..NightRow::default() });
-        assert_eq!(rows[2], NightRow { account_id: 9, gave_up: 1, needs_you: false, ..NightRow::default() }, "a later launch clears it");
+        assert_eq!(
+            rows[1],
+            NightRow {
+                account_id: 7,
+                drops: 2,
+                rejoined: 1,
+                restarts: 1,
+                last_reason: Some("277".into()),
+                ..NightRow::default()
+            }
+        );
+        assert_eq!(
+            rows[2],
+            NightRow { account_id: 9, gave_up: 1, needs_you: false, ..NightRow::default() },
+            "a later launch clears it"
+        );
         let trouble = summarize(&[ev(1, 3, Restart, Some("crash")), ev(2, 3, SignIn, Some("check"))]);
         assert!(trouble[0].sign_in && trouble[0].needs_you);
     }
@@ -321,7 +366,13 @@ mod tests {
 
     #[test]
     fn report_lines_cap_the_accounts_and_name_who_needs_you() {
-        let row = NightRow { account_id: 1, drops: 2, rejoined: 2, last_reason: Some("Lost connection with reason : Error Code: 277".into()), ..NightRow::default() };
+        let row = NightRow {
+            account_id: 1,
+            drops: 2,
+            rejoined: 2,
+            last_reason: Some("Lost connection with reason : Error Code: 277".into()),
+            ..NightRow::default()
+        };
         let stuck = NightRow { account_id: 2, gave_up: 1, sign_in: true, needs_you: true, ..NightRow::default() };
         let mut named = vec![("Stuck".to_owned(), &stuck)];
         named.extend((0..16).map(|i| (format!("A{i}"), &row)));

@@ -15,7 +15,9 @@
     animation-play-state: paused;
   }
   @keyframes season-fall {
-    to { translate: 0 calc(100vh + 16px); }
+    to {
+      translate: 0 calc(100vh + 16px);
+    }
   }
   .season-snow b {
     display: block;

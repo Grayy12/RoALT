@@ -10,7 +10,7 @@ What RoALT Remote protects, from whom, and the risks that stay after the fixes i
 |---|---|---|
 | RoALT on the PC | the user's Windows PC | The PC's identity key, the list of paired devices and their roles, everything Remote shows. It approves every pairing and is the trust anchor. |
 | Dashboard | `https://remote.roalt.dev/`, static files built from `web/remote/` | Each browser's identity key (non-extractable, in IndexedDB on that origin) and its list of paired PCs. |
-| Relay | `wss://remote.roalt.dev/ws/remote`, built from `server/remote-relay/` | Nothing durable. It routes frames between PCs and browsers and keeps rooms and connections in memory only. |
+| Relay | `wss://remote.roalt.dev/ws/remote`, built from `server/remote-relay/` | Nothing durable. It routes frames between PCs and browsers and keeps rooms, connections and armed offline alerts (sealed messages it can't read) in memory only. |
 
 Remote is off by default. RoALT opens no connection to the relay until the user turns Remote on, and
 then only while a device is paired or a pairing is open.
@@ -29,8 +29,9 @@ then only while a device is paired or a pairing is open.
 - **Custom relays.** A relay other than RoALT's gets a credential derived for that relay alone, so
   it can't use what it learns to take the PC's place on RoALT's relay.
 - **Never sent at all**, even to a Control device: `.ROBLOSECURITY` cookies, vault passwords,
-  recovery codes, cookie exports, account notes, launch arguments, custom FFlags, performance
-  profiles, and private-server link and access codes.
+  recovery codes, cookie exports, account notes, launch arguments, custom FFlags, and
+  private-server link and access codes. Of an account's performance settings, a device sees only the
+  everyday ones in `RemoteAccountPatch` (`remote/account.rs`), and only Control can change them.
 
 Not covered: the metadata in risk 3, and the dashboard's own code (risk 1).
 
@@ -39,10 +40,11 @@ Not covered: the metadata in risk 3, and the dashboard's own code (risk 1).
 | Who | Can | Cannot |
 |---|---|---|
 | Someone who reads the relay's traffic or the host's logs | Everything in risk 3 | Read any session, pairing or preview |
-| A compromised relay process | Drop, delay or refuse frames, break a pairing or a session, see metadata | Read content, enroll its own key (it would need the user's Approve, and in a code pairing a 1-in-a-million match of the check code per attempt) |
+| A compromised relay process | Drop, delay or refuse frames, break a pairing or a session, see metadata, send a PC's armed offline alert when the PC is not offline | Read content, enroll its own key (it would need the user's Approve, and in a code pairing a 1-in-a-million match of the check code per attempt) |
 | A stranger who sees the QR code or the pairing code within its 120 s | Send one pairing request that the PC shows to the user | Pair without Approve on the PC; match the check code |
 | Whoever controls the server that serves the dashboard | See risk 1 | Pair a new device without Approve on the PC; get cookies or vault secrets |
-| A paired View device | See clients, live previews, the monitor and crashes | Launch, close, change anything, or send input |
+| A paired View device | See clients, live previews, full-size screenshots, the monitor, history, and crashes with the redacted end of the client's log | Launch, close, change anything, or send input |
+| A paired device limited to groups | Act within its role on the accounts in those groups; see the PC's processor and memory load, and the names of favourites that hold no accounts | See or use other accounts, get their alerts, change which account is MAIN, or do anything PC-wide (close all, shut down, tile) |
 | A paired Control device | See risk 2 | Read cookies, vault secrets or the items listed in section 2 |
 | A hostile PC paired to the same dashboard | Send its own events to that dashboard | Answer another PC's requests (request ids are random and kept per PC) |
 | Other scripts on `roalt.dev` | Nothing: the dashboard has its own origin | Reach the dashboard's keys or storage |
@@ -87,13 +89,18 @@ host's logs, can see:
 - each paired device's id, how many devices a PC has connected, and which PCs one browser follows
   (one browser connection carries all of its PCs);
 - that a pairing is open, its pairId and pairing code, and when it was joined;
+- with offline alerts on, the push address of each device that gets alerts (which browser maker's push
+  service it uses, and an id only that service can resolve), whether the PC said it was closing,
+  restarting or going to sleep, and, after an alert, that PC's IP address for ten minutes and when it left
+  for up to 24 hours;
 - the size and timing of every frame, which shows activity such as a live preview or input.
 
 It cannot see PC or account names, games, clients, previews, commands, check codes, QR secrets or
-cookies. It keeps no database, and a restart forgets every room and connection.
+cookies. It keeps no database, and a restart forgets every room, connection
+and armed alert.
 
 **Logs.** At its shipped level (`RUST_LOG=info`) the relay program writes only its start and
-shutdown lines and rare warnings: no addresses, pcIds or device ids. Docker keeps those logs rotated
+shutdown lines, rare warnings and one line per offline alert: no addresses, pcIds or device ids. Docker keeps those logs rotated
 at 3 × 10 MB (`server/remote-relay/docker-compose.yml`). The web server in front of it (Caddy, the
 block in `server/remote-relay/README.md`) writes no access log for relay connections
 (`/ws/remote`); for the dashboard's static files it keeps an access log with client IP addresses
@@ -147,4 +154,5 @@ new pairing.
 - Pair only your own devices, and Deny any request you didn't start.
 - Never show the QR code or the pairing code to anyone, on a stream or in a screen share.
 - Keep devices on View unless they need Control.
+- Limit a device to account groups before you share it with somebody else.
 - Revoke a lost or replaced device in Settings › Remote, and turn Remote off when you don't use it.

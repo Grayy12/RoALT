@@ -9,7 +9,6 @@ export const usePublicBlock = (settings: Settings | undefined) => publicBlock(us
 
 export function PublicNetworkBanner({ settings }: { settings: Settings }) {
   const blocked = usePublicBlock(settings);
-  // The live region stays mounted; only its words come and go, so they are read.
   return (
     <div role="status" className="contents">
       <AnimatePresence>

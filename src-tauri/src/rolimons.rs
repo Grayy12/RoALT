@@ -30,7 +30,13 @@ pub async fn list(db: &Db, now: i64, fetch: bool) -> Option<(i64, Arc<Items>)> {
     items_in(&STATE, db, now, fetch, download).await
 }
 
-async fn items_in<F, Fut>(state: &tokio::sync::Mutex<State>, db: &Db, now: i64, fetch: bool, download: F) -> Option<(i64, Arc<Items>)>
+async fn items_in<F, Fut>(
+    state: &tokio::sync::Mutex<State>,
+    db: &Db,
+    now: i64,
+    fetch: bool,
+    download: F,
+) -> Option<(i64, Arc<Items>)>
 where
     F: FnOnce() -> Fut,
     Fut: std::future::Future<Output = Option<String>>,
@@ -63,7 +69,6 @@ async fn download() -> Option<String> {
     crate::http::text("rolimons", http.get(URL).send().await, MAX_BODY).await
 }
 
-// Rolimons rows are positional: [name, acronym, rap, value, default value, demand, trend, projected, hyped, rare, ..]; -1 is none, flags are 1 or -1.
 fn parse(body: &str) -> Option<Items> {
     let v: Value = serde_json::from_str(body).inspect_err(|e| log::info!("rolimons: list unreadable: {e}")).ok()?;
     if v.get("success").and_then(Value::as_bool) != Some(true) {
@@ -71,7 +76,8 @@ fn parse(body: &str) -> Option<Items> {
         return None;
     }
     let rows = v.get("items")?.as_object()?;
-    let items: Items = rows.iter().filter_map(|(id, row)| Some((id.parse::<i64>().ok()?, item(row.as_array()?)?))).collect();
+    let items: Items =
+        rows.iter().filter_map(|(id, row)| Some((id.parse::<i64>().ok()?, item(row.as_array()?)?))).collect();
     if items.len() * 2 < rows.len() {
         log::warn!("rolimons: {} of {} rows unreadable (format changed?)", rows.len() - items.len(), rows.len());
         return None;
@@ -126,10 +132,18 @@ mod tests {
             }
         );
         let helm = &items[&1365767];
-        assert_eq!((helm.value, helm.demand, helm.trend, helm.projected, helm.acronym.as_deref()), (None, None, None, true, None), "-1, out of range, empty");
+        assert_eq!(
+            (helm.value, helm.demand, helm.trend, helm.projected, helm.acronym.as_deref()),
+            (None, None, None, true, None),
+            "-1, out of range, empty"
+        );
         assert_eq!((helm.name.as_str(), helm.rap), ("Valkyrie Helm", Some(263297)));
         assert_eq!(parse(r#"{"success":false,"items":{}}"#), None);
-        assert_eq!(parse(r#"{"success":true,"items":{"1":[1],"2":[2],"3":["a","",1,1,1,1,1,1,1,1]}}"#), None, "mostly unreadable");
+        assert_eq!(
+            parse(r#"{"success":true,"items":{"1":[1],"2":[2],"3":["a","",1,1,1,1,1,1,1,1]}}"#),
+            None,
+            "mostly unreadable"
+        );
         assert_eq!(parse("<html>"), None);
     }
 
@@ -151,12 +165,23 @@ mod tests {
         db.cache_put(KEY, LIST, 0).unwrap();
         let state = tokio::sync::Mutex::new(State::default());
         let now = 10 * FRESH_MS;
-        assert_eq!(items_in(&state, &db, now, false, never).await.map(|(at, i)| (at, i.len())), Some((0, 2)), "a kept list at any age");
+        assert_eq!(
+            items_in(&state, &db, now, false, never).await.map(|(at, i)| (at, i.len())),
+            Some((0, 2)),
+            "a kept list at any age"
+        );
         assert_eq!(items_in(&state, &db, now, true, fails).await.map(|(_, i)| i.len()), Some(2));
         assert!(items_in(&state, &db, now + 60_000, true, never).await.is_some(), "no retry within 5 minutes");
-        assert_eq!(items_in(&state, &db, now + RETRY_MS, true, fresh).await.map(|(at, _)| at), Some(now + RETRY_MS), "when it was downloaded");
+        assert_eq!(
+            items_in(&state, &db, now + RETRY_MS, true, fresh).await.map(|(at, _)| at),
+            Some(now + RETRY_MS),
+            "when it was downloaded"
+        );
         assert!(items_in(&state, &db, now + RETRY_MS + 1, true, never).await.is_some(), "fresh for 30 minutes");
-        assert!(db.cache_get(KEY, 1, now + RETRY_MS).unwrap().is_some_and(|(b, _)| b.contains("777777")), "kept in the cache table");
+        assert!(
+            db.cache_get(KEY, 1, now + RETRY_MS).unwrap().is_some_and(|(b, _)| b.contains("777777")),
+            "kept in the cache table"
+        );
     }
 
     #[tokio::test]

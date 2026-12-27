@@ -31,7 +31,10 @@ pub fn sweep() {
         freed += before.saturating_sub(left);
     }
     if removed > 0 || freed > 0 {
-        log::info!("roblox leftovers: {removed} old ContentProvider folders removed, {:.1} MB freed", freed as f64 / 1_048_576.0);
+        log::info!(
+            "roblox leftovers: {removed} old ContentProvider folders removed, {:.1} MB freed",
+            freed as f64 / 1_048_576.0
+        );
     }
 }
 
@@ -67,7 +70,17 @@ mod tests {
     fn reads_the_pid_from_a_content_provider_folder() {
         assert_eq!(folder_pid("ContentProvider_9652"), Some(9652));
         assert_eq!(folder_pid("ContentProvider_0"), Some(0));
-        for name in ["ContentProvider_", "ContentProvider_+5", "ContentProvider_12a", "ContentProvider_99999999999", "contentprovider_5", "ContentProvider5", "cache", "rbx-storage", "x_ContentProvider_5"] {
+        for name in [
+            "ContentProvider_",
+            "ContentProvider_+5",
+            "ContentProvider_12a",
+            "ContentProvider_99999999999",
+            "contentprovider_5",
+            "ContentProvider5",
+            "cache",
+            "rbx-storage",
+            "x_ContentProvider_5",
+        ] {
             assert_eq!(folder_pid(name), None, "{name}");
         }
     }

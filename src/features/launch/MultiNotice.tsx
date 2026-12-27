@@ -9,7 +9,10 @@ import { toastError } from "../../ui/Toast";
 
 const NOTICE_KEY = "roalt.multiInstanceNotice";
 
-export function useMultiToggle(onStatus?: (s: MultiInstanceStatus) => void, onError: (e: unknown) => void = toastError) {
+export function useMultiToggle(
+  onStatus?: (s: MultiInstanceStatus) => void,
+  onError: (e: unknown) => void = toastError,
+) {
   const qc = useQueryClient();
   const [asking, setAsking] = useState(false);
   const set = (enabled: boolean) =>
@@ -18,7 +21,8 @@ export function useMultiToggle(onStatus?: (s: MultiInstanceStatus) => void, onEr
       qc.invalidateQueries({ queryKey: qk.settings });
       onStatus?.(s);
     }, onError);
-  const toggle = (enabled: boolean) => (enabled && readStored(NOTICE_KEY) !== "1" ? setAsking(true) : void set(enabled));
+  const toggle = (enabled: boolean) =>
+    enabled && readStored(NOTICE_KEY) !== "1" ? setAsking(true) : void set(enabled);
   const dialog = (
     <ConfirmDialog
       open={asking}
@@ -37,7 +41,15 @@ export function useMultiToggle(onStatus?: (s: MultiInstanceStatus) => void, onEr
   return { toggle, dialog };
 }
 
-export function MultiNotice({ wanted, replaces, className = "" }: { wanted: boolean; replaces?: boolean; className?: string }) {
+export function MultiNotice({
+  wanted,
+  replaces,
+  className = "",
+}: {
+  wanted: boolean;
+  replaces?: boolean;
+  className?: string;
+}) {
   const qc = useQueryClient();
   const status = useMultiStatus().data;
   const [confirm, setConfirm] = useState<"close" | "takeOver" | null>(null);
@@ -65,13 +77,19 @@ export function MultiNotice({ wanted, replaces, className = "" }: { wanted: bool
             <>
               <div className="flex-[1_1_320px] min-w-0">
                 <p className="font-medium">{wanted ? t("launch.multi.needTitle") : t("launch.multi.replaceTitle")}</p>
-                <p className="text-fg-2 text-[13px]">{wanted ? t("launch.multi.needText") : t("launch.multi.replaceText")}</p>
+                <p className="text-fg-2 text-[13px]">
+                  {wanted ? t("launch.multi.needText") : t("launch.multi.replaceText")}
+                </p>
               </div>
-              <button className="btn btn-sm" onClick={() => toggle(true)}>{t("launch.multi.turnOn")}</button>
+              <button className="btn btn-sm" onClick={() => toggle(true)}>
+                {t("launch.multi.turnOn")}
+              </button>
             </>
           ) : (
             <>
-              <span role="alert" className="alert flex-[1_1_320px] min-w-0">{status.message}</span>
+              <span role="alert" className="alert flex-[1_1_320px] min-w-0">
+                {status.message}
+              </span>
               {status.blockedBy.length > 0 ? (
                 <div className="flex flex-wrap gap-2">
                   <button className="btn btn-sm" onClick={() => setConfirm("close")}>
@@ -82,7 +100,9 @@ export function MultiNotice({ wanted, replaces, className = "" }: { wanted: bool
                   </button>
                 </div>
               ) : (
-                <button className="btn btn-sm" onClick={() => api.multiInstanceSet(true).then(apply, toastError)}>{t("common.tryAgain")}</button>
+                <button className="btn btn-sm" onClick={() => api.multiInstanceSet(true).then(apply, toastError)}>
+                  {t("common.tryAgain")}
+                </button>
               )}
             </>
           )}

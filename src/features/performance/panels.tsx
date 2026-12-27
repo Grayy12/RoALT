@@ -5,7 +5,7 @@ import { motion } from "motion/react";
 import { api, type Profile } from "../../api";
 import type { Limits } from "../../bindings/Limits";
 import type { RoomSource } from "../../bindings/RoomSource";
-import { qk, useAccounts, useGpuAdapters, useSetSettings, useSettings } from "../../data";
+import { qk, useAccounts, useGpuAdapters, usePlatformCaps, useSetSettings, useSettings } from "../../data";
 import { fmtNum, t, type Key } from "../../i18n";
 import { Button, IconButton } from "../../ui/Button";
 import { NumberField, Segmented, Switch } from "../../ui/controls";
@@ -24,7 +24,17 @@ import { benchApplied, ForThisPc } from "./ForThisPc";
 import { FpsRow } from "./FpsControl";
 import { Insights, INSIGHTS_KEY } from "./Insights";
 import { FlagsDialog } from "./FlagsDialog";
-import { FACTS_SHOWN, GPU_LABEL, isApplied, named, ownCaps, presetOf, PRESETS, recommend, type Preset } from "./presets";
+import {
+  FACTS_SHOWN,
+  GPU_LABEL,
+  isApplied,
+  named,
+  ownCaps,
+  presetOf,
+  PRESETS,
+  recommend,
+  type Preset,
+} from "./presets";
 import { ReviewDialog } from "./ReviewDialog";
 import { ShareRow } from "./ShareRow";
 import { TunerForgetRow, TunerPicksRow, WithTunerRow } from "./TunerRows";
@@ -33,8 +43,26 @@ function TinyFields() {
   const { ctx, write, setError, describedBy } = useRow();
   return (
     <span className="flex items-center gap-2">
-      <NumberField unit={t("performance.tinyWidth")} short="×" min={16} max={7680} value={ctx.s.microWidth} onCommit={(microWidth) => void write({ microWidth })} onInvalid={setError} describedBy={describedBy} />
-      <NumberField unit={t("performance.tinyHeight")} short="px" min={16} max={4320} value={ctx.s.microHeight} onCommit={(microHeight) => void write({ microHeight })} onInvalid={setError} describedBy={describedBy} />
+      <NumberField
+        unit={t("performance.tinyWidth")}
+        short="×"
+        min={16}
+        max={7680}
+        value={ctx.s.microWidth}
+        onCommit={(microWidth) => void write({ microWidth })}
+        onInvalid={setError}
+        describedBy={describedBy}
+      />
+      <NumberField
+        unit={t("performance.tinyHeight")}
+        short="px"
+        min={16}
+        max={4320}
+        value={ctx.s.microHeight}
+        onCommit={(microHeight) => void write({ microHeight })}
+        onInvalid={setError}
+        describedBy={describedBy}
+      />
     </span>
   );
 }
@@ -63,7 +91,10 @@ function BackgroundLimits() {
             mono
             label={t("settings.adaptiveBgCpu")}
             value={a.background.cpuCap ?? 0}
-            options={[0, 50, 25, 10, 5].map((c) => ({ value: c, label: c ? t("settings.percent", { n: c }) : t("common.off") }))}
+            options={[0, 50, 25, 10, 5].map((c) => ({
+              value: c,
+              label: c ? t("settings.percent", { n: c }) : t("common.off"),
+            }))}
             onChange={(c) => put({ cpuCap: c || null })}
           />
         </div>
@@ -79,7 +110,10 @@ function BackgroundLimits() {
             mono
             label={t("settings.adaptiveBgTrim")}
             value={a.background.trimEveryMin ?? -1}
-            options={[-1, 0, 5, 15, 30, 60].map((m) => ({ value: m, label: m < 0 ? t("common.default") : m ? t("settings.minutesShort", { n: m }) : t("common.off") }))}
+            options={[-1, 0, 5, 15, 30, 60].map((m) => ({
+              value: m,
+              label: m < 0 ? t("common.default") : m ? t("settings.minutesShort", { n: m }) : t("common.off"),
+            }))}
             onChange={(m) => put({ trimEveryMin: m < 0 ? null : m })}
           />
         </div>
@@ -107,7 +141,10 @@ function CustomFlagsControl() {
       <Segmented
         label={t("flags.scope")}
         value={ctx.s.customFlagsScope}
-        options={[{ value: "global" as const, label: t("flags.global") }, { value: "account" as const, label: t("flags.perAccount") }]}
+        options={[
+          { value: "global" as const, label: t("flags.global") },
+          { value: "account" as const, label: t("flags.perAccount") },
+        ]}
         onChange={(customFlagsScope) => void write({ customFlagsScope })}
       />
       {global && (
@@ -130,7 +167,13 @@ function PreviewFpsRow() {
   const [fps, setFps] = usePreviewFps();
   return (
     <SettingRow id="previewFps">
-      <Segmented mono label={t("dashboard.previewFps")} value={fps} options={PREVIEW_FPS.map((f) => ({ value: f, label: fpsLabel(f) }))} onChange={setFps} />
+      <Segmented
+        mono
+        label={t("dashboard.previewFps")}
+        value={fps}
+        options={PREVIEW_FPS.map((f) => ({ value: f, label: fpsLabel(f) }))}
+        onChange={setFps}
+      />
     </SettingRow>
   );
 }
@@ -140,8 +183,39 @@ function GpuRow() {
   return <SettingRow id="gpu" detail={adapters.map((a) => `${t(GPU_LABEL[a.kind])}: ${a.name}`).join(" · ")} />;
 }
 
+function ClientCpuPicker({ count }: { count: number }) {
+  const { ctx, write } = useRow();
+  return (
+    <Segmented
+      label={t("settings.clientCpu")}
+      value={ctx.s.clientCpu <= count ? ctx.s.clientCpu : 0}
+      options={[
+        { value: 0, label: t("settings.clientCpuAuto") },
+        ...Array.from({ length: count }, (_, i) => ({
+          value: i + 1,
+          label: t("settings.clientCpuOne", { n: i + 1 }),
+        })),
+      ]}
+      onChange={(clientCpu) => void write({ clientCpu })}
+    />
+  );
+}
+
+function ClientCpuRow() {
+  const { cpus } = usePlatformCaps();
+  return (
+    <SettingRow
+      id="clientCpu"
+      detail={cpus.map((threads, i) => t("settings.clientCpuThreads", { n: i + 1, threads })).join(" · ")}
+    >
+      <ClientCpuPicker count={cpus.length} />
+    </SettingRow>
+  );
+}
+
 export const PERFORMANCE_RENDERERS: RowRenderers = {
   gpu: GpuRow,
+  clientCpu: ClientCpuRow,
   fpsCap: FpsRow,
   tinyOnLaunch: () => <SettingRow id="tinyOnLaunch" below={<TinyBelow />} />,
   graySky: () => (
@@ -161,8 +235,16 @@ export const PERFORMANCE_RENDERERS: RowRenderers = {
   loadShield: () => <WithTunerRow id="loadShield" />,
 };
 
-type Review = { open: (profile: Profile, facts?: string[], accounts?: number[]) => void; pick: (profile: Profile, facts: string[]) => void; picked: Profile | null };
-const ROOM_SOURCE: Record<RoomSource, Key> = { tuner: "performance.specs.roomTuned", bench: "performance.specs.roomMeasured", guess: "performance.bench.room" };
+type Review = {
+  open: (profile: Profile, facts?: string[], accounts?: number[]) => void;
+  pick: (profile: Profile, facts: string[]) => void;
+  picked: Profile | null;
+};
+const ROOM_SOURCE: Record<RoomSource, Key> = {
+  tuner: "performance.specs.roomTuned",
+  bench: "performance.specs.roomMeasured",
+  guess: "performance.bench.room",
+};
 
 const ReviewContext = createContext<Review | null>(null);
 const useReview = () => useContext(ReviewContext)!;
@@ -173,7 +255,8 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
   const [review, setReview] = useState<{ profile: Profile; facts?: string[]; accounts?: number[] } | null>(null);
   const [picked, setPicked] = useState<Profile | null>(null);
   const closedAt = useRef(0);
-  const open = (profile: Profile, facts?: string[], accounts?: number[]) => void (Date.now() - closedAt.current > 400 && setReview({ profile, facts, accounts }));
+  const open = (profile: Profile, facts?: string[], accounts?: number[]) =>
+    void (Date.now() - closedAt.current > 400 && setReview({ profile, facts, accounts }));
   const pick = (profile: Profile, facts: string[]) => {
     setPicked(profile);
     open(profile, facts);
@@ -197,21 +280,50 @@ export function ReviewProvider({ children }: { children: ReactNode }) {
   );
 }
 
-function PresetCard({ preset: p, active, fit, recommended, onPick }: { preset: Preset; active: boolean; fit?: string; recommended?: boolean; onPick: () => void }) {
+function PresetCard({
+  preset: p,
+  active,
+  fit,
+  recommended,
+  onPick,
+}: {
+  preset: Preset;
+  active: boolean;
+  fit?: string;
+  recommended?: boolean;
+  onPick: () => void;
+}) {
   const ref = useRef<HTMLButtonElement>(null);
   useJumpTarget(p.id, ref);
   const facts = p.facts();
   const rest = facts.length - FACTS_SHOWN;
   return (
-    <button ref={ref} type="button" className="btn preset" data-active={active || undefined} aria-haspopup="dialog" onClick={onPick}>
+    <button
+      ref={ref}
+      type="button"
+      className="btn preset"
+      data-active={active || undefined}
+      aria-haspopup="dialog"
+      onClick={onPick}
+    >
       <span className="perf-preset-head">
         <span className="section-title">
           {t(p.label)}
           {active && <span className="sr-only"> {t("performance.inUse")}</span>}
-          {recommended && <> <span className="tag ms-1 align-middle">{t("performance.specs.recommended")}</span></>}
+          {recommended && (
+            <>
+              {" "}
+              <span className="tag ms-1 align-middle">{t("performance.specs.recommended")}</span>
+            </>
+          )}
         </span>
         <span aria-hidden="true" className="tick tick-round">
-          <motion.span className="grid" initial={false} animate={active ? { scale: 1, opacity: 1 } : { scale: 0.4, opacity: 0 }} transition={active ? SPRING.snappy : TWEEN.exit}>
+          <motion.span
+            className="grid"
+            initial={false}
+            animate={active ? { scale: 1, opacity: 1 } : { scale: 0.4, opacity: 0 }}
+            transition={active ? SPRING.snappy : TWEEN.exit}
+          >
             <Icon name="check" size={14} />
           </motion.span>
         </span>
@@ -224,7 +336,9 @@ function PresetCard({ preset: p, active, fit, recommended, onPick }: { preset: P
         ))}
         {rest > 0 && (
           <>
-            <span aria-hidden="true" className="text-fg-3">+{fmtNum(rest)}</span>
+            <span aria-hidden="true" className="text-fg-3">
+              +{fmtNum(rest)}
+            </span>
             <span className="sr-only">{facts.slice(FACTS_SHOWN).join(". ")}</span>
           </>
         )}
@@ -239,7 +353,10 @@ export function PresetsPanel({ block }: { block?: string }) {
   const presets = useRef<HTMLDivElement>(null);
   useJumpTarget("presets", presets);
 
-  const candidates = [...PRESETS, ...(picked && named(picked) ? [{ label: "performance.bench.title" as Key, profile: picked }] : [])];
+  const candidates = [
+    ...PRESETS,
+    ...(picked && named(picked) ? [{ label: "performance.bench.title" as Key, profile: picked }] : []),
+  ];
   const accounts = useAccounts().data ?? [];
   const active = ownCaps(accounts) ? undefined : candidates.find((p) => isApplied(p.profile, settings));
   const using = active ? t("performance.using", { name: t(active.label) }) : t("performance.custom");
@@ -266,12 +383,25 @@ export function PresetsPanel({ block }: { block?: string }) {
       </div>
       <div ref={presets} className="perf-presets">
         {PRESETS.map((p) => (
-          <PresetCard key={p.id} preset={p} active={p === active} fit={fitOf(p.id)} recommended={p.id === pick} onPick={() => open(p.profile)} />
+          <PresetCard
+            key={p.id}
+            preset={p}
+            active={p === active}
+            fit={fitOf(p.id)}
+            recommended={p.id === pick}
+            onPick={() => open(p.profile)}
+          />
         ))}
       </div>
       {specs && (
         <p className="meta">
-          {[t("performance.bench.pc", { cores: fmtNum(specs.threads), gb: gb(specs.ramMb) }), specs.cpu, specs.gpu && t("performance.specs.gpu", { gpu: specs.gpu, gb: gb(specs.vramMb) })].filter(Boolean).join(" · ")}
+          {[
+            t("performance.bench.pc", { cores: fmtNum(specs.threads), gb: gb(specs.ramMb) }),
+            specs.cpu,
+            specs.gpu && t("performance.specs.gpu", { gpu: specs.gpu, gb: gb(specs.vramMb) }),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
           <br />
           {t("performance.specs.hint")}
         </p>
@@ -301,7 +431,8 @@ export function GameRulesPanel({ block }: { block?: string }) {
   useJumpTarget("gameRules", ref);
   const qc = useQueryClient();
   const rules = useQuery({ queryKey: qk.gameRules, queryFn: api.gameRules }).data ?? [];
-  const remove = (universeId: number) => api.gameRuleRemove(universeId).then(() => qc.invalidateQueries({ queryKey: qk.gameRules }), toastError);
+  const remove = (universeId: number) =>
+    api.gameRuleRemove(universeId).then(() => qc.invalidateQueries({ queryKey: qk.gameRules }), toastError);
   return (
     <SettingSection sub label="performance.gameRules" block={block}>
       <div ref={ref} className="set-row">
@@ -313,7 +444,12 @@ export function GameRulesPanel({ block }: { block?: string }) {
                 <span className="set-text min-w-0 truncate">{r.name}</span>
                 <span className="set-control">
                   <span className="text-fg-2">{t(presetOf(r.profile)?.label ?? "performance.custom")}</span>
-                  <IconButton icon="trash" size="sm" label={t("performance.gameRuleRemove", { name: r.name })} onClick={() => void remove(r.universeId)} />
+                  <IconButton
+                    icon="trash"
+                    size="sm"
+                    label={t("performance.gameRuleRemove", { name: r.name })}
+                    onClick={() => void remove(r.universeId)}
+                  />
                 </span>
               </li>
             ))}

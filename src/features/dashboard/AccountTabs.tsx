@@ -1,137 +1,39 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type KeyboardEvent, type ReactNode, type SetStateAction } from "react";
-import { AnimatePresence, motion } from "motion/react";
-import { api, type AccountSummary, type Instance } from "../../api";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { AccountSummary } from "../../api";
 import { publicBlock, useBulk, useInstances, useMultiStatus, useNetwork, useSettings } from "../../data";
 import { isRtl, t } from "../../i18n";
-import { Disclosure } from "../../ui/Bits";
-import { Button, IconButton } from "../../ui/Button";
-import { riseIn, SPRING, TWEEN, useFlip, useFreshItems, useLiquid } from "../../ui/motion";
+import { IconButton } from "../../ui/Button";
+import { riseIn, useFlip, useFreshItems, useLiquid } from "../../ui/motion";
 import { Popover, useAnchor } from "../../ui/Popover";
-import { StatusDot, StatusPill } from "../../ui/Status";
 import { announce } from "../../ui/a11y";
-import { toastError } from "../../ui/Toast";
-import { DetailOverrides } from "../accounts/DetailOverrides";
-import { accountName, Avatar } from "../accounts/shared";
+import { accountName } from "../accounts/shared";
 import { AccountPicker } from "../launch/AccountPicker";
-import { FavouritesRow } from "../launch/Favourites";
 import { LaunchButton } from "../launch/LaunchButton";
-import { launchBlocked, launchEach, launchOne, useLaunchActivity } from "../launch/launchQueue";
+import { launchBlocked, launchEach, useLaunchActivity } from "../launch/launchQueue";
 import { MultiNotice } from "../launch/MultiNotice";
-import { isLive, isRunning, STATE_TONE, STATES } from "../launch/Running";
-import { TargetField } from "../launch/TargetField";
-import { draftFor, readDraft, type Draft } from "../launch/target";
+import { isLive, isRunning } from "../launch/Running";
 import { useNewsFeed } from "../news/news";
 import { NewsView } from "../news/NewsView";
-import { homeSorted, readyTabs, storedText, tabLaunch, type HomeActive, type HomeTab, type HomeTabs } from "./homeLayout";
-import { AccountColumn } from "./AccountColumn";
+import { homeSorted, readyTabs, tabLaunch, type HomeActive, type HomeTab, type HomeTabs } from "./homeLayout";
+import { TabBody } from "./accountTabs/TabBody";
+import { tabKeys } from "./accountTabs/tabKeys";
+import { LaunchMark, ReadyRing } from "./accountTabs/TabMarks";
 import { Sortable } from "./Sortable";
 
 const ADD = "home-tabs-add";
 const tabId = (id: HomeActive) => `home-tab-${id ?? "overview"}`;
 
-function tabKeys(e: KeyboardEvent<HTMLElement>) {
-  const all = [...e.currentTarget.querySelectorAll<HTMLElement>("[role=tab]")];
-  const at = all.indexOf(document.activeElement as HTMLElement);
-  const fore = isRtl() ? -1 : 1;
-  const next = at < 0 ? null : e.key === "ArrowRight" ? at + fore : e.key === "ArrowLeft" ? at - fore : e.key === "Home" ? 0 : e.key === "End" ? all.length - 1 : null;
-  if (next === null) return;
-  e.preventDefault();
-  const to = all[(next + all.length) % all.length];
-  to.focus();
-  to.click();
-}
-
-export function LaunchMark({ inst, status }: { inst: Pick<Instance, "state"> | undefined; status: HomeTab["status"] }) {
-  if (status === "queued" || status === "launching") return <StatusDot tone="neutral" label={status === "queued" ? t("dashboard.tabs.queued") : t("launch.launching")} pulse />;
-  if (inst) return <StatusDot tone={STATE_TONE[inst.state]} label={STATES[inst.state][0]} pulse={inst.state === "starting" || inst.state === "joining"} />;
-  return status === "failed" ? <StatusDot tone="attention" label={t("dashboard.tabs.failed")} /> : null;
-}
-
-export function ReadyRing({ on, still }: { on: boolean; still?: boolean }) {
-  const label = t("dashboard.tabs.ready");
-  if (still) return on ? <span className="home-ready" data-tip={label}><span className="sr-only">{label}</span></span> : null;
-  return (
-    <AnimatePresence initial={false}>
-      {on && (
-        <motion.span
-          key="ready"
-          className="home-ready"
-          data-tip={label}
-          initial={{ opacity: 0, scale: 0.5 }}
-          animate={{ opacity: 1, scale: 1, transition: SPRING.snappy }}
-          exit={{ opacity: 0, scale: 0.5, transition: TWEEN.exit }}
-        >
-          <span className="sr-only">{label}</span>
-        </motion.span>
-      )}
-    </AnimatePresence>
-  );
-}
-
-function TabBody({ tab, account: a, accounts, instances, status, block, why, onDraft }: {
-  tab: HomeTab;
-  account: AccountSummary;
+export function AccountTabs({
+  accounts,
+  home,
+  onAdd,
+  children,
+}: {
   accounts: AccountSummary[];
-  instances: Instance[];
-  status: HomeTab["status"];
-  block: string | null;
-  why: string | null;
-  onDraft: Dispatch<SetStateAction<Draft>>;
+  home: HomeTabs;
+  onAdd: () => void;
+  children: (extra: ReactNode) => ReactNode;
 }) {
-  const { draft } = tab;
-  const { usable, pending } = readDraft(draft);
-  const mine = instances.filter((i) => i.accountId === a.id);
-  const inst = mine.find(isLive) ?? mine.find(isRunning);
-  const live = !!inst && isLive(inst);
-  const busy = status === "queued" || status === "launching";
-  const name = accountName(a);
-  const valid = a.status === "valid";
-  const can = usable || pending;
-  const unsaved = usable && !pending && !storedText(draft);
-  const [own] = useState(() => !!a.fpsCap || !!a.launchArgs || a.fullQuality || a.allowDisconnect || a.rejoinSameServer || a.discordMuted || Object.keys(a.customFlags).length > 0);
-  return (
-    <div className="home-tab-cols">
-      <section aria-labelledby="home-tab-where" className="panel home-tab-body">
-        <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
-          <Avatar account={a} size={40} />
-          <div className="flex-[1_1_160px] min-w-0 flex flex-col">
-            <h2 id="home-tab-where" className="section-title truncate">{name}</h2>
-            <span className="text-[13px] text-fg-2 truncate">@{a.username}</span>
-          </div>
-          {inst && (
-            <span className="flex items-center gap-2 min-h-10">
-              <StatusPill tone={STATE_TONE[inst.state]} label={STATES[inst.state][0]} pulse={inst.state === "starting" || inst.state === "joining"} />
-              <Button size="md" icon="eye" onClick={() => api.instanceShow(inst.id, "focus").catch(toastError)}>
-                {t("home.show")}
-              </Button>
-            </span>
-          )}
-          {!live && (
-            <LaunchButton
-              label={can ? t("launch.launchAs", { name }) : t("play.chooseWhere")}
-              disabled={!valid || !can || block !== null}
-              reason={!valid ? t("launch.onlyValid") : can ? why : null}
-              shortcut
-              onLaunch={() => void launchOne(a, { draft, setDraft: onDraft })}
-            />
-          )}
-        </div>
-        <p role="status" className="empty:hidden text-[13px]">
-          {status === "queued" ? <span className="text-fg-2">{t("dashboard.tabs.queued")}</span> : status === "failed" ? <span className="alert">{t("dashboard.tabs.failed")}</span> : null}
-        </p>
-        <TargetField id="home-tab-target" draft={draft} setDraft={onDraft} disabled={busy} />
-        {unsaved && <p className="-mt-2 text-[13px] text-fg-3">{t("dashboard.tabs.notSaved")}</p>}
-        <FavouritesRow accounts={accounts} active={draft.favId} onPick={(f) => !busy && onDraft(draftFor(f.target, f.id, f.name))} />
-        <Disclosure summary={t("dashboard.tabs.options")} defaultOpen={own} className="home-tab-opts">
-          <DetailOverrides account={a} />
-        </Disclosure>
-      </section>
-      <AccountColumn account={a} inst={inst} />
-    </div>
-  );
-}
-
-export function AccountTabs({ accounts, home, onAdd, children }: { accounts: AccountSummary[]; home: HomeTabs; onAdd: () => void; children: (extra: ReactNode) => ReactNode }) {
   const instances = useInstances().data ?? [];
   const multi = useMultiStatus().data;
   const batch = useBulk().data;
@@ -142,7 +44,14 @@ export function AccountTabs({ accounts, home, onAdd, children }: { accounts: Acc
   const strip = useRef<HTMLDivElement>(null);
   const tabDrop = useRef<HTMLSpanElement>(null);
   useLiquid(strip, tabDrop, ".tab:has(> [role=tab][aria-selected=true])", undefined, side);
-  const row = useMemo(() => ({ get current() { return strip.current?.querySelector<HTMLElement>(":scope > .sort-row") ?? null; } }), []);
+  const row = useMemo(
+    () => ({
+      get current() {
+        return strip.current?.querySelector<HTMLElement>(":scope > .sort-row") ?? null;
+      },
+    }),
+    [],
+  );
   const anchor = useAnchor();
   const [opened, setOpened] = useState(0);
   const [shown, setShown] = useState(false);
@@ -158,24 +67,24 @@ export function AccountTabs({ accounts, home, onAdd, children }: { accounts: Acc
   const statusOf = (id: number) => tabLaunch(activity, id, !!liveOf(id));
   const replaces = (tab: HomeTab) => instances.some((i) => isRunning(i) && i.accountId !== tab.accountId);
   const allReplace = ready.some(replaces);
-  const blockFor = (several: boolean, replacing: boolean) => publicBlock(network, settings) ?? launchBlocked(several || (replacing && !!multi?.enabled), multi, batch);
+  const blockFor = (several: boolean, replacing: boolean) =>
+    publicBlock(network, settings) ?? launchBlocked(several || (replacing && !!multi?.enabled), multi, batch);
   const allBlock = blockFor(ready.length > 1, allReplace);
   const multiWhy = launchBlocked(true, multi, null);
   const said = (why: string | null) => (why === multiWhy ? null : why);
   const free = accounts.filter((a) => !ids.includes(a.id));
   const news = useNewsFeed().unread;
   const showStrip = !side;
-  const focusSelected = () => requestAnimationFrame(() => strip.current?.querySelector<HTMLElement>("[role=tab][aria-selected=true]")?.focus());
+  const focusSelected = () =>
+    requestAnimationFrame(() => strip.current?.querySelector<HTMLElement>("[role=tab][aria-selected=true]")?.focus());
   const hideAdd = () => document.getElementById(ADD)?.hidePopover();
 
-  // Not onWheel: React's is passive, and the page would scroll too.
   useEffect(() => {
     const el = strip.current;
     if (!el) return;
     const wheel = (e: WheelEvent) => {
       if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
       const end = el.scrollWidth - el.clientWidth;
-      // Right to left, scrollLeft runs from 0 down to -end.
       const at = Math.abs(el.scrollLeft);
       if (end <= 0 || (e.deltaY < 0 && at <= 0) || (e.deltaY > 0 && at >= end - 1)) return;
       e.preventDefault();
@@ -186,7 +95,9 @@ export function AccountTabs({ accounts, home, onAdd, children }: { accounts: Acc
   }, [showStrip]);
 
   useEffect(() => {
-    strip.current?.querySelector("[role=tab][aria-selected=true]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    strip.current
+      ?.querySelector("[role=tab][aria-selected=true]")
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [active]);
 
   useLayoutEffect(() => {
@@ -212,7 +123,14 @@ export function AccountTabs({ accounts, home, onAdd, children }: { accounts: Acc
       disabled={allBlock !== null}
       reason={said(allBlock)}
       shortcut={!open}
-      onLaunch={() => void launchEach(ready.map((tab) => ({ account: byId.get(tab.accountId)!, where: { draft: tab.draft, setDraft: (f) => home.setDraft(tab.accountId, f) } })))}
+      onLaunch={() =>
+        void launchEach(
+          ready.map((tab) => ({
+            account: byId.get(tab.accountId)!,
+            where: { draft: tab.draft, setDraft: (f) => home.setDraft(tab.accountId, f) },
+          })),
+        )
+      }
     />
   );
 
@@ -220,16 +138,42 @@ export function AccountTabs({ accounts, home, onAdd, children }: { accounts: Acc
     <>
       {showStrip && (
         <div className="home-strip">
-          <div ref={strip} role="tablist" aria-label={t("dashboard.tabs.label")} className="tab-strip" onKeyDown={tabKeys}>
+          <div
+            ref={strip}
+            role="tablist"
+            aria-label={t("dashboard.tabs.label")}
+            className="tab-strip"
+            onKeyDown={tabKeys}
+          >
             <span ref={tabDrop} aria-hidden="true" className="home-tab-on lq-drop" />
             <div className="tab">
-              <button type="button" role="tab" id={tabId("news")} aria-selected={active === "news"} aria-controls="home-tab-panel" tabIndex={active === "news" ? 0 : -1} onClick={() => home.setActive("news")}>
+              <button
+                type="button"
+                role="tab"
+                id={tabId("news")}
+                aria-selected={active === "news"}
+                aria-controls="home-tab-panel"
+                tabIndex={active === "news" ? 0 : -1}
+                onClick={() => home.setActive("news")}
+              >
                 {t("news.tab")}
-                {news > 0 && <span className="news-count" aria-label={t("news.unreadCount", { n: news })}>{news}</span>}
+                {news > 0 && (
+                  <span className="news-count" aria-label={t("news.unreadCount", { n: news })}>
+                    {news}
+                  </span>
+                )}
               </button>
             </div>
             <div className="tab">
-              <button type="button" role="tab" id={tabId(null)} aria-selected={active === null} aria-controls="home-tab-panel" tabIndex={active === null ? 0 : -1} onClick={() => home.setActive(null)}>
+              <button
+                type="button"
+                role="tab"
+                id={tabId(null)}
+                aria-selected={active === null}
+                aria-controls="home-tab-panel"
+                tabIndex={active === null ? 0 : -1}
+                onClick={() => home.setActive(null)}
+              >
                 {t("dashboard.tabs.overview")}
               </button>
             </div>
@@ -248,7 +192,12 @@ export function AccountTabs({ accounts, home, onAdd, children }: { accounts: Acc
                 const status = statusOf(id);
                 const selected = active === id;
                 const name = accountName(a);
-                const busy = status === "queued" ? t("dashboard.tabs.queued") : status === "launching" ? t("launch.launching") : null;
+                const busy =
+                  status === "queued"
+                    ? t("dashboard.tabs.queued")
+                    : status === "launching"
+                      ? t("launch.launching")
+                      : null;
                 const close = () => {
                   if (busy) return announce(busy);
                   home.close(id);
@@ -297,8 +246,15 @@ export function AccountTabs({ accounts, home, onAdd, children }: { accounts: Acc
         </div>
       )}
       {side && open && playAll && <div className="flex justify-end">{playAll}</div>}
-      {(open || ready.length > 1 || allReplace) && <MultiNotice wanted={ready.length > 1} replaces={allReplace || (!!open && replaces(open))} />}
-      <div role={showStrip ? "tabpanel" : undefined} id="home-tab-panel" aria-labelledby={showStrip ? tabId(active) : undefined} className="flex flex-col gap-6 min-w-0">
+      {(open || ready.length > 1 || allReplace) && (
+        <MultiNotice wanted={ready.length > 1} replaces={allReplace || (!!open && replaces(open))} />
+      )}
+      <div
+        role={showStrip ? "tabpanel" : undefined}
+        id="home-tab-panel"
+        aria-labelledby={showStrip ? tabId(active) : undefined}
+        className="flex flex-col gap-6 min-w-0"
+      >
         {active === "news" ? (
           <NewsView />
         ) : open ? (
@@ -330,21 +286,23 @@ export function AccountTabs({ accounts, home, onAdd, children }: { accounts: Acc
           requestAnimationFrame(() => document.getElementById(ADD)?.querySelector<HTMLElement>("input")?.focus());
         }}
       >
-        {shown && <AccountPicker
-          key={opened}
-          variant="menu"
-          accounts={free}
-          label={t("dashboard.tabs.add")}
-          onPick={(id) => {
-            hideAdd();
-            home.add(id);
-            focusSelected();
-          }}
-          onAdd={() => {
-            hideAdd();
-            onAdd();
-          }}
-        />}
+        {shown && (
+          <AccountPicker
+            key={opened}
+            variant="menu"
+            accounts={free}
+            label={t("dashboard.tabs.add")}
+            onPick={(id) => {
+              hideAdd();
+              home.add(id);
+              focusSelected();
+            }}
+            onAdd={() => {
+              hideAdd();
+              onAdd();
+            }}
+          />
+        )}
       </Popover>
     </>
   );

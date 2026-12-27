@@ -4,7 +4,6 @@ import { LivePreview } from "./LivePreview";
 
 const HELD_REFRESH_MS = 250;
 
-// The release of a finger or button may never arrive once the page loses focus or is hidden.
 export function onPageLeave(leave: () => void): () => void {
   const hidden = () => {
     if (document.visibilityState === "hidden") leave();
@@ -19,7 +18,6 @@ export function onPageLeave(leave: () => void): () => void {
   };
 }
 
-// Roblox on a PC shows no thumbstick, so this draws one; a drag holds the right mouse button, as Roblox turns the camera.
 export function ControlPad({
   manager,
   pcId,
@@ -105,8 +103,10 @@ export function ControlPad({
   }, [manager, pcId, instanceId]);
 
   const letGo = () => {
-    if (cameraFinger.current !== null) void manager.rpc(pcId, { op: "inputCamera", id: instanceId, what: "up", ...cameraAt.current }).catch(() => {});
-    for (const code of keys.current) void manager.rpc(pcId, { op: "inputKey", id: instanceId, code, down: false }).catch(() => {});
+    if (cameraFinger.current !== null)
+      void manager.rpc(pcId, { op: "inputCamera", id: instanceId, what: "up", ...cameraAt.current }).catch(() => {});
+    for (const code of keys.current)
+      void manager.rpc(pcId, { op: "inputKey", id: instanceId, code, down: false }).catch(() => {});
     cameraFinger.current = null;
     stickFinger.current = null;
     jumpFinger.current = null;
@@ -200,7 +200,9 @@ export function ControlPad({
       >
         <div
           className="pointer-events-none absolute left-1/2 top-1/2 h-10 w-10 rounded-full bg-white/70"
-          style={{ transform: `translate(calc(-50% + ${(knob?.x ?? 0) * 28}px), calc(-50% + ${(knob?.y ?? 0) * 28}px))` }}
+          style={{
+            transform: `translate(calc(-50% + ${(knob?.x ?? 0) * 28}px), calc(-50% + ${(knob?.y ?? 0) * 28}px))`,
+          }}
         />
       </div>
       <button
@@ -223,6 +225,8 @@ export function ControlPad({
       </button>
     </div>
   ) : (
-    <div className="flex aspect-video w-full items-center justify-center bg-black px-6 text-center text-sm text-zinc-500">{emptyText}</div>
+    <div className="flex aspect-video w-full items-center justify-center bg-black px-6 text-center text-sm text-zinc-500">
+      {emptyText}
+    </div>
   );
 }

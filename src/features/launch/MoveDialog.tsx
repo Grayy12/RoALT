@@ -9,7 +9,8 @@ import { isLive } from "./Running";
 export function useMoveConfirm() {
   const instances = useInstances().data ?? [];
   const [asking, setAsking] = useState<{ account: AccountSummary; go: (moveFrom: string) => void } | null>(null);
-  const liveOf = (a: AccountSummary | null | undefined) => (a ? instances.find((i) => i.accountId === a.id && isLive(i)) : undefined);
+  const liveOf = (a: AccountSummary | null | undefined) =>
+    a ? instances.find((i) => i.accountId === a.id && isLive(i)) : undefined;
   const name = asking ? accountName(asking.account) : "";
   const dialog = (
     <ConfirmDialog
@@ -26,5 +27,9 @@ export function useMoveConfirm() {
       safe
     />
   );
-  return { liveOf, ask: (account: AccountSummary, go: (moveFrom: string) => void) => setAsking({ account, go }), dialog };
+  return {
+    liveOf,
+    ask: (account: AccountSummary, go: (moveFrom: string) => void) => setAsking({ account, go }),
+    dialog,
+  };
 }

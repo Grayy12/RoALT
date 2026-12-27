@@ -1,5 +1,13 @@
 export { DUR, EASE, EASE_CSS, LAYOUT_IDS, RISE, SPRING, STAGGER, TWEEN, assertMotionTokens, lid } from "./tokens";
-export { installReducedMotion, motionPreference, prefersReducedMotion, setMotionPreference, useMotionOff, useMotionPreference, useReducedMotionFlag } from "./reduced";
+export {
+  installReducedMotion,
+  motionPreference,
+  prefersReducedMotion,
+  setMotionPreference,
+  useMotionOff,
+  useMotionPreference,
+  useReducedMotionFlag,
+} from "./reduced";
 export { useLiquid } from "./liquid";
 export { installReactive, pourFromLastPress } from "./reactive";
 export { MotionRoot } from "./MotionRoot";

@@ -2,7 +2,14 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useModal } from "./Dialog";
 import { DUR } from "./motion";
 
-export function Drawer({ open, onClose, labelledBy, focus, width, children }: {
+export function Drawer({
+  open,
+  onClose,
+  labelledBy,
+  focus,
+  width,
+  children,
+}: {
   open: boolean;
   onClose: () => void;
   labelledBy: string;

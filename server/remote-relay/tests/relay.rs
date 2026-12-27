@@ -1,8 +1,16 @@
 use std::net::SocketAddr;
 use std::time::Duration;
 
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use futures_util::{SinkExt, StreamExt};
-use roalt_remote_relay::{BIN_VERSION, MANUAL_MISS_MAX, MANUAL_MISS_SHARE, MAX_SUBSCRIPTIONS, RateLimit, RelayConfig, RelayState, parse_origins, pc_id_for_secret_hash, router, sha256_hex};
+use p256::ecdsa::signature::Signer;
+use p256::ecdsa::{Signature, SigningKey};
+use roalt_remote_relay::{
+    AlertTimes, BIN_VERSION, MANUAL_MISS_MAX, MANUAL_MISS_SHARE, MAX_SUBSCRIPTIONS, PlusConfig, RateLimit, RelayConfig,
+    RelayState, Tier, parse_origins, parse_plus_keys, pc_id_for_secret_hash, router, sha256_hex, spawn_alerts,
+    topic_of,
+};
 use serde_json::{Value, json};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_tungstenite::tungstenite::Message as TMsg;
@@ -134,7 +142,11 @@ async fn pairing_and_authenticated_binary_routing() {
     assert_eq!(joined["data"], "cipher-join");
     let viewer_id = joined["viewerId"].as_str().unwrap().to_owned();
 
-    send(&mut pc, json!({ "t": "pair_msg", "pairId": "00000000000a1b2c", "viewerId": viewer_id, "data": "cipher-ack" })).await;
+    send(
+        &mut pc,
+        json!({ "t": "pair_msg", "pairId": "00000000000a1b2c", "viewerId": viewer_id, "data": "cipher-ack" }),
+    )
+    .await;
     let ack = next_json(&mut viewer).await;
     assert_eq!(ack["t"], "pair_msg");
     assert_eq!(ack["data"], "cipher-ack");
@@ -215,7 +227,11 @@ async fn pair_open_cannot_take_another_pcs_room_or_code() {
     assert_eq!(contended["t"], "pair_joined");
     assert_eq!(contended["data"], "late");
     assert_ne!(contended["viewerId"], joined["viewerId"]);
-    send(&mut victim, json!({ "t": "pair_msg", "pairId": "00000000000000f1", "viewerId": contended["viewerId"], "data": "leak" })).await;
+    send(
+        &mut victim,
+        json!({ "t": "pair_msg", "pairId": "00000000000000f1", "viewerId": contended["viewerId"], "data": "leak" }),
+    )
+    .await;
     assert_alive(&mut victim).await;
     assert_alive(&mut second).await;
 
@@ -380,7 +396,11 @@ async fn browser_origins_are_checked() {
 
 #[tokio::test]
 async fn a_self_hosted_dashboard_origin_can_be_allowed() {
-    let (addr, _state) = spawn_with(RelayConfig { allowed_origins: parse_origins(" https://Relay.Example:443 , ,https://r.example:8443"), ..roomy() }).await;
+    let (addr, _state) = spawn_with(RelayConfig {
+        allowed_origins: parse_origins(" https://Relay.Example:443 , ,https://r.example:8443"),
+        ..roomy()
+    })
+    .await;
     let with_origin = |origin: &'static str| {
         let mut req = url(addr).into_client_request().unwrap();
         req.headers_mut().insert("Origin", origin.parse().unwrap());
@@ -536,13 +556,21 @@ async fn kicked_viewers_stay_out_until_they_ask_for_a_restart() {
     assert_eq!(next_json(&mut pc).await["t"], "pc_tokens_ok");
 
     subscribe(&mut viewer, vec![item.clone()]).await;
-    assert_eq!(next_json(&mut viewer).await, json!({ "t": "pc_offline", "pcId": pc_id }), "a subscribe for other PCs leaves the kick alone");
+    assert_eq!(
+        next_json(&mut viewer).await,
+        json!({ "t": "pc_offline", "pcId": pc_id }),
+        "a subscribe for other PCs leaves the kick alone"
+    );
     assert_alive(&mut pc).await;
 
     let mut restart = item.clone();
     restart["restart"] = json!(true);
     subscribe(&mut viewer, vec![restart]).await;
-    assert_eq!(next_json(&mut viewer).await["t"], "pc_online", "the dashboard's own retry after a quiet drop gets back in at once");
+    assert_eq!(
+        next_json(&mut viewer).await["t"],
+        "pc_online",
+        "the dashboard's own retry after a quiet drop gets back in at once"
+    );
     assert_eq!(next_json(&mut pc).await["t"], "viewer_joined");
 }
 
@@ -557,7 +585,11 @@ async fn a_kick_with_a_reason_reaches_the_viewer_as_that_reason() {
 
     let (mut other, other_id) = attached_viewer(addr, &mut pc, pc_id, "k").await;
     send(&mut pc, json!({ "t": "kick_viewer", "viewerId": other_id, "code": "<b>made up</b>" })).await;
-    assert_eq!(next_json(&mut other).await, json!({ "t": "pc_offline", "pcId": pc_id }), "only known reasons are passed on");
+    assert_eq!(
+        next_json(&mut other).await,
+        json!({ "t": "pc_offline", "pcId": pc_id }),
+        "only known reasons are passed on"
+    );
 }
 
 #[tokio::test]
@@ -571,7 +603,11 @@ async fn a_replaced_socket_retrying_does_not_replace_the_next_one() {
     let mut fourth = connect(addr).await;
     subscribe(&mut fourth, vec![sub_item(pc_id, Uuid::new_v4(), "tab")]).await;
     assert_eq!(next_json(&mut fourth).await["t"], "pc_online");
-    assert_eq!(next_json(&mut tabs[0]).await, json!({ "t": "pc_err", "pcId": pc_id, "code": "replaced" }), "the dashboard stops retrying on this");
+    assert_eq!(
+        next_json(&mut tabs[0]).await,
+        json!({ "t": "pc_err", "pcId": pc_id, "code": "replaced" }),
+        "the dashboard stops retrying on this"
+    );
     assert_eq!(next_json(&mut pc).await["t"], "viewer_left");
     assert_eq!(next_json(&mut pc).await["t"], "viewer_joined");
 
@@ -615,7 +651,10 @@ async fn the_pc_hears_when_its_joiner_leaves() {
     send(&mut phone, json!({ "t": "pair_join", "pairId": "WXYZ2345", "data": "x", "proto": 2 })).await;
     let viewer_id = next_json(&mut pc).await["viewerId"].clone();
     drop(phone);
-    assert_eq!(next_json(&mut pc).await, json!({ "t": "pair_left", "pairId": "00000000000000f3", "viewerId": viewer_id }));
+    assert_eq!(
+        next_json(&mut pc).await,
+        json!({ "t": "pair_left", "pairId": "00000000000000f3", "viewerId": viewer_id })
+    );
 }
 
 #[tokio::test]
@@ -720,7 +759,9 @@ async fn closes_while_pinging(ws: &mut Ws) {
         if ws.send(TMsg::Text(json!({ "t": "ping" }).to_string().into())).await.is_err() {
             return;
         }
-        if let Ok(None | Some(Err(_)) | Some(Ok(TMsg::Close(_)))) = tokio::time::timeout(Duration::from_millis(100), ws.next()).await {
+        if let Ok(None | Some(Err(_)) | Some(Ok(TMsg::Close(_)))) =
+            tokio::time::timeout(Duration::from_millis(100), ws.next()).await
+        {
             return;
         }
     }
@@ -747,12 +788,14 @@ async fn too_old_apps_are_refused_when_a_minimum_is_set() {
     let mut old = connect(addr).await;
     let secret_hash = sha256_hex("old-app");
     let pc_id = pc_id_for_secret_hash(&secret_hash);
-    send(&mut old, json!({ "t": "pc_hello", "pcId": pc_id, "pcSecretHash": secret_hash, "proto": 2, "app": "1.3.11" })).await;
+    send(&mut old, json!({ "t": "pc_hello", "pcId": pc_id, "pcSecretHash": secret_hash, "proto": 2, "app": "1.3.11" }))
+        .await;
     assert_eq!(next_json(&mut old).await, json!({ "t": "err", "code": "upgrade_required", "min": "1.4.0" }));
     expect_closed(&mut old).await;
 
     let mut new = connect(addr).await;
-    send(&mut new, json!({ "t": "pc_hello", "pcId": pc_id, "pcSecretHash": secret_hash, "proto": 2, "app": "1.4.0" })).await;
+    send(&mut new, json!({ "t": "pc_hello", "pcId": pc_id, "pcSecretHash": secret_hash, "proto": 2, "app": "1.4.0" }))
+        .await;
     assert_eq!(next_json(&mut new).await["t"], "pc_ready");
 }
 
@@ -773,7 +816,11 @@ async fn a_flooding_socket_is_slowed_down_not_served_at_line_rate() {
             other => panic!("unexpected {other:?}"),
         }
     }
-    assert!(started.elapsed() >= Duration::from_millis(900), "25 pings at 20/s after a burst of 5 took {:?}", started.elapsed());
+    assert!(
+        started.elapsed() >= Duration::from_millis(900),
+        "25 pings at 20/s after a burst of 5 took {:?}",
+        started.elapsed()
+    );
 }
 
 #[tokio::test]
@@ -853,7 +900,11 @@ async fn pc_hello_on(mut ws: Ws, secret: &str, room_tokens: &[&str]) -> (Ws, Uui
     let secret_hash = sha256_hex(secret);
     let pc_id = pc_id_for_secret_hash(&secret_hash);
     let tokens: Vec<String> = room_tokens.iter().map(|t| sha256_hex(t)).collect();
-    send(&mut ws, json!({ "t": "pc_hello", "pcId": pc_id, "pcSecretHash": secret_hash, "allowedTokens": tokens, "proto": 2 })).await;
+    send(
+        &mut ws,
+        json!({ "t": "pc_hello", "pcId": pc_id, "pcSecretHash": secret_hash, "allowedTokens": tokens, "proto": 2 }),
+    )
+    .await;
     assert_eq!(next_json(&mut ws).await["t"], "pc_ready");
     (ws, pc_id)
 }
@@ -909,7 +960,8 @@ async fn a_flood_from_many_prefixes_sheds_the_flooders_not_an_honest_stream() {
         flooders.push((pc, targets));
     }
     let (mut honest_pc, honest_pc_id) = pc_hello_on(connect_from(addr, "198.51.100.7").await, "honest", &["h"]).await;
-    let (mut honest, honest_id) = attach_on(connect_from(addr, "198.51.100.8").await, &mut honest_pc, honest_pc_id, "h").await;
+    let (mut honest, honest_id) =
+        attach_on(connect_from(addr, "198.51.100.8").await, &mut honest_pc, honest_pc_id, "h").await;
 
     let mut rounds = 0;
     while state.queued_bytes() < budget - 512 * 1024 {
@@ -1007,7 +1059,8 @@ async fn a_refused_subscriber_waits_from_its_first_refusal_not_its_subscribe() {
     let late_secret = "late";
     let late_id = pc_id_for_secret_hash(&sha256_hex(late_secret));
     let mut viewer = connect(addr).await;
-    subscribe(&mut viewer, vec![sub_item(anchor_id, Uuid::new_v4(), "a"), sub_item(late_id, Uuid::new_v4(), "b")]).await;
+    subscribe(&mut viewer, vec![sub_item(anchor_id, Uuid::new_v4(), "a"), sub_item(late_id, Uuid::new_v4(), "b")])
+        .await;
     let mut first = [next_json(&mut viewer).await["t"].clone(), next_json(&mut viewer).await["t"].clone()];
     first.sort_by_key(|t| t.to_string());
     assert_eq!(first, [json!("pc_offline"), json!("pc_online")]);
@@ -1127,7 +1180,8 @@ async fn one_network_cannot_spend_the_whole_manual_code_budget() {
     for host in 1..=3 {
         let mut ws = connect_from(addr, &format!("203.0.113.{host}")).await;
         for n in 0..20 {
-            send(&mut ws, json!({ "t": "pair_join", "pairId": format!("GUES{host}{n:03}"), "data": "x", "proto": 2 })).await;
+            send(&mut ws, json!({ "t": "pair_join", "pairId": format!("GUES{host}{n:03}"), "data": "x", "proto": 2 }))
+                .await;
             let reply = next_json(&mut ws).await;
             if reply["code"] == "rate_limited" {
                 break;
@@ -1219,7 +1273,11 @@ async fn oversized_pairing_payloads_are_refused() {
     send(&mut pc, json!({ "t": "pair_open", "pairId": "00000000000000e3" })).await;
     assert_eq!(next_json(&mut pc).await["t"], "pair_opened");
     let mut phone = connect(addr).await;
-    send(&mut phone, json!({ "t": "pair_join", "pairId": "00000000000000e3", "data": "x".repeat(9 * 1024), "proto": 2 })).await;
+    send(
+        &mut phone,
+        json!({ "t": "pair_join", "pairId": "00000000000000e3", "data": "x".repeat(9 * 1024), "proto": 2 }),
+    )
+    .await;
     assert_eq!(next_json(&mut phone).await["code"], "frame_too_large");
     send(&mut phone, json!({ "t": "pair_join", "pairId": "00000000000000e3", "data": "ok", "proto": 2 })).await;
     let joined = next_json(&mut pc).await;
@@ -1388,7 +1446,11 @@ async fn a_viewer_following_many_busy_pcs_still_hears_a_quiet_one() {
 }
 
 fn forgetful() -> RelayConfig {
-    RelayConfig { purposeless_timeout: Duration::from_millis(300), ping_interval: Duration::from_millis(100), ..roomy() }
+    RelayConfig {
+        purposeless_timeout: Duration::from_millis(300),
+        ping_interval: Duration::from_millis(100),
+        ..roomy()
+    }
 }
 
 #[tokio::test]
@@ -1450,4 +1512,541 @@ async fn a_refused_pc_left_out_of_a_subscribe_and_added_back_keeps_its_refusal_c
     send(&mut target, json!({ "t": "pc_tokens", "allowedTokens": [sha256_hex("good"), sha256_hex("guess")] })).await;
     json_until(&mut target, "pc_tokens_ok").await;
     assert_alive(&mut viewer).await;
+}
+
+const HOUR: u64 = 3600;
+const SKEW: u64 = 60;
+
+fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs()
+}
+
+fn signing_key(seed: u8) -> SigningKey {
+    SigningKey::from_slice(&[seed; 32]).unwrap()
+}
+
+fn signed(key: &SigningKey, header: &Value, claims: &Value) -> String {
+    let part = |v: &Value| URL_SAFE_NO_PAD.encode(v.to_string());
+    let head = format!("{}.{}", part(header), part(claims));
+    let signature: Signature = key.sign(head.as_bytes());
+    format!("{head}.{}", URL_SAFE_NO_PAD.encode(signature.to_bytes()))
+}
+
+fn plus_token(pc_id: Uuid, exp: u64) -> String {
+    signed(
+        &signing_key(7),
+        &json!({ "alg": "ES256", "kid": "k1" }),
+        &json!({ "v": 1, "lic": "L", "pc": pc_id, "exp": exp }),
+    )
+}
+
+fn selling(grace_until: Option<u64>) -> PlusConfig {
+    let point = signing_key(7).verifying_key().to_encoded_point(false);
+    let keys = parse_plus_keys(&format!("k1:{}", URL_SAFE_NO_PAD.encode(point.as_bytes())));
+    PlusConfig { keys, grace_until, everyone: false }
+}
+
+fn paid_relay(grace_until: Option<u64>) -> RelayConfig {
+    RelayConfig { plus: Some(selling(grace_until)), ..roomy() }
+}
+
+fn pc_id_of(secret: &str) -> Uuid {
+    pc_id_for_secret_hash(&sha256_hex(secret))
+}
+
+async fn plus_hello(addr: SocketAddr, secret: &str, room_token: &str, plus: Option<&str>) -> (Ws, Value) {
+    let mut ws = connect(addr).await;
+    let mut hello = json!({
+        "t": "pc_hello", "pcId": pc_id_of(secret), "pcSecretHash": sha256_hex(secret),
+        "allowedTokens": [sha256_hex(room_token)], "proto": 2, "app": "1.9.0",
+    });
+    if let Some(token) = plus {
+        hello["plus"] = json!(token);
+    }
+    send(&mut ws, hello).await;
+    let ready = next_json(&mut ws).await;
+    assert_eq!(ready["t"], "pc_ready");
+    (ws, ready)
+}
+
+async fn pc_state(viewer: &mut Ws, pc_id: Uuid) -> String {
+    loop {
+        let msg = next_json(viewer).await;
+        if msg["pcId"] == json!(pc_id) {
+            return msg["code"].as_str().or(msg["t"].as_str()).unwrap().to_owned();
+        }
+    }
+}
+
+#[test]
+fn tokens_signed_by_the_license_service_verify() {
+    let keys = parse_plus_keys(
+        "node0001:BBuaL_t0o8sjXNuHM-hB1LSi8Zjj85MZpPdCxts2CmIJOnVyTiJdMt0c5r41kSHr735wOz3JpDNGHCkpjhhyFsk",
+    );
+    let relay = PlusConfig { keys, grace_until: None, everyone: false };
+    let head = "eyJhbGciOiJFUzI1NiIsImtpZCI6Im5vZGUwMDAxIn0.eyJ2IjoxLCJsaWMiOiJBQUFBQUFBQUFBQUFBQUFBQUFBQUFBIiwicGMiOiJkNWQ2Y2M4Yi03ZDQxLWNhMzgtNzQ5ZS02Nzg2YmU0ZDE4NDkiLCJleHAiOjQxMDI0NDQ4MDB9";
+    let high_s = "wQIo4yo6EBTTxv3iyFFjwbsHtwQma67OuiQbfY9bWCzWDGjQuZOWvl3NxGfWPcxWINoIDguP4Qtd6GnNoj1Gpg";
+    let low_s = "4W2GlYfPu-yC7H4Z1OvNgRw0mA0Yku6YOy4VBnfUm4xqtYfW17VD0tbTDPx2E797k_9Zsx5o5p08F3gVcZZfRA";
+    for signature in [high_s, low_s] {
+        assert_eq!(relay.paid_until(&format!("{head}.{signature}"), pc_id_of("pc-secret"), now()), Some(4_102_444_800));
+    }
+}
+
+#[test]
+fn only_a_current_token_for_this_pc_from_a_known_key_counts() {
+    let relay = selling(None);
+    let (pc, at) = (pc_id_of("mine"), now());
+    let header = json!({ "alg": "ES256", "kid": "k1" });
+    let claims = json!({ "v": 1, "lic": "L", "pc": pc, "exp": at + HOUR });
+    let good = signed(&signing_key(7), &header, &claims);
+    assert_eq!(relay.paid_until(&good, pc, at), Some(at + HOUR));
+    assert_eq!(relay.paid_until(&good, pc_id_of("other"), at), None);
+    assert_eq!(relay.paid_until(&good, pc, at + HOUR + SKEW - 1), Some(at + HOUR), "a minute of clock skew is allowed");
+    assert_eq!(relay.paid_until(&good, pc, at + HOUR + SKEW), None);
+
+    let bad = [
+        signed(&signing_key(8), &header, &claims),
+        signed(&signing_key(7), &json!({ "alg": "ES256", "kid": "k2" }), &claims),
+        signed(&signing_key(7), &json!({ "alg": "none", "kid": "k1" }), &claims),
+        signed(&signing_key(7), &header, &json!({ "v": 2, "lic": "L", "pc": pc, "exp": at + HOUR })),
+        signed(&signing_key(7), &header, &json!({ "v": 1, "pc": pc })),
+        signed(&signing_key(7), &header, &json!({ "v": 1, "lic": "x".repeat(2000), "pc": pc, "exp": at + HOUR })),
+        good[..good.len() - 4].to_owned(),
+        good.replacen('.', "", 1),
+        String::new(),
+        "..".to_owned(),
+    ];
+    for token in bad {
+        assert_eq!(relay.paid_until(&token, pc, at), None, "{token}");
+    }
+}
+
+#[test]
+fn everyone_has_plus_while_the_kill_switch_is_on() {
+    let relay = PlusConfig { everyone: true, ..selling(None) };
+    let standing = relay.standing(None, now());
+    assert_eq!((standing.tier, standing.until_ms), (Tier::Plus, None));
+}
+
+#[test]
+#[should_panic(expected = "RELAY_PLUS_PUBLIC_KEYS")]
+fn a_malformed_plus_key_stops_the_relay() {
+    parse_plus_keys("k1:not-a-point");
+}
+
+#[tokio::test]
+async fn a_relay_that_sells_nothing_names_no_tier_and_limits_nothing() {
+    let (addr, _state) = spawn().await;
+    let (mut a, ready) = plus_hello(addr, "a", "ta", Some("ignored")).await;
+    assert_eq!(ready, json!({ "t": "pc_ready", "pcId": pc_id_of("a"), "alerts": 1 }));
+    let (_b, _) = plus_hello(addr, "b", "tb", None).await;
+    send(&mut a, json!({ "t": "pc_plus", "token": "ignored" })).await;
+    assert_alive(&mut a).await;
+    let mut viewer = connect(addr).await;
+    let device = Uuid::new_v4();
+    subscribe(&mut viewer, vec![sub_item(pc_id_of("a"), device, "ta"), sub_item(pc_id_of("b"), device, "tb")]).await;
+    assert_eq!(next_json(&mut viewer).await["t"], "pc_online");
+    assert_eq!(next_json(&mut viewer).await["t"], "pc_online");
+}
+
+#[tokio::test]
+async fn the_tier_follows_the_token_then_grace_then_free() {
+    let (addr, _state) = spawn_with(paid_relay(None)).await;
+    let id = pc_id_of("pc");
+    let exp = now() + HOUR;
+    let (_free, ready) = plus_hello(addr, "pc", "t", None).await;
+    assert_eq!(ready, json!({ "t": "pc_ready", "pcId": id, "tier": "free", "alerts": 1 }));
+    let (_again, ready) = plus_hello(addr, "pc", "t", Some("garbage")).await;
+    assert_eq!(ready["tier"], "free", "a bad token leaves the connection open on free");
+    let (mut paid, ready) = plus_hello(addr, "pc", "t", Some(&plus_token(id, exp))).await;
+    assert_eq!(ready, json!({ "t": "pc_ready", "pcId": id, "tier": "plus", "until": exp * 1000, "alerts": 1 }));
+    send(&mut paid, json!({ "t": "pc_plus", "token": "garbage" })).await;
+    assert_eq!(
+        next_json(&mut paid).await,
+        json!({ "t": "tier", "tier": "plus", "until": exp * 1000 }),
+        "a failed refresh keeps the valid token"
+    );
+
+    let grace = now() + 2 * HOUR;
+    let (addr, _state) = spawn_with(paid_relay(Some(grace))).await;
+    let (mut pc, ready) = plus_hello(addr, "pc", "t", None).await;
+    assert_eq!(ready, json!({ "t": "pc_ready", "pcId": id, "tier": "grace", "until": grace * 1000, "alerts": 1 }));
+    send(&mut pc, json!({ "t": "pc_plus", "token": plus_token(id, exp) })).await;
+    assert_eq!(next_json(&mut pc).await["tier"], "plus");
+}
+
+#[tokio::test]
+async fn a_pc_hears_when_its_token_runs_out() {
+    let config = RelayConfig { ping_interval: Duration::from_millis(100), ..paid_relay(None) };
+    let (addr, _state) = spawn_with(config).await;
+    let (mut pc, ready) = plus_hello(addr, "pc", "t", Some(&plus_token(pc_id_of("pc"), now() - SKEW + 2))).await;
+    assert_eq!(ready["tier"], "plus");
+    assert_eq!(next_json(&mut pc).await, json!({ "t": "tier", "tier": "free" }));
+    assert_alive(&mut pc).await;
+}
+
+#[tokio::test]
+async fn when_grace_ends_a_viewer_keeps_one_free_pc() {
+    let config = RelayConfig { ping_interval: Duration::from_millis(100), ..paid_relay(Some(now() + 2)) };
+    let (addr, _state) = spawn_with(config).await;
+    let (_a, _) = plus_hello(addr, "a", "ta", None).await;
+    let (_b, _) = plus_hello(addr, "b", "tb", None).await;
+    let mut viewer = connect(addr).await;
+    let device = Uuid::new_v4();
+    subscribe(&mut viewer, vec![sub_item(pc_id_of("a"), device, "ta"), sub_item(pc_id_of("b"), device, "tb")]).await;
+    assert_eq!(next_json(&mut viewer).await["t"], "pc_online");
+    assert_eq!(next_json(&mut viewer).await["t"], "pc_online");
+    let lost = next_json(&mut viewer).await;
+    assert_eq!(lost["code"], "plus_required");
+    let kept = if lost["pcId"] == json!(pc_id_of("a")) { pc_id_of("b") } else { pc_id_of("a") };
+    viewer.send(frame(kept, 8)).await.unwrap();
+    assert_alive_through_notices(&mut viewer).await;
+}
+
+async fn assert_alive_through_notices(ws: &mut Ws) {
+    send(ws, json!({ "t": "ping" })).await;
+    json_until(ws, "pong").await;
+}
+
+#[tokio::test]
+async fn a_free_dashboard_watches_the_first_pc_it_lists_and_can_switch() {
+    let (addr, _state) = spawn_with(paid_relay(None)).await;
+    let secrets = ["a", "b", "c"];
+    let ids = secrets.map(pc_id_of);
+    let mut pcs = Vec::new();
+    for secret in secrets {
+        pcs.push(plus_hello(addr, secret, secret, None).await.0);
+    }
+    let device = Uuid::new_v4();
+    let item = |i: usize| sub_item(ids[i], device, secrets[i]);
+    let mut viewer = connect(addr).await;
+    subscribe(&mut viewer, vec![item(0), item(1), item(2)]).await;
+    assert_eq!(pc_state(&mut viewer, ids[0]).await, "pc_online");
+    assert_eq!(pc_state(&mut viewer, ids[1]).await, "plus_required");
+    assert_eq!(pc_state(&mut viewer, ids[2]).await, "plus_required");
+    assert_eq!(next_json(&mut pcs[0]).await["t"], "viewer_joined");
+    assert_alive(&mut pcs[1]).await;
+
+    subscribe(&mut viewer, vec![item(1), item(0), item(2)]).await;
+    assert_eq!(pc_state(&mut viewer, ids[1]).await, "pc_online");
+    assert_eq!(pc_state(&mut viewer, ids[0]).await, "plus_required");
+    assert_eq!(next_json(&mut pcs[0]).await["t"], "viewer_left");
+    assert_eq!(next_json(&mut pcs[1]).await["t"], "viewer_joined");
+    assert_alive(&mut pcs[0]).await;
+
+    send(&mut pcs[2], json!({ "t": "pc_plus", "token": plus_token(ids[2], now() + HOUR) })).await;
+    assert_eq!(next_json(&mut pcs[2]).await["tier"], "plus");
+    assert_eq!(
+        next_json(&mut pcs[2]).await["t"],
+        "viewer_joined",
+        "a PC that gains Plus takes in the viewers waiting for it"
+    );
+    pcs[1].send(TMsg::Close(None)).await.unwrap();
+    while pc_state(&mut viewer, ids[1]).await != "pc_offline" {}
+    subscribe(&mut viewer, vec![item(1), item(0), item(2)]).await;
+    assert_eq!(next_json(&mut pcs[0]).await["t"], "viewer_joined", "an offline PC listed first holds no place");
+}
+
+#[tokio::test]
+async fn plus_required_never_tells_a_revoked_device_that_a_pc_is_online() {
+    let (addr, _state) = spawn_with(paid_relay(None)).await;
+    let (_a, _) = plus_hello(addr, "a", "ta", None).await;
+    let (_b, _) = plus_hello(addr, "b", "tb", None).await;
+    let mut viewer = connect(addr).await;
+    let device = Uuid::new_v4();
+    subscribe(&mut viewer, vec![sub_item(pc_id_of("a"), device, "ta"), sub_item(pc_id_of("b"), device, "revoked")])
+        .await;
+    assert_eq!(pc_state(&mut viewer, pc_id_of("a")).await, "pc_online");
+    assert_eq!(pc_state(&mut viewer, pc_id_of("b")).await, "pc_offline");
+}
+
+#[tokio::test]
+async fn plus_pcs_never_count_as_the_free_one() {
+    let (addr, _state) = spawn_with(paid_relay(None)).await;
+    let secrets = ["a", "b", "c"];
+    let mut held = Vec::new();
+    for secret in secrets {
+        let token = (secret != "c").then(|| plus_token(pc_id_of(secret), now() + HOUR));
+        held.push(plus_hello(addr, secret, secret, token.as_deref()).await.0);
+    }
+    let mut viewer = connect(addr).await;
+    let device = Uuid::new_v4();
+    subscribe(&mut viewer, secrets.iter().map(|s| sub_item(pc_id_of(s), device, s)).collect()).await;
+    for _ in secrets {
+        assert_eq!(next_json(&mut viewer).await["t"], "pc_online");
+    }
+}
+
+#[tokio::test]
+async fn a_free_pc_sends_a_large_snapshot_slowly_but_whole() {
+    const PAGE: usize = 24 * 1024;
+    let quick = RateLimit { bytes_per_sec: 1024.0 * 1024.0, ..RelayConfig::default().free_pc_rate };
+    let (addr, _state) = spawn_with(RelayConfig { free_pc_rate: quick, ..paid_relay(None) }).await;
+    let (mut pc, _) = plus_hello(addr, "pc", "t", None).await;
+    let (mut viewer, viewer_id) = attached_viewer(addr, &mut pc, pc_id_of("pc"), "t").await;
+    let pages = 2 * 1024 * 1024 / PAGE;
+    let started = std::time::Instant::now();
+    let reader = tokio::spawn(async move {
+        for _ in 0..pages {
+            assert_eq!(next_binary(&mut viewer).await.len(), 17 + PAGE);
+        }
+    });
+    for _ in 0..pages {
+        pc.send(frame(viewer_id, PAGE)).await.unwrap();
+    }
+    reader.await.unwrap();
+    assert!(
+        started.elapsed() >= Duration::from_millis(1300),
+        "2 MiB at 1 MiB/s after 512 KiB took {:?}",
+        started.elapsed()
+    );
+}
+
+struct Push {
+    path: String,
+    topic: String,
+    auth: String,
+    body: Vec<u8>,
+}
+
+async fn push_service(statuses: &'static [u16]) -> (SocketAddr, tokio::sync::mpsc::UnboundedReceiver<Push>) {
+    use axum::body::Bytes;
+    use axum::http::{HeaderMap, StatusCode, Uri};
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let seen = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let app = axum::Router::new().fallback(move |uri: Uri, headers: HeaderMap, body: Bytes| async move {
+        let get = |name: &str| headers.get(name).and_then(|v| v.to_str().ok()).unwrap_or_default().to_owned();
+        assert_eq!(
+            (get("ttl"), get("urgency"), get("content-encoding")),
+            ("86400".into(), "high".into(), "aes128gcm".into())
+        );
+        let _ = tx.send(Push {
+            path: uri.path().to_owned(),
+            topic: get("topic"),
+            auth: get("authorization"),
+            body: body.to_vec(),
+        });
+        let nth = seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let status = StatusCode::from_u16(statuses[nth.min(statuses.len() - 1)]).unwrap();
+        (status, [("location", "/moved")])
+    });
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (addr, rx)
+}
+
+const FAST: AlertTimes = AlertTimes {
+    lost: Duration::from_millis(300),
+    goodbye: Duration::from_millis(100),
+    gap: Duration::from_secs(600),
+    outage_window: Duration::from_secs(60),
+    outage_wait: Duration::from_secs(600),
+    retries: [Duration::from_millis(50), Duration::from_millis(100)],
+};
+
+async fn alerting(
+    config: RelayConfig,
+    statuses: &'static [u16],
+) -> (SocketAddr, RelayState, tokio::sync::mpsc::UnboundedReceiver<Push>) {
+    let (push_addr, pushes) = push_service(statuses).await;
+    let (addr, state) = spawn_with(RelayConfig { alert_times: FAST, push_through: Some(push_addr), ..config }).await;
+    spawn_alerts(&state);
+    (addr, state, pushes)
+}
+
+fn arm(endpoints: &[&str]) -> Value {
+    let sealed = |text: &str| URL_SAFE_NO_PAD.encode(text);
+    let items: Vec<Value> = endpoints
+        .iter()
+        .map(|e| json!({ "endpoint": e, "vapid": "vapid t=a.b.c, k=d", "bodies": { "lost": sealed("lost"), "restart": sealed("restart"), "sleep": sealed("sleep") } }))
+        .collect();
+    json!({ "t": "arm", "first": true, "items": items })
+}
+
+async fn armed_pc(addr: SocketAddr, secret: &str, plus: Option<&str>, message: Value) -> (Ws, Value) {
+    let (mut pc, ready) = plus_hello(addr, secret, "t", plus).await;
+    send(&mut pc, message).await;
+    assert_alive(&mut pc).await;
+    (pc, ready)
+}
+
+async fn next_push(pushes: &mut tokio::sync::mpsc::UnboundedReceiver<Push>) -> Push {
+    tokio::time::timeout(WAIT, pushes.recv()).await.expect("no alert was sent").unwrap()
+}
+
+async fn assert_no_push(pushes: &mut tokio::sync::mpsc::UnboundedReceiver<Push>) {
+    let got = tokio::time::timeout(Duration::from_millis(800), pushes.recv()).await;
+    assert!(got.is_err(), "unexpected alert");
+}
+
+const PHONE: &str = "https://fcm.googleapis.com/wp/phone";
+
+#[tokio::test]
+async fn a_lost_pc_alerts_its_devices_once_and_hears_how_long_it_was_gone() {
+    let (addr, state, mut pushes) = alerting(roomy(), &[201]).await;
+    let (pc, _) = armed_pc(addr, "pc", None, arm(&[PHONE])).await;
+    assert_eq!(state.armed().0, 1);
+    drop(pc);
+    let push = next_push(&mut pushes).await;
+    assert_eq!((push.path.as_str(), push.body.as_slice()), ("/wp/phone", b"lost".as_slice()));
+    assert_eq!((push.topic, push.auth), (topic_of(pc_id_of("pc")), "vapid t=a.b.c, k=d".into()));
+    assert_no_push(&mut pushes).await;
+    let (_pc, ready) = plus_hello(addr, "pc", "t", None).await;
+    assert!((300..60_000).contains(&ready["offlineForMs"].as_u64().unwrap()));
+    let (_pc, ready) = plus_hello(addr, "pc", "t", None).await;
+    assert_eq!(ready.get("offlineForMs"), None);
+}
+
+#[tokio::test]
+async fn a_goodbye_picks_the_alert_and_off_sends_none() {
+    let (addr, _state, mut pushes) = alerting(roomy(), &[201]).await;
+    for (secret, why) in [("a", "restart"), ("b", "sleep")] {
+        let (mut pc, _) = armed_pc(addr, secret, None, arm(&[PHONE])).await;
+        send(&mut pc, json!({ "t": "bye", "why": why })).await;
+        assert_alive(&mut pc).await;
+        drop(pc);
+        assert_eq!(next_push(&mut pushes).await.body, why.as_bytes());
+    }
+    let (mut pc, _) = armed_pc(addr, "c", None, arm(&[PHONE])).await;
+    send(&mut pc, json!({ "t": "bye", "why": "off" })).await;
+    pc.close(None).await.unwrap();
+    let (mut pc, _) = armed_pc(addr, "d", None, arm(&[PHONE])).await;
+    send(&mut pc, json!({ "t": "disarm" })).await;
+    assert_alive(&mut pc).await;
+    drop(pc);
+    assert_no_push(&mut pushes).await;
+}
+
+#[tokio::test]
+async fn an_arm_that_a_goodbye_overtook_counts_for_nothing_and_the_close_is_answered() {
+    let (addr, state, mut pushes) = alerting(roomy(), &[201]).await;
+    let (mut pc, _) = armed_pc(addr, "pc", None, arm(&[PHONE])).await;
+    send(&mut pc, json!({ "t": "bye", "why": "off" })).await;
+    send(&mut pc, arm(&[PHONE])).await;
+    assert_alive(&mut pc).await;
+    assert_eq!(state.armed(), (0, 0));
+    pc.close(None).await.unwrap();
+    let answer = tokio::time::timeout(WAIT, pc.next()).await.expect("the app waits for this answer");
+    assert!(matches!(answer, Some(Ok(TMsg::Close(_)))));
+    assert_no_push(&mut pushes).await;
+    let (_pc, _) = armed_pc(addr, "pc", None, arm(&[PHONE])).await;
+    assert_eq!(state.armed().0, 1, "the next connection arms again");
+}
+
+#[tokio::test]
+async fn a_pc_that_reconnects_in_time_or_replaces_its_own_socket_alerts_nobody() {
+    let (addr, _state, mut pushes) = alerting(roomy(), &[201]).await;
+    let (pc, _) = armed_pc(addr, "pc", None, arm(&[PHONE])).await;
+    drop(pc);
+    let (_first, _) = plus_hello(addr, "pc", "t", None).await;
+    let (_second, ready) = plus_hello(addr, "pc", "t", None).await;
+    assert_eq!(ready.get("offlineForMs"), None);
+    assert_no_push(&mut pushes).await;
+}
+
+#[tokio::test]
+async fn a_reconnected_pc_that_no_longer_wants_alerts_sends_none() {
+    let (addr, state, mut pushes) = alerting(roomy(), &[201]).await;
+    let (pc, _) = armed_pc(addr, "pc", None, arm(&[PHONE])).await;
+    drop(pc);
+    let (pc, _) = plus_hello(addr, "pc", "t", None).await;
+    assert_eq!(state.armed(), (0, 0));
+    drop(pc);
+    assert_no_push(&mut pushes).await;
+}
+
+#[tokio::test]
+async fn one_address_arms_only_as_many_pcs_as_it_may_connect() {
+    let config = RelayConfig { max_connections_per_ip: 2, ..roomy() };
+    let (addr, state, _pushes) = alerting(config, &[201]).await;
+    for secret in ["a", "b"] {
+        drop(armed_pc(addr, secret, None, arm(&[PHONE])).await);
+    }
+    while state.connections() > 0 {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let (mut pc, _) = plus_hello(addr, "c", "t", None).await;
+    send(&mut pc, arm(&[PHONE])).await;
+    assert_eq!(next_json(&mut pc).await["code"], "alerts_refused");
+}
+
+#[tokio::test]
+async fn an_arm_dropped_for_coming_too_fast_is_told() {
+    let (addr, _state, _pushes) = alerting(roomy(), &[201]).await;
+    let (mut pc, _) = plus_hello(addr, "pc", "t", None).await;
+    for _ in 0..60 {
+        send(&mut pc, arm(&[PHONE])).await;
+    }
+    while next_json(&mut pc).await["code"] != "alerts_refused" {}
+}
+
+#[tokio::test]
+async fn only_paying_pcs_are_armed_and_losing_plus_disarms() {
+    let config = RelayConfig { ping_interval: Duration::from_millis(100), ..paid_relay(None) };
+    let (addr, state, mut pushes) = alerting(config, &[201]).await;
+    let (free, _) = armed_pc(addr, "free", None, arm(&[PHONE])).await;
+    assert_eq!(state.armed(), (0, 0));
+    drop(free);
+    let token = plus_token(pc_id_of("pc"), now() - SKEW + 2);
+    let (mut pc, ready) = armed_pc(addr, "pc", Some(&token), arm(&[PHONE])).await;
+    assert_eq!(ready["tier"], "plus");
+    assert_eq!(state.armed().0, 1);
+    assert_eq!(next_json(&mut pc).await["tier"], "free");
+    assert_eq!(state.armed(), (0, 0));
+    drop(pc);
+    assert_no_push(&mut pushes).await;
+}
+
+#[tokio::test]
+async fn foreign_endpoints_are_never_requested_and_redirects_never_followed() {
+    let (addr, state, mut pushes) = alerting(roomy(), &[302]).await;
+    let bad = [
+        "https://example.com/x",
+        "http://fcm.googleapis.com/x",
+        "https://fcm.googleapis.com:444/x",
+        "https://127.0.0.1/x",
+    ];
+    let (pc, _) = armed_pc(addr, "bad", None, arm(&bad)).await;
+    assert_eq!(state.armed(), (0, 0));
+    drop(pc);
+    let (pc, _) = armed_pc(addr, "pc", None, arm(&[PHONE])).await;
+    drop(pc);
+    assert_eq!(next_push(&mut pushes).await.path, "/wp/phone");
+    assert_no_push(&mut pushes).await;
+}
+
+#[tokio::test]
+async fn a_busy_push_service_is_retried_twice_and_a_gone_subscription_never() {
+    let (addr, _state, mut pushes) = alerting(roomy(), &[503, 429, 500]).await;
+    drop(armed_pc(addr, "pc", None, arm(&[PHONE])).await);
+    for _ in 0..3 {
+        next_push(&mut pushes).await;
+    }
+    assert_no_push(&mut pushes).await;
+
+    let (addr, _state, mut pushes) = alerting(roomy(), &[410]).await;
+    drop(armed_pc(addr, "pc", None, arm(&[PHONE])).await);
+    next_push(&mut pushes).await;
+    assert_no_push(&mut pushes).await;
+}
+
+#[tokio::test]
+async fn arming_too_much_is_refused_and_viewers_cannot_arm() {
+    let (addr, state, _pushes) = alerting(roomy(), &[201]).await;
+    let (mut pc, _) = plus_hello(addr, "pc", "t", None).await;
+    let body = URL_SAFE_NO_PAD.encode(vec![1u8; 4000]);
+    let item = json!({ "endpoint": PHONE, "vapid": "vapid t=a.b.c, k=d", "bodies": { "lost": body, "restart": body, "sleep": body } });
+    for first in [true, false, false] {
+        send(&mut pc, json!({ "t": "arm", "first": first, "items": [item, item] })).await;
+    }
+    assert_eq!(next_json(&mut pc).await["code"], "alerts_refused");
+    assert_alive(&mut pc).await;
+    assert!(state.armed().1 <= 64 * 1024);
+
+    let (mut viewer, _) = attached_viewer(addr, &mut pc, pc_id_of("pc"), "t").await;
+    send(&mut viewer, json!({ "t": "disarm" })).await;
+    send(&mut viewer, json!({ "t": "bye", "why": "off" })).await;
+    assert_alive(&mut viewer).await;
+    assert_eq!(state.armed().0, 1);
 }

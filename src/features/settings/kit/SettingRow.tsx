@@ -1,9 +1,29 @@
 import "../settings.css";
-import { createContext, memo, useCallback, useContext, useId, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
+import {
+  createContext,
+  memo,
+  useCallback,
+  useContext,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentType,
+  type ReactNode,
+} from "react";
 import { motion } from "motion/react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { Settings, SettingsPatch } from "../../../api";
-import { qk, useBackgroundUrl, useGpuAdapters, usePlatformCaps, useQaStatus, useSetSettings, useSettings, useVault } from "../../../data";
+import {
+  qk,
+  useBackgroundUrl,
+  useGpuAdapters,
+  usePlatformCaps,
+  useQaStatus,
+  useSetSettings,
+  useSettings,
+  useVault,
+} from "../../../data";
 import { t } from "../../../i18n";
 import { Icon } from "../../../ui/Icon";
 import { Collapse, SPRING } from "../../../ui/motion";
@@ -64,7 +84,13 @@ type RowProps = {
 };
 
 export function SettingRow(props: RowProps) {
-  return useContext(SharedRows) ? <Row {...props} /> : <RowsScope><Row {...props} /></RowsScope>;
+  return useContext(SharedRows) ? (
+    <Row {...props} />
+  ) : (
+    <RowsScope>
+      <Row {...props} />
+    </RowsScope>
+  );
 }
 
 const Row = memo(function Row({ id, name, children, title, status, detail, more, below }: RowProps) {
@@ -88,8 +114,9 @@ const Row = memo(function Row({ id, name, children, title, status, detail, more,
   const label = t(e.label);
   const about = t("settings.moreAbout", { label: name ?? label });
   const hint = e.hint && dyn(e.hint, ctx);
-  const body = more ?? paragraphs(e, ctx).map((p) => <p key={p}>{p}</p>);
-  const hasMore = more !== undefined || !!e.more;
+  const texts = paragraphs(e, ctx);
+  const body = more ?? texts.map((p) => <p key={p}>{p}</p>);
+  const hasMore = more !== undefined || texts.length > 0;
   const ids = useMemo(() => ({ hint: `${uid}-hint`, more: `${uid}-more`, error: `${uid}-error` }), [uid]);
   const kids = childrenOf(id);
   const subs = kids.filter((k) => shown(k, ctx));
@@ -117,7 +144,8 @@ const Row = memo(function Row({ id, name, children, title, status, detail, more,
         requestAnimationFrame(() => {
           const el = ref.current;
           const at = document.activeElement;
-          if (el && (!at || at === document.body || at.matches("main") || el.contains(at))) el.querySelector<HTMLElement>(`.set-control ${selector}`)?.focus();
+          if (el && (!at || at === document.body || at.matches("main") || el.contains(at)))
+            el.querySelector<HTMLElement>(`.set-control ${selector}`)?.focus();
         }),
     }),
     [e, ctx, hint, error, ids, save, qc],
@@ -151,7 +179,9 @@ const Row = memo(function Row({ id, name, children, title, status, detail, more,
             </div>
             {hint && (
               <p className="set-hint">
-                <span id={ids.hint} data-more={hasMore || undefined} onClick={hasMore ? toggle : undefined}>{hint}</span>
+                <span id={ids.hint} data-more={hasMore || undefined} onClick={hasMore ? toggle : undefined}>
+                  {hint}
+                </span>
                 {moreButton}
               </p>
             )}
@@ -161,7 +191,9 @@ const Row = memo(function Row({ id, name, children, title, status, detail, more,
         </div>
         {hasMore && (
           <Collapse open={open}>
-            <div id={ids.more} className="set-more">{body}</div>
+            <div id={ids.more} className="set-more">
+              {body}
+            </div>
           </Collapse>
         )}
         {kids.length > 0 && (
@@ -182,7 +214,9 @@ const Row = memo(function Row({ id, name, children, title, status, detail, more,
           </Collapse>
         </div>
         <Collapse open={!!error}>
-          <p id={ids.error} role="alert" className="alert set-error">{error}</p>
+          <p id={ids.error} role="alert" className="alert set-error">
+            {error}
+          </p>
         </Collapse>
       </div>
     </RowContext>

@@ -1,10 +1,30 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FocusEvent,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { animate, motion, useMotionValue } from "motion/react";
 import { Sortable, type DragProps } from "../../features/dashboard/Sortable";
 import { isRtl, t } from "../../i18n";
 import { rovingKeys } from "../a11y";
 import { Icon } from "../Icon";
-import { IconSwap, Morph, prefersReducedMotion, SPRING, staggerDelay, Swap, TWEEN, useLiquid, useReducedMotionFlag } from "../motion";
+import {
+  IconSwap,
+  Morph,
+  prefersReducedMotion,
+  SPRING,
+  staggerDelay,
+  Swap,
+  TWEEN,
+  useLiquid,
+  useReducedMotionFlag,
+} from "../motion";
 import type { Box } from "../motion/liquid";
 import type { IslandGroup, IslandLeaf, IslandModel } from "./model";
 
@@ -28,7 +48,8 @@ export function Island({ model, live }: { model: IslandModel; live?: ReactNode }
     return () => document.removeEventListener("pointerdown", down, true);
   }, [open]);
 
-  const focusGroup = (id: string) => requestAnimationFrame(() => nav.current?.querySelector<HTMLElement>(`[data-group-id="${id}"]`)?.focus());
+  const focusGroup = (id: string) =>
+    requestAnimationFrame(() => nav.current?.querySelector<HTMLElement>(`[data-group-id="${id}"]`)?.focus());
   const close = (refocus: boolean) => {
     const was = open;
     setOpen(null);
@@ -43,7 +64,6 @@ export function Island({ model, live }: { model: IslandModel; live?: ReactNode }
     }
     if ((e.target as HTMLElement).matches("[data-rove]")) rovingKeys(e, "[data-rove]");
   };
-  // Tab stop kept by hand: React only writes tabIndex when that prop changes.
   const tiles = () => [...(nav.current?.querySelectorAll<HTMLElement>("[data-rove]") ?? [])];
   const stopOn = (stop: HTMLElement | undefined) => {
     for (const el of tiles()) {
@@ -58,10 +78,8 @@ export function Island({ model, live }: { model: IslandModel; live?: ReactNode }
   useEffect(() => {
     const root = nav.current;
     if (!root) return;
-    // Removing the focused element moves no focus, so this outlives a capsule that shrinks away with it.
     let inside = false;
     const track = (e: globalThis.FocusEvent) => void (inside = root.contains(e.target as Node));
-    // A real blur (a click elsewhere) leaves the element on the page; a removal does not.
     const left = (e: globalThis.FocusEvent) => {
       const from = e.target as Node;
       if (root.contains(from)) queueMicrotask(() => from.isConnected && (inside = false));
@@ -70,7 +88,10 @@ export function Island({ model, live }: { model: IslandModel; live?: ReactNode }
     document.addEventListener("focusout", left);
     const repair = new MutationObserver(() => {
       if (!tiles().some((el) => el.tabIndex === 0)) stopOn(home());
-      if (inside && document.activeElement === document.body) tiles().find((el) => el.tabIndex === 0)?.focus();
+      if (inside && document.activeElement === document.body)
+        tiles()
+          .find((el) => el.tabIndex === 0)
+          ?.focus();
     });
     repair.observe(root, { childList: true, subtree: true });
     return () => {
@@ -144,7 +165,10 @@ function Label({ shown, children }: { shown: boolean; children: ReactNode }) {
       aria-hidden="true"
       initial={false}
       animate={{ width: shown ? "auto" : 0, opacity: shown ? 1 : 0 }}
-      transition={{ width: reduced ? { duration: 0 } : SPRING.size, opacity: shown ? { ...TWEEN.fade, delay: 0.04 } : TWEEN.exit }}
+      transition={{
+        width: reduced ? { duration: 0 } : SPRING.size,
+        opacity: shown ? { ...TWEEN.fade, delay: 0.04 } : TWEEN.exit,
+      }}
       style={{ display: "inline-flex", overflow: "clip", overflowClipMargin: 2 }}
     >
       <span className="island-label ps-2">{children}</span>
@@ -160,7 +184,8 @@ const enterProps = (i: number | null) =>
         animate: { opacity: 1, scale: 1, transition: { ...SPRING.snappy, delay: 0.12 + staggerDelay(i) } },
       };
 
-const named = (leaf: IslandLeaf) => [leaf.label, leaf.count, leaf.badge || undefined].filter((x) => x !== undefined).join(", ");
+const named = (leaf: IslandLeaf) =>
+  [leaf.label, leaf.count, leaf.badge || undefined].filter((x) => x !== undefined).join(", ");
 
 function Item({ leaf, drag, enter }: { leaf: IslandLeaf; drag?: DragProps; enter: number | null }) {
   const showName = leaf.current || !!leaf.alwaysNamed;
@@ -184,12 +209,22 @@ function Item({ leaf, drag, enter }: { leaf: IslandLeaf; drag?: DragProps; enter
         {leaf.label}
         {leaf.count !== undefined && <span className="island-count ms-1.5">{leaf.count}</span>}
       </Label>
-      {!!leaf.badge && <span className="island-badge" aria-hidden="true">{leaf.badge}</span>}
+      {!!leaf.badge && (
+        <span className="island-badge" aria-hidden="true">
+          {leaf.badge}
+        </span>
+      )}
     </motion.button>
   );
 }
 
-function Group({ group, open, enter, onOpen, onClose }: {
+function Group({
+  group,
+  open,
+  enter,
+  onOpen,
+  onClose,
+}: {
   group: IslandGroup;
   open: boolean;
   enter: number | null;
@@ -205,14 +240,25 @@ function Group({ group, open, enter, onOpen, onClose }: {
     if (!open) return;
     const id = requestAnimationFrame(() => {
       const el = pill.current;
-      (el?.querySelector<HTMLElement>("[aria-current=page]") ?? el?.querySelector<HTMLElement>("[data-child]"))?.focus();
+      (
+        el?.querySelector<HTMLElement>("[aria-current=page]") ?? el?.querySelector<HTMLElement>("[data-child]")
+      )?.focus();
     });
     return () => cancelAnimationFrame(id);
   }, [open]);
 
   const children = (
     <div ref={pill} id={pillId} role="group" aria-label={group.label} className="island-group">
-      <button type="button" className="island-child" data-close data-rove tabIndex={-1} aria-label={t("common.close")} data-tip={t("common.close")} onClick={() => onClose(true)}>
+      <button
+        type="button"
+        className="island-child"
+        data-close
+        data-rove
+        tabIndex={-1}
+        aria-label={t("common.close")}
+        data-tip={t("common.close")}
+        onClick={() => onClose(true)}
+      >
         <Icon name="x" size={14} />
       </button>
       {group.order ? (
@@ -295,7 +341,11 @@ function Child({ leaf, i, drag, onPick }: { leaf: IslandLeaf; i: number; drag?: 
       {...(drag as object)}
     >
       <Icon name={leaf.icon} />
-      {!!leaf.badge && <span className="island-badge" aria-hidden="true">{leaf.badge}</span>}
+      {!!leaf.badge && (
+        <span className="island-badge" aria-hidden="true">
+          {leaf.badge}
+        </span>
+      )}
     </motion.button>
   );
 }
@@ -304,14 +354,19 @@ function Drops({ row, nav }: { row: RefObject<HTMLDivElement | null>; nav: RefOb
   const drop = useRef<HTMLSpanElement>(null);
   const group = useRef<HTMLSpanElement>(null);
   const layer = useRef<HTMLSpanElement>(null);
-  const [rowOf] = useState(() => ({ get current() { return layer.current?.parentElement ?? null; } }));
+  const [rowOf] = useState(() => ({
+    get current() {
+      return layer.current?.parentElement ?? null;
+    },
+  }));
   const boxes = useRef<{ drop: Box | null; group: Box | null }>({ drop: null, group: null });
   const [link] = useState(() => (which: "drop" | "group") => (box: Box | null) => {
     boxes.current[which] = box;
     const { drop: d, group: g } = boxes.current;
     const gap = d && g ? Math.max(g.l - d.r, d.l - g.r) : Infinity;
     const linked = gap > -1 && gap < 10;
-    if (nav.current && nav.current.hasAttribute("data-linked") !== linked) nav.current.toggleAttribute("data-linked", linked);
+    if (nav.current && nav.current.hasAttribute("data-linked") !== linked)
+      nav.current.toggleAttribute("data-linked", linked);
   });
   useLiquid(rowOf, drop, ".island-item[aria-current=page], .island-child[aria-current=page]", link("drop"));
   useLiquid(rowOf, group, ".island-group", link("group"));

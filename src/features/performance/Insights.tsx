@@ -14,16 +14,29 @@ function InsightRow({ insight: i, onReview }: { insight: Insight; onReview: Revi
   const qc = useQueryClient();
   const set = useSetSettings({ quiet: true });
   const [busy, setBusy] = useState(false);
-  const game = useQuery({ queryKey: qk.game(i.placeId), queryFn: () => api.gameInfo(i.placeId!), enabled: i.placeId !== null, staleTime: 10 * 60_000, retry: false }).data;
+  const game = useQuery({
+    queryKey: qk.game(i.placeId),
+    queryFn: () => api.gameInfo(i.placeId!),
+    enabled: i.placeId !== null,
+    staleTime: 10 * 60_000,
+    retry: false,
+  }).data;
   const group = useGroups().data?.find((g) => g.id === i.groupId);
   const n = fmtNum(i.params.n ?? 0);
   const [title, why] =
     i.id === "idleKick"
       ? [
           t("performance.insights.idleKick", { game: game?.name ?? String(i.placeId) }),
-          t("performance.insights.idleKickWhy", { n, minutes: fmtNum(i.params.minutes ?? 0, { maximumFractionDigits: 0 }), interval: fmtNum(i.antiAfk?.intervalMin ?? 0) }),
+          t("performance.insights.idleKickWhy", {
+            n,
+            minutes: fmtNum(i.params.minutes ?? 0, { maximumFractionDigits: 0 }),
+            interval: fmtNum(i.antiAfk?.intervalMin ?? 0),
+          }),
         ]
-      : [t("performance.insights.groupMem", { group: group?.name ?? String(i.groupId) }), t("performance.insights.groupMemWhy", { n })];
+      : [
+          t("performance.insights.groupMem", { group: group?.name ?? String(i.groupId) }),
+          t("performance.insights.groupMemWhy", { n }),
+        ];
 
   const apply = () => {
     if (i.profile) return onReview(i.profile, undefined, i.accountIds);
@@ -38,7 +51,8 @@ function InsightRow({ insight: i, onReview }: { insight: Insight; onReview: Revi
       }, toastError)
       .finally(() => setBusy(false));
   };
-  const dismiss = () => api.insightDismiss(i.key).then(() => qc.invalidateQueries({ queryKey: INSIGHTS_KEY }), toastError);
+  const dismiss = () =>
+    api.insightDismiss(i.key).then(() => qc.invalidateQueries({ queryKey: INSIGHTS_KEY }), toastError);
 
   return (
     <li className="set-line">

@@ -4,7 +4,13 @@ import { fmtNum, t } from "../i18n";
 import { Morph, useLiquid } from "./motion";
 import type { Range } from "./ranges";
 
-export function Switch({ checked, onChange, label, disabled, describedBy }: {
+export function Switch({
+  checked,
+  onChange,
+  label,
+  disabled,
+  describedBy,
+}: {
   checked: boolean;
   onChange: (v: boolean) => void;
   label: string;
@@ -25,7 +31,14 @@ export function Switch({ checked, onChange, label, disabled, describedBy }: {
   );
 }
 
-export function Segmented<T extends string | number>({ label, value, options, onChange, mono, className = "" }: {
+export function Segmented<T extends string | number>({
+  label,
+  value,
+  options,
+  onChange,
+  mono,
+  className = "",
+}: {
   label: string;
   value: T;
   options: { value: T; label: ReactNode; disabled?: boolean; title?: string }[];
@@ -60,7 +73,14 @@ export function Segmented<T extends string | number>({ label, value, options, on
   );
 }
 
-export function TextField({ label, value, placeholder, className = "", describedBy, onCommit }: {
+export function TextField({
+  label,
+  value,
+  placeholder,
+  className = "",
+  describedBy,
+  onCommit,
+}: {
   label: string;
   value: string;
   placeholder?: string;
@@ -96,7 +116,21 @@ export function TextField({ label, value, placeholder, className = "", described
   );
 }
 
-export function NumberField({ label, name, unit, short, min, max, step = 1, value, onCommit, onInvalid, disabled, describedBy, className = "w-20" }: {
+export function NumberField({
+  label,
+  name,
+  unit,
+  short,
+  min,
+  max,
+  step = 1,
+  value,
+  onCommit,
+  onInvalid,
+  disabled,
+  describedBy,
+  className = "w-20",
+}: {
   label?: string;
   name?: string;
   unit: string;
@@ -154,7 +188,6 @@ export function NumberField({ label, name, unit, short, min, max, step = 1, valu
         aria-describedby={describedBy}
         onChange={(e) => setText(e.target.value)}
         onBlur={commit}
-        // The wheel steps a focused number field: scrolling past would change a setting.
         onWheel={(e) => e.currentTarget.blur()}
         onKeyDown={(e) => {
           if (e.key === "Enter") e.currentTarget.blur();
@@ -166,12 +199,22 @@ export function NumberField({ label, name, unit, short, min, max, step = 1, valu
           }
         }}
       />
-      <span className="text-fg-3" aria-hidden={label ? undefined : true}>{short}</span>
+      <span className="text-fg-3" aria-hidden={label ? undefined : true}>
+        {short}
+      </span>
     </label>
   );
 }
 
-export function OffOrNumberField({ label, value, range, unit, short, onCommit, describedBy }: {
+export function OffOrNumberField({
+  label,
+  value,
+  range,
+  unit,
+  short,
+  onCommit,
+  describedBy,
+}: {
   label: string;
   value: number;
   range: Range;

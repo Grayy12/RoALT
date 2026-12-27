@@ -15,25 +15,43 @@ export type HomeTab = { accountId: number; draft: Draft; status?: "queued" | "la
 type StoredTab = { accountId: number; text: string };
 
 export function useHomeSizes(): [Record<number, number>, (id: number, width: number | null) => void] {
-  const [sizes, setSizes] = useStored(SIZES, (s): Record<number, number> => {
-    const v = json(s);
-    return v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).filter(([, w]) => typeof w === "number")) : {};
-  }, JSON.stringify);
-  return [sizes, (id, width) => {
-    const next = { ...sizes };
-    if (width === null) delete next[id];
-    else next[id] = width;
-    setSizes(next);
-  }];
+  const [sizes, setSizes] = useStored(
+    SIZES,
+    (s): Record<number, number> => {
+      const v = json(s);
+      return v && typeof v === "object" && !Array.isArray(v)
+        ? Object.fromEntries(Object.entries(v).filter(([, w]) => typeof w === "number"))
+        : {};
+    },
+    JSON.stringify,
+  );
+  return [
+    sizes,
+    (id, width) => {
+      const next = { ...sizes };
+      if (width === null) delete next[id];
+      else next[id] = width;
+      setSizes(next);
+    },
+  ];
 }
 
-export const useHomeDetailed = () => useStored(DETAILED, (s) => s !== "0", (on) => (on ? "1" : "0"));
+export const useHomeDetailed = () =>
+  useStored(
+    DETAILED,
+    (s) => s !== "0",
+    (on) => (on ? "1" : "0"),
+  );
 
 const useHomeOrder = () =>
-  useStored(ORDER, (s) => {
-    const v = json(s);
-    return Array.isArray(v) ? v.filter((n): n is number => typeof n === "number") : [];
-  }, JSON.stringify);
+  useStored(
+    ORDER,
+    (s) => {
+      const v = json(s);
+      return Array.isArray(v) ? v.filter((n): n is number => typeof n === "number") : [];
+    },
+    JSON.stringify,
+  );
 
 export function byOrder<T>(list: readonly T[], order: readonly unknown[], key: (x: T) => unknown = (x) => x): T[] {
   const at = new Map(order.map((id, n) => [id, n]));
@@ -41,13 +59,18 @@ export function byOrder<T>(list: readonly T[], order: readonly unknown[], key: (
   return [...list].sort((a, b) => rank(a) - rank(b));
 }
 
-export const homeSorted = <T extends { accountId: number }>(list: T[], order: number[]) => byOrder(list, order, (i) => i.accountId);
+export const homeSorted = <T extends { accountId: number }>(list: T[], order: number[]) =>
+  byOrder(list, order, (i) => i.accountId);
 
 export const useSectionOrder = () =>
-  useStored(SECTIONS, (s) => {
-    const v = json(s);
-    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
-  }, JSON.stringify);
+  useStored(
+    SECTIONS,
+    (s) => {
+      const v = json(s);
+      return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+    },
+    JSON.stringify,
+  );
 
 export function reordered<T>(order: T[], shown: T[], from: number, over: number): T[] {
   const id = shown[from];
@@ -63,7 +86,12 @@ export function storedText(d: Draft): string {
   switch (p?.kind) {
     case "target": {
       const g = p.target;
-      const harmless = g.kind === "server" || g.kind === "universe" || g.kind === "followUser" || (g.kind === "place" && !g.launchData);
+      const harmless =
+        g.kind === "server" ||
+        g.kind === "universe" ||
+        g.kind === "followUser" ||
+        g.kind === "home" ||
+        (g.kind === "place" && !g.launchData);
       return harmless ? targetText(g) : "";
     }
     case "username":
@@ -94,12 +122,21 @@ export function useHomeTabs(accounts: AccountSummary[] | undefined) {
       list.map((tab) => {
         if (tab.accountId !== id) return tab;
         const draft = typeof f === "function" ? f(tab.draft) : f;
-        return { ...tab, draft, status: tab.status === "failed" && draft.text !== tab.draft.text ? undefined : tab.status };
+        return {
+          ...tab,
+          draft,
+          status: tab.status === "failed" && draft.text !== tab.draft.text ? undefined : tab.status,
+        };
       }),
     );
 
   useEffect(() => {
-    if (accounts) setTabs((list) => (list.every((tab) => accounts.some((a) => a.id === tab.accountId)) ? list : list.filter((tab) => accounts.some((a) => a.id === tab.accountId))));
+    if (accounts)
+      setTabs((list) =>
+        list.every((tab) => accounts.some((a) => a.id === tab.accountId))
+          ? list
+          : list.filter((tab) => accounts.some((a) => a.id === tab.accountId)),
+      );
   }, [accounts]);
 
   useEffect(() => {
@@ -110,7 +147,10 @@ export function useHomeTabs(accounts: AccountSummary[] | undefined) {
       return;
     }
     const timer = setTimeout(() => {
-      for (const { accountId, draft: { text } } of stale)
+      for (const {
+        accountId,
+        draft: { text },
+      } of stale)
         api.targetParse(text).then(
           (value) => setDraft(accountId, (d) => (d.text === text ? { ...d, parsed: { text, value } } : d)),
           () => {},
@@ -127,7 +167,9 @@ export function useHomeTabs(accounts: AccountSummary[] | undefined) {
     setActive,
     setDraft,
     add: (id: number) => {
-      setTabs((list) => (list.some((tab) => tab.accountId === id) ? list : [...list, { accountId: id, draft: EMPTY_DRAFT }]));
+      setTabs((list) =>
+        list.some((tab) => tab.accountId === id) ? list : [...list, { accountId: id, draft: EMPTY_DRAFT }],
+      );
       setActive(id);
     },
     close: (id: number) => {
@@ -143,7 +185,11 @@ export type HomeTabs = ReturnType<typeof useHomeTabs>;
 export function readyTabs(tabs: HomeTab[], byId: Map<number, AccountSummary>, instances: Instance[]) {
   return tabs.filter((tab) => {
     const { usable, pending } = readDraft(tab.draft);
-    return byId.get(tab.accountId)?.status === "valid" && (usable || pending) && !instances.some((i) => i.accountId === tab.accountId && isLive(i));
+    return (
+      byId.get(tab.accountId)?.status === "valid" &&
+      (usable || pending) &&
+      !instances.some((i) => i.accountId === tab.accountId && isLive(i))
+    );
   });
 }
 

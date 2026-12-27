@@ -13,11 +13,10 @@ const LOGINS_PER_WINDOW = 10;
 const ALL_LOGINS_PER_WINDOW = 60;
 const CODE_LASTS_MS = 15 * MINUTE;
 const CODE_WORDS = 5;
-const WORDS =
-  (
-    "apple river cloud maple stone tiger piano lemon ocean panda candle garden window rocket basket button castle copper cotton desert dragon eagle falcon feather forest galaxy ginger guitar hammer harbor honey island " +
-    "jacket jungle kettle ladder lantern marble meadow melon mirror mitten mountain muffin needle nickel orange otter paper parrot pebble pencil pepper planet pocket pumpkin rabbit ribbon saddle salmon silver spoon sunset turtle"
-  ).split(" ");
+const WORDS = (
+  "apple river cloud maple stone tiger piano lemon ocean panda candle garden window rocket basket button castle copper cotton desert dragon eagle falcon feather forest galaxy ginger guitar hammer harbor honey island " +
+  "jacket jungle kettle ladder lantern marble meadow melon mirror mitten mountain muffin needle nickel orange otter paper parrot pebble pencil pepper planet pocket pumpkin rabbit ribbon saddle salmon silver spoon sunset turtle"
+).split(" ");
 const JWKS_TTL_MS = HOUR;
 const JWKS_REFETCH_MS = MINUTE;
 
@@ -50,7 +49,9 @@ const codeExpired = () => new Refusal(410, "code_expired");
 const unavailable = () => new Refusal(503, "unavailable");
 
 function robloxFailed(url, status, body) {
-  const why = `${body?.error ?? body?.code ?? ""} ${body?.message ?? body?.errors?.[0]?.message ?? ""}`.trim().slice(0, 300);
+  const why = `${body?.error ?? body?.code ?? ""} ${body?.message ?? body?.errors?.[0]?.message ?? ""}`
+    .trim()
+    .slice(0, 300);
   console.warn("qa-gate: Roblox failed", new URL(url).pathname, status, why);
   return new Refusal(502, "roblox_unavailable");
 }
@@ -80,7 +81,11 @@ async function robloxJson(url, init) {
     try {
       return { status: r.status, ok: false, body: JSON.parse(raw) };
     } catch {
-      return { status: r.status, ok: false, body: { message: `${r.headers.get("content-type") ?? "no type"}: ${raw}` } };
+      return {
+        status: r.status,
+        ok: false,
+        body: { message: `${r.headers.get("content-type") ?? "no type"}: ${raw}` },
+      };
     }
   } catch (e) {
     throw robloxFailed(url, "no answer", { error: e?.name });
@@ -106,7 +111,10 @@ async function robloxKey(kid, now) {
   const keys = new Map();
   for (const k of r.body.keys ?? []) {
     if (k.kty !== "EC" || k.crv !== "P-256" || typeof k.kid !== "string") continue;
-    keys.set(k.kid, await crypto.subtle.importKey("jwk", { kty: k.kty, crv: k.crv, x: k.x, y: k.y }, ECDSA, false, ["verify"]));
+    keys.set(
+      k.kid,
+      await crypto.subtle.importKey("jwk", { kty: k.kty, crv: k.crv, x: k.x, y: k.y }, ECDSA, false, ["verify"]),
+    );
   }
   jwks = { at: now, keys };
   if (!keys.has(kid)) throw badToken();
@@ -137,7 +145,9 @@ export async function verifyIdToken(idToken, env, nonce, now) {
   ) {
     throw badToken();
   }
-  const name = [claims.preferred_username, claims.name].find((n) => typeof n === "string" && n.length > 0 && n.length <= 64);
+  const name = [claims.preferred_username, claims.name].find(
+    (n) => typeof n === "string" && n.length > 0 && n.length <= 64,
+  );
   return { user: claims.sub, name: name ?? claims.sub };
 }
 
@@ -161,7 +171,10 @@ async function cloudUser(env, user) {
   const r = await robloxJson(url, { headers: { "x-api-key": env.ROBLOX_API_KEY } });
   if (!r.ok) throw robloxFailed(url, r.status, r.body);
   const { name, about } = r.body ?? {};
-  return { name: typeof name === "string" && name ? name.slice(0, 64) : user, about: typeof about === "string" ? about : "" };
+  return {
+    name: typeof name === "string" && name ? name.slice(0, 64) : user,
+    about: typeof about === "string" ? about : "",
+  };
 }
 
 async function cloudMembership(env, user) {
@@ -170,11 +183,15 @@ async function cloudMembership(env, user) {
   const r = await robloxJson(url, { headers: { "x-api-key": env.ROBLOX_API_KEY } });
   if (!r.ok) throw robloxFailed(url, r.status, r.body);
   const want = `groups/${env.GROUP_ID}/roles/${env.QA_ROLE_ID}`;
-  return (r.body.groupMemberships ?? []).some((m) => m.user === `users/${user}` && [...(m.roles ?? []), m.role].includes(want));
+  return (r.body.groupMemberships ?? []).some(
+    (m) => m.user === `users/${user}` && [...(m.roles ?? []), m.role].includes(want),
+  );
 }
 
 async function isQa(env, store, user, now) {
-  const allowed = String(env.ALLOW_USER_IDS ?? "").split(",").map((s) => s.trim());
+  const allowed = String(env.ALLOW_USER_IDS ?? "")
+    .split(",")
+    .map((s) => s.trim());
   if (allowed.includes(user)) return true;
   const cached = await store.verdict(user);
   if (cached && now - cached.at < VERDICT_FRESH_MS) return cached.ok === 1;
@@ -221,7 +238,10 @@ let leaseKey = { jwk: null, key: null };
 
 async function signLease(env, payload) {
   if (leaseKey.jwk !== env.LEASE_PRIVATE_JWK) {
-    leaseKey = { jwk: env.LEASE_PRIVATE_JWK, key: await crypto.subtle.importKey("jwk", JSON.parse(env.LEASE_PRIVATE_JWK), ECDSA, false, ["sign"]) };
+    leaseKey = {
+      jwk: env.LEASE_PRIVATE_JWK,
+      key: await crypto.subtle.importKey("jwk", JSON.parse(env.LEASE_PRIVATE_JWK), ECDSA, false, ["sign"]),
+    };
   }
   const body = b64url(utf8.encode(JSON.stringify(payload)));
   const sig = new Uint8Array(await crypto.subtle.sign(ES256, leaseKey.key, utf8.encode(body)));
@@ -233,7 +253,8 @@ async function readLatest(env) {
   if (!obj) return null;
   try {
     const { version, notes, size, sha256 } = await obj.json();
-    if (!fits(QA_VERSION, version) || !Number.isSafeInteger(size) || size <= 0 || !fits(/^[0-9a-f]{64}$/, sha256)) return null;
+    if (!fits(QA_VERSION, version) || !Number.isSafeInteger(size) || size <= 0 || !fits(/^[0-9a-f]{64}$/, sha256))
+      return null;
     return { version, notes: typeof notes === "string" ? notes.slice(0, 4000) : "", size, sha256 };
   } catch {
     return null;
@@ -262,14 +283,19 @@ export function limitKey(ip) {
   const [head, tail] = ip.toLowerCase().split("::");
   const front = head ? head.split(":") : [];
   const back = tail ? tail.split(":") : [];
-  const groups = tail === undefined ? front : [...front, ...Array(Math.max(0, 8 - front.length - back.length)).fill("0"), ...back];
-  return `${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "")).join(":")}::/64`;
+  const groups =
+    tail === undefined ? front : [...front, ...Array(Math.max(0, 8 - front.length - back.length)).fill("0"), ...back];
+  return `${groups
+    .slice(0, 4)
+    .map((g) => g.replace(/^0+(?=.)/, ""))
+    .join(":")}::/64`;
 }
 
 async function clientIp(request, env) {
   const key = request.headers.get("x-roalt-gateway");
   const forwarded = request.headers.get("x-roalt-client-ip");
-  if (env.GATEWAY_KEY && key && forwarded && (await sha256hex(key)) === (await sha256hex(env.GATEWAY_KEY))) return forwarded;
+  if (env.GATEWAY_KEY && key && forwarded && (await sha256hex(key)) === (await sha256hex(env.GATEWAY_KEY)))
+    return forwarded;
   return request.headers.get("cf-connecting-ip") ?? "unknown";
 }
 
@@ -310,7 +336,9 @@ async function startCode(request, env, store, now) {
   if (!fits(USER_ID, user) || !fits(UUID, install)) throw badRequest();
   if (!(await isQa(env, store, user, now))) throw notQa();
   const { name } = await cloudUser(env, user);
-  const words = Array.from(crypto.getRandomValues(new Uint8Array(CODE_WORDS)), (b) => WORDS[b % WORDS.length]).join(" ");
+  const words = Array.from(crypto.getRandomValues(new Uint8Array(CODE_WORDS)), (b) => WORDS[b % WORDS.length]).join(
+    " ",
+  );
   const ticket = randomToken();
   await store.createCode(await sha256hex(ticket), user, words, install, now);
   return json(200, { ticket, code: words, user: { id: user, name } });

@@ -1,344 +1,30 @@
 import "./monitor.css";
-import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode, type RefObject } from "react";
+import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { asError, type AccountSummary, type ClientMetrics, type Instance, type OwnUsage } from "../../api";
+import { asError, type AccountSummary, type ClientMetrics } from "../../api";
 import { requestNavigation } from "../../app/navigation";
-import { useGpuAdapters, useInstances, useMetrics, useOwnUsage } from "../../data";
-import { fmtNum, t, type Key } from "../../i18n";
-import { Skeleton } from "../../ui/Bits";
+import { useInstances, useMetrics, useOwnUsage } from "../../data";
+import { t } from "../../i18n";
 import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
-import { Collapse, DUR, EASE_CSS, Num, prefersReducedMotion, RISE, riseIn, SPRING, STAGGER, TWEEN } from "../../ui/motion";
-import { StatusPill } from "../../ui/Status";
+import { Collapse, RISE, SPRING, TWEEN } from "../../ui/motion";
 import { friendly } from "../../ui/Toast";
-import { accountName, Avatar } from "../accounts/shared";
-import { tunedTag } from "../dashboard/home/decisionText";
 import { LimitsDialog } from "../dashboard/LimitsDialog";
-import { gpuFact } from "../performance/presets";
-import { isRunning, STATE_TONE, STATES, uptime, useNow } from "../launch/Running";
-import { mb, NONE, one, pct, whole } from "./format";
-
-const KEEP = 60;
-
-type Series = { cpu: number[]; mem: number[] };
-type Col = "cpu" | "memory" | "commit" | "gpu" | "gpuMem" | "fps" | "fpsLow" | "read" | "write" | "up" | "restarts";
-type Sort = { col: Col; dir: "desc" | "asc" } | null;
-
-function rate(bps: number | null) {
-  if (bps === null) return NONE;
-  if (bps >= 1024 * 1024) return t("monitor.mbps", { n: one(bps / 1024 / 1024) });
-  if (bps >= 1024) return t("monitor.kbps", { n: whole(bps / 1024) });
-  return t("monitor.bps", { n: whole(bps) });
-}
-const mbOr = (n: number | null) => (n === null ? NONE : mb(n));
-const push = (list: number[], v: number) => [...list, v].slice(-KEEP);
-const nameOf = (i: Instance, a?: AccountSummary) => (a ? accountName(a) : t("monitor.accountId", { id: i.accountId }));
-
-const SORT_BY: Record<Col, (i: Instance, m?: ClientMetrics) => number | null | undefined> = {
-  cpu: (_, m) => m?.cpuPct,
-  memory: (_, m) => m?.memoryMb,
-  commit: (_, m) => m?.privateMb,
-  gpu: (_, m) => m?.gpuPct,
-  gpuMem: (_, m) => m?.gpuMemMb,
-  fps: (_, m) => m?.fps,
-  fpsLow: (_, m) => m?.fpsLow,
-  read: (_, m) => m?.readBps,
-  write: (_, m) => m?.writeBps,
-  up: (i) => -i.startedAt,
-  restarts: (i) => i.rejoins,
-};
-let lastSort: Sort = null;
-
-const nextSort = (s: Sort, col: Col): Sort => (!s || s.col !== col ? { col, dir: "desc" } : s.dir === "desc" ? { col, dir: "asc" } : null);
-
-function sortRows(list: Instance[], by: Sort, metrics: Map<string, ClientMetrics>) {
-  if (!by) return list;
-  const key = (i: Instance) => SORT_BY[by.col](i, metrics.get(i.id)) ?? null;
-  const dir = by.dir === "desc" ? -1 : 1;
-  return [...list].sort((a, b) => {
-    const [x, y] = [key(a), key(b)];
-    return x === null || y === null ? Number(x === null) - Number(y === null) : (x - y) * dir;
-  });
-}
-
-function keepOrder(list: Instance[], ids: string[]) {
-  const at = new Map(ids.map((id, n) => [id, n]));
-  return [...list].sort((a, b) => (at.get(a.id) ?? ids.length) - (at.get(b.id) ?? ids.length));
-}
-
-// WAAPI: motion's transforms stay off table rows.
-function useRowMotion(body: RefObject<HTMLTableSectionElement | null>, ids: string[]) {
-  const tops = useRef<Map<string, number> | null>(null);
-  const key = ids.join(" ");
-  useLayoutEffect(() => {
-    const rows = [...(body.current?.rows ?? [])];
-    const before = tops.current;
-    tops.current = new Map(rows.map((r) => [r.dataset.id!, r.offsetTop]));
-    if (!before || rows.length > STAGGER.listLimit) return;
-    let fresh = 0;
-    for (const r of rows) {
-      const was = before.get(r.dataset.id!);
-      if (was === undefined) riseIn(r, fresh++);
-      else if (was !== r.offsetTop && !prefersReducedMotion()) {
-        r.getAnimations().forEach((a) => a.cancel());
-        r.animate([{ translate: `0 ${was - r.offsetTop}px` }, { translate: "0 0" }], { duration: DUR.move + 80, easing: EASE_CSS.out });
-      }
-    }
-  }, [key, body]);
-}
-
-function Sparkline({ values = [], floor, zero, label, format }: {
-  values?: number[];
-  floor: number;
-  zero?: boolean;
-  label: string;
-  format: (n: number) => string;
-}) {
-  const baseline = <line className="mon-spark-base" x1={0} y1={23.5} x2={100} y2={23.5} vectorEffect="non-scaling-stroke" />;
-  if (values.length < 2)
-    return (
-      <svg className="mon-spark" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true">
-        {baseline}
-      </svg>
-    );
-  const lo = Math.min(...values);
-  const hi = Math.max(...values);
-  const base = zero ? 0 : lo;
-  const span = Math.max(floor, hi - base);
-  const x = (i: number) => (((i + KEEP - values.length) / (KEEP - 1)) * 100).toFixed(2);
-  const y = (v: number) => (22 - ((v - base) / span) * 20).toFixed(2);
-  const pts = values.map((v, i) => `${x(i)},${y(v)}`);
-  const range = t("monitor.range", { label, min: format(lo), max: format(hi), now: format(values[values.length - 1]) });
-  return (
-    <svg className="mon-spark" viewBox="0 0 100 24" preserveAspectRatio="none" role="img" aria-label={range} data-tip={range}>
-      {baseline}
-      <path className="mon-spark-area" d={`M${x(0)},24L${pts.join("L")}L100,24Z`} />
-      <polyline className="mon-spark-line" points={pts.join(" ")} vectorEffect="non-scaling-stroke" />
-    </svg>
-  );
-}
-
-function Figure({ label, chart, tip, children }: { label: string; chart?: ReactNode; tip?: string; children: ReactNode }) {
-  return (
-    <div className="mon-cell" data-tip={tip}>
-      <dt className="mon-label">{label}</dt>
-      <dd className="mon-value">
-        <bdi>{children}</bdi>
-      </dd>
-      {chart && <dd className="mon-chart">{chart}</dd>}
-    </div>
-  );
-}
-
-function Summary({ clients, list, totals, own }: { clients: number; list?: ClientMetrics[]; totals: Series; own?: OwnUsage }) {
-  // Null until some client reports it: Windows can't always say.
-  const total = (f: (m: ClientMetrics) => number | null) => (list?.some((m) => f(m) !== null) ? list.reduce((n, m) => n + (f(m) ?? 0), 0) : null);
-  return (
-    <div className="panel mon-strip">
-      <dl className="mon-grid">
-        <Figure label={t("monitor.clients")}>
-          <Num value={clients} format={whole} />
-        </Figure>
-        <Figure label={t("monitor.cpuAll")} chart={<Sparkline values={totals.cpu} floor={10} zero label={t("monitor.cpuAll")} format={pct} />}>
-          <Num value={total((m) => m.cpuPct)} format={pct} />
-        </Figure>
-        <Figure label={t("monitor.memoryAll")} chart={<Sparkline values={totals.mem} floor={64} label={t("monitor.memoryAll")} format={mb} />}>
-          <Num value={total((m) => m.memoryMb)} format={mb} />
-        </Figure>
-        <Figure label={t("monitor.commitAll")}>
-          <Num value={total((m) => m.privateMb)} format={mb} />
-        </Figure>
-        <Figure label={t("monitor.gpuMemory")}>
-          <Num value={total((m) => m.gpuMemMb)} format={mb} />
-        </Figure>
-        <Figure label={t("monitor.io")}>
-          <Num value={total((m) => ((m.readBps ?? m.writeBps) === null ? null : (m.readBps ?? 0) + (m.writeBps ?? 0)))} format={rate} />
-        </Figure>
-        <Figure label={t("monitor.roalt")} tip={own && t("monitor.roaltHint", { cpu: pct(own.cpuPct), n: fmtNum(own.processes) })}>
-          <Num value={own?.memoryMb} format={mb} />
-        </Figure>
-      </dl>
-    </div>
-  );
-}
-
-function LivePill({ running, beat }: { running: Instance[]; beat: number }) {
-  const ref = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    const mark = ref.current?.querySelector(".status-mark");
-    if (!beat || !mark) return;
-    const a = mark.animate([{ opacity: 1 }, { opacity: 0.35 }, { opacity: 1 }], { duration: 500, easing: EASE_CSS.out });
-    // A hidden window draws no frames: beats must not pile up behind it.
-    return () => a.cancel();
-  }, [beat]);
-  const worst = (["disconnected", "starting", "joining"] as const).find((s) => running.some((i) => i.state === s));
-  const tone = STATE_TONE[worst ?? "inGame"];
-  return (
-    <motion.span
-      ref={ref}
-      initial={{ opacity: 0, scale: 0.96 }}
-      animate={{ opacity: 1, scale: 1, transition: SPRING.snappy }}
-      exit={{ opacity: 0, transition: TWEEN.exit }}
-    >
-      <StatusPill tone={tone} label={t("app.running", { count: running.length })} />
-    </motion.span>
-  );
-}
+import { isRunning } from "../launch/Running";
+import { ClientTable } from "./ClientTable";
+import { LivePill } from "./LivePill";
+import { nameOf } from "./nameOf";
+import { push, type Series } from "./series";
+import { Summary } from "./Summary";
 
 function Problem({ error, onRetry }: { error: unknown; onRetry: () => void }) {
   return (
     <div className="notice" data-tone="attention" role="alert">
       <Icon name="alert" className="text-attention" />
       <span className="flex-1 min-w-0">{friendly(asError(error))}</span>
-      <Button size="md" icon="refresh" onClick={onRetry}>{t("common.tryAgain")}</Button>
-    </div>
-  );
-}
-
-function ClientTable({ running, byInst, hist, accounts, onLimits }: {
-  running: Instance[];
-  byInst: Map<string, ClientMetrics>;
-  hist: ReadonlyMap<string, Series>;
-  accounts: Map<number, AccountSummary>;
-  onLimits: (id: string) => void;
-}) {
-  const now = useNow(30_000);
-  const adapters = useGpuAdapters().data;
-  const [sort, setSort] = useState(lastSort);
-  const [frozen, setFrozen] = useState<string[] | null>(null);
-  const inside = useRef({ pointer: false, focus: false });
-  const shown = useRef<string[]>([]);
-  const body = useRef<HTMLTableSectionElement>(null);
-  const box = useRef<HTMLDivElement>(null);
-
-  const sorted = sortRows(running, sort, byInst);
-  const rows = frozen ? keepOrder(sorted, frozen) : sorted;
-  const ids = rows.map((i) => i.id);
-  useLayoutEffect(() => {
-    shown.current = ids;
-  });
-  useRowMotion(body, ids);
-
-  // The browser's focus scroll ignores sticky columns: clear them by hand, focus ring (4 px) included.
-  const clearSticky = (e: FocusEvent<HTMLTableSectionElement>) => {
-    const el = e.target as HTMLElement;
-    if (!el.matches(":focus-visible")) return;
-    const r = el.getBoundingClientRect();
-    const [lo, hi] = [...e.currentTarget.querySelectorAll(".mon-acc, .mon-act")].map((c) => c.getBoundingClientRect()).sort((a, b) => a.left - b.left);
-    const dx = r.left < lo.right + 4 ? r.left - lo.right - 4 : r.right > hi.left - 4 ? r.right - hi.left + 4 : 0;
-    if (dx) box.current!.scrollBy({ left: dx, behavior: "instant" });
-  };
-
-  const hold = (where: "pointer" | "focus", on: boolean) => {
-    inside.current[where] = on;
-    const held = inside.current.pointer || inside.current.focus;
-    setFrozen((f) => (held ? (f ?? shown.current) : null));
-  };
-  const sortBy = (col: Col) => {
-    const next = nextSort(sort, col);
-    lastSort = next;
-    setSort(next);
-    setFrozen((f) => f && sortRows(running, next, byInst).map((i) => i.id));
-  };
-  const head = (col: Col, label: Key, hint?: Key) => {
-    const dir = sort?.col === col ? sort.dir : undefined;
-    const tip = hint ? t(hint) : undefined;
-    return (
-      <th scope="col" className="mon-num" aria-sort={dir && (dir === "desc" ? "descending" : "ascending")}>
-        <button type="button" className="mon-sort" data-dir={dir} data-tip={tip} aria-description={tip} onClick={() => sortBy(col)}>
-          <Icon name="chevron" size={12} className="mon-sort-mark" />
-          {t(label)}
-        </button>
-      </th>
-    );
-  };
-  // <bdi>: "796 MB" stays in that order right to left.
-  const cell = (text: string | undefined) => (text === undefined ? <Skeleton width={36} height={10} className="ms-auto" /> : <bdi>{text}</bdi>);
-
-  return (
-    <div ref={box} className="scroll mon-scroll">
-      <table className="mon-table">
-        <thead onFocus={clearSticky}>
-          <tr>
-            <th scope="col" className="mon-acc">{t("monitor.account")}</th>
-            <th scope="col">{t("monitor.state")}</th>
-            {head("cpu", "monitor.cpu")}
-            <th scope="col" className="mon-trend"><span className="sr-only">{t("monitor.cpuTrend")}</span></th>
-            {head("memory", "monitor.memory", "monitor.memoryHint")}
-            <th scope="col" className="mon-trend"><span className="sr-only">{t("monitor.memoryTrend")}</span></th>
-            {head("commit", "monitor.commitCol", "monitor.commitHint")}
-            {head("gpu", "monitor.gpu", "monitor.gpuHint")}
-            {head("gpuMem", "monitor.gpuMem", "monitor.gpuMemoryHint")}
-            {head("fps", "monitor.fps", "monitor.fpsHint")}
-            {head("fpsLow", "monitor.fpsLow", "monitor.fpsLowHint")}
-            {head("read", "monitor.read")}
-            {head("write", "monitor.write")}
-            {head("up", "monitor.up")}
-            {head("restarts", "monitor.restarts", "monitor.restartsHint")}
-            <th scope="col" className="mon-act"><span className="sr-only">{t("monitor.limits")}</span></th>
-          </tr>
-        </thead>
-        <tbody
-          ref={body}
-          onPointerEnter={() => hold("pointer", true)}
-          onPointerLeave={() => hold("pointer", false)}
-          onFocus={() => hold("focus", true)}
-          onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && hold("focus", false)}
-        >
-          {rows.map((i) => {
-            const a = accounts.get(i.accountId);
-            const m = byInst.get(i.id);
-            const h = hist.get(i.id);
-            const name = nameOf(i, a);
-            const pid = t("launch.running.pid", { pid: i.pid });
-            const gpu = gpuFact(i, adapters);
-            const tuned = tunedTag(i.tuned);
-            return (
-              <tr key={i.id} data-id={i.id}>
-                <td className="mon-acc">
-                  <span className="mon-who">
-                    {a ? <Avatar account={a} size={20} /> : <span className="w-5 h-5 flex-none" />}
-                    <span className="truncate" data-tip={`${name} · ${pid}`}>
-                      {name}
-                      <span className="sr-only"> {pid}</span>
-                    </span>
-                    {i.appliedLimits.boost && <span className="tag" data-tip={t("dashboard.boostedHint")} tabIndex={0}>{t("dashboard.boosted")}</span>}
-                    {tuned && (
-                      <span className="tag" data-tone={i.tuned?.level ? "busy" : undefined} data-tip={t(i.tuned?.level ? "tuner.tag.heldHint" : "tuner.exemptHint")} tabIndex={0}>
-                        {t(tuned.key, tuned.params)}
-                      </span>
-                    )}
-                    {gpu?.other && <span className="tag" style={{ color: "var(--attention)" }} data-tip={gpu.tip} tabIndex={0}>{gpu.label}</span>}
-                  </span>
-                </td>
-                <td>
-                  <span className="mon-state" data-tip={i.note ?? undefined}>
-                    <StatusPill tone={STATE_TONE[i.state]}label={STATES[i.state][0]} detail={i.note ?? undefined} />
-                  </span>
-                </td>
-                <td className="mon-num">{cell(m && pct(m.cpuPct))}</td>
-                <td className="mon-trend"><Sparkline values={h?.cpu} floor={10} zero label={t("monitor.cpu")} format={pct} /></td>
-                <td className="mon-num" data-tip={m && t("monitor.commit", { mb: mb(m.privateMb) })}>{cell(m && mb(m.memoryMb))}</td>
-                <td className="mon-trend"><Sparkline values={h?.mem} floor={64} label={t("monitor.memory")} format={mb} /></td>
-                <td className="mon-num">{cell(m && mb(m.privateMb))}</td>
-                <td className="mon-num">{cell(m && pct(m.gpuPct))}</td>
-                <td className="mon-num">{cell(m && mbOr(m.gpuMemMb))}</td>
-                <td className="mon-num">{cell(m && (m.fps === null ? "" : whole(m.fps)))}</td>
-                <td className="mon-num">{cell(m && (m.fpsLow === null ? "" : whole(m.fpsLow)))}</td>
-                <td className="mon-num">{cell(m && rate(m.readBps))}</td>
-                <td className="mon-num">{cell(m && rate(m.writeBps))}</td>
-                <td className="mon-num">{cell(uptime(i.startedAt, now))}</td>
-                <td className="mon-num">{cell(fmtNum(i.rejoins))}</td>
-                <td className="mon-act">
-                  <Button size="sm" variant="ghost" aria-label={t("launch.running.limitsFor", { name })} onClick={() => onLimits(i.id)}>
-                    {t("home.limits")}
-                  </Button>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+      <Button size="md" icon="refresh" onClick={onRetry}>
+        {t("common.tryAgain")}
+      </Button>
     </div>
   );
 }
@@ -347,7 +33,10 @@ export function MonitorView({ accounts }: { accounts: AccountSummary[] }) {
   const instances = useInstances();
   const metrics = useMetrics();
   const running = (instances.data ?? []).filter(isRunning);
-  const [hist, setHist] = useState<{ per: ReadonlyMap<string, Series>; totals: Series }>({ per: new Map(), totals: { cpu: [], mem: [] } });
+  const [hist, setHist] = useState<{ per: ReadonlyMap<string, Series>; totals: Series }>({
+    per: new Map(),
+    totals: { cpu: [], mem: [] },
+  });
   const [limitsFor, setLimitsFor] = useState<string | null>(null);
   const byId = new Map(accounts.map((a) => [a.id, a]));
   const byInst = new Map((metrics.data ?? []).map((m) => [m.instanceId, m]));
@@ -397,7 +86,9 @@ export function MonitorView({ accounts }: { accounts: AccountSummary[] }) {
           ) : view === "empty" ? (
             <div className="empty">
               <p>{t("monitor.empty")}</p>
-              <Button variant="primary" icon="play" onClick={() => requestNavigation("launch")}>{t("common.launch")}</Button>
+              <Button variant="primary" icon="play" onClick={() => requestNavigation("launch")}>
+                {t("common.launch")}
+              </Button>
             </div>
           ) : (
             <>
@@ -411,7 +102,11 @@ export function MonitorView({ accounts }: { accounts: AccountSummary[] }) {
         </motion.div>
       </AnimatePresence>
 
-      <LimitsDialog instanceId={limited?.id ?? null} name={limited ? nameOf(limited, byId.get(limited.accountId)) : ""} onClose={() => setLimitsFor(null)} />
+      <LimitsDialog
+        instanceId={limited?.id ?? null}
+        name={limited ? nameOf(limited, byId.get(limited.accountId)) : ""}
+        onClose={() => setLimitsFor(null)}
+      />
     </main>
   );
 }

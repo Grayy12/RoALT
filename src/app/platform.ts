@@ -13,6 +13,7 @@ export const WINDOWS_CAPS: PlatformCaps = {
   cpuHardCap: true,
   ecoMode: true,
   coreAffinity: true,
+  cpus: [],
   memoryTrim: true,
   perClientMute: true,
   frameTiming: true,
@@ -43,6 +44,7 @@ export const MACOS_CAPS: PlatformCaps = {
   cpuHardCap: false,
   ecoMode: true,
   coreAffinity: false,
+  cpus: [],
   memoryTrim: false,
   perClientMute: false,
   frameTiming: false,
@@ -73,6 +75,7 @@ export const LINUX_CAPS: PlatformCaps = {
   cpuHardCap: false,
   ecoMode: true,
   coreAffinity: true,
+  cpus: [],
   memoryTrim: false,
   perClientMute: true,
   frameTiming: false,
@@ -100,11 +103,17 @@ function initialCaps(): PlatformCaps {
   return WINDOWS_CAPS;
 }
 
-export function viewTransitionsDisabled(): boolean {
-  return typeof window !== "undefined" && (window as { __ROALT_VIEW_TRANSITIONS?: boolean }).__ROALT_VIEW_TRANSITIONS === false;
+export function drawsWithoutGpu(): boolean {
+  return typeof window !== "undefined" && (window as { __ROALT_WITHOUT_GPU?: boolean }).__ROALT_WITHOUT_GPU === true;
 }
 
 let cachedCaps: PlatformCaps = initialCaps();
+
+// https://bugs.webkit.org/show_bug.cgi?id=324730
+export function viewTransitionsDisabled(): boolean {
+  return cachedCaps.os === "linux";
+}
+
 const listeners = new Set<() => void>();
 
 export function getCachedCaps(): PlatformCaps {
@@ -127,11 +136,19 @@ export function isMac(caps: PlatformCaps = cachedCaps): boolean {
 }
 
 export function useIsMac(): boolean {
-  return useSyncExternalStore(subscribeCaps, () => cachedCaps.os === "macos", () => false);
+  return useSyncExternalStore(
+    subscribeCaps,
+    () => cachedCaps.os === "macos",
+    () => false,
+  );
 }
 
 export function usePlatformOs(): PlatformCaps["os"] {
-  return useSyncExternalStore(subscribeCaps, () => cachedCaps.os, () => "windows");
+  return useSyncExternalStore(
+    subscribeCaps,
+    () => cachedCaps.os,
+    () => "windows",
+  );
 }
 
 const MAC_KEY: Record<string, string> = {

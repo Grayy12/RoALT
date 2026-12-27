@@ -15,8 +15,10 @@ use crate::App;
 use crate::commands::{self, notice};
 use crate::error::{AppError, Result};
 use crate::instances::window::Show;
+use crate::launcher::bulk;
 use crate::model::{
-    AccountStatus, AntiAfk, BulkProgress, BulkRequest, BulkStage, Instance, InstanceState, SameServer, SettingsPatch, VaultMode,
+    AccountStatus, AntiAfk, BulkProgress, BulkRequest, BulkStage, Instance, InstanceState, SameServer, SettingsPatch,
+    VaultMode,
 };
 
 const TRAY: &str = "main";
@@ -151,7 +153,11 @@ fn view(app: &AppHandle) -> View {
     };
     let list = s.tracker.list();
     let flagged: Vec<i64> = match s.db.accounts() {
-        Ok(l) => l.into_iter().filter(|a| matches!(a.status, AccountStatus::Invalid | AccountStatus::Challenged)).map(|a| a.id).collect(),
+        Ok(l) => l
+            .into_iter()
+            .filter(|a| matches!(a.status, AccountStatus::Invalid | AccountStatus::Challenged))
+            .map(|a| a.id)
+            .collect(),
         Err(e) => {
             log::debug!("tray: could not read accounts: {e}");
             Vec::new()
@@ -171,7 +177,10 @@ fn view(app: &AppHandle) -> View {
 }
 
 fn trouble(flagged: &[i64], list: &[Instance]) -> usize {
-    let waiting = list.iter().filter(|i| (i.relaunching && i.state != InstanceState::InGame) || i.sign_in_problem).map(|i| i.account_id);
+    let waiting = list
+        .iter()
+        .filter(|i| (i.relaunching && i.state != InstanceState::InGame) || i.sign_in_problem)
+        .map(|i| i.account_id);
     flagged.iter().copied().chain(waiting).collect::<HashSet<_>>().len()
 }
 
@@ -196,7 +205,6 @@ fn badge(app: &AppHandle, on: bool) {
 
 #[cfg(target_os = "macos")]
 fn macos_tray_rgba(size: u32) -> Vec<u8> {
-    // Crisp monochrome cube outline for the macOS menu bar template icon (alpha mask in black).
     let mut px = vec![0u8; (size * size * 4) as usize];
     let pad = (size / 6).max(2);
     let thick = (size / 12).max(2);
@@ -204,7 +212,10 @@ fn macos_tray_rgba(size: u32) -> Vec<u8> {
     for y in pad..max {
         for x in pad..max {
             let edge = x < pad + thick || x >= max - thick || y < pad + thick || y >= max - thick;
-            let inner = x >= size / 2 - thick / 2 && x <= size / 2 + thick / 2 && y >= size / 2 - thick / 2 && y <= size / 2 + thick / 2;
+            let inner = x >= size / 2 - thick / 2
+                && x <= size / 2 + thick / 2
+                && y >= size / 2 - thick / 2
+                && y <= size / 2 + thick / 2;
             if edge || inner {
                 let i = ((y * size + x) * 4) as usize;
                 px[i + 3] = 255;
@@ -229,10 +240,23 @@ fn badge_rgba(size: u32) -> Vec<u8> {
 static ERRORED: AtomicBool = AtomicBool::new(false);
 
 fn taskbar_state(p: &BulkProgress, slowed: bool) -> (ProgressBarStatus, Option<u64>) {
-    let finished = p.items.iter().filter(|i| matches!(i.stage, BulkStage::InGame | BulkStage::Done | BulkStage::Failed { .. } | BulkStage::Cancelled)).count();
+    let finished = p
+        .items
+        .iter()
+        .filter(|i| {
+            matches!(
+                i.stage,
+                BulkStage::InGame
+                    | BulkStage::AtHome
+                    | BulkStage::Done
+                    | BulkStage::Failed { .. }
+                    | BulkStage::Cancelled
+            )
+        })
+        .count();
     let pct = u64::try_from(finished * 100 / p.items.len().max(1)).ok();
     match &p.stopped {
-        Some(why) if p.done && *why != crate::launcher::bulk::cancelled() => (ProgressBarStatus::Error, Some(100)),
+        Some(why) if p.done && *why != bulk::cancelled() => (ProgressBarStatus::Error, Some(100)),
         _ if p.done => (ProgressBarStatus::None, None),
         _ if slowed => (ProgressBarStatus::Paused, pct),
         _ => (ProgressBarStatus::Normal, pct),
@@ -278,7 +302,6 @@ fn menu(app: &AppHandle, v: &View) -> tauri::Result<Menu<Wry>> {
         favourites.append(&MenuItem::new(app, tr!("Unlock RoALT to launch"), false, None::<&str>)?)?;
     } else {
         for (id, name) in &v.favourites {
-            // Escape platform menu mnemonic chars: `&` on Windows, `_` on GTK/Linux.
             let label = if cfg!(windows) {
                 name.replace('&', "&&")
             } else if cfg!(target_os = "linux") {
@@ -318,7 +341,6 @@ fn menu(app: &AppHandle, v: &View) -> tauri::Result<Menu<Wry>> {
 }
 
 pub fn show_main(app: &AppHandle) {
-    // The page first, or the window shows a stale frame.
     crate::set_main_shown(app, true);
     if let Some(w) = app.get_webview_window("main") {
         for r in [w.show(), w.unminimize(), w.set_focus()] {
@@ -344,7 +366,7 @@ pub(crate) fn on_menu(app: &AppHandle, id: &str) {
         "close-all" => {
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
-                if let Err(e) = commands::close_running(&app.state::<App>()).await {
+                if let Err(e) = commands::instances::close_for_user(&app.state::<App>()).await {
                     notice(&app, true, tr!("Couldn't close the clients: {why}", why = e.message()));
                 }
             });
@@ -355,14 +377,15 @@ pub(crate) fn on_menu(app: &AppHandle, id: &str) {
                 notice(app, true, e.message());
             }
         }
-        "tile" | "minimize-all" | "restore-all" => {
+        "tile" | "tile-tiny" | "minimize-all" | "restore-all" => {
             let (app, id) = (app.clone(), id.to_owned());
             tauri::async_runtime::spawn(async move {
                 let s = app.state::<App>();
                 let done = match id.as_str() {
-                    "tile" => commands::instances_tile(app.clone(), s, false).await.map(drop),
-                    "minimize-all" => commands::instances_show_all(s, Show::Minimize).await,
-                    _ => commands::instances_show_all(s, Show::Restore).await,
+                    "tile" => commands::client_windows::instances_tile(app.clone(), s, false).await.map(drop),
+                    "tile-tiny" => commands::client_windows::instances_tile(app.clone(), s, true).await.map(drop),
+                    "minimize-all" => commands::client_windows::instances_show_all(s, Show::Minimize).await,
+                    _ => commands::client_windows::instances_show_all(s, Show::Restore).await,
                 };
                 if let Err(e) = done {
                     notice(&app, true, e.message());
@@ -385,17 +408,16 @@ pub(crate) fn on_menu(app: &AppHandle, id: &str) {
             let s = app.state::<App>();
             let set = s.db.settings().and_then(|v| {
                 let anti_afk = Some(AntiAfk { enabled: !v.anti_afk.enabled, ..v.anti_afk });
-                commands::set_settings(app, &s, SettingsPatch { anti_afk, ..Default::default() })
+                commands::settings::set_settings(app, &s, SettingsPatch { anti_afk, ..Default::default() })
             });
             match set {
                 Ok(_) => drop(app.emit("settings://changed", ())),
                 Err(e) => notice(app, true, e.message()),
             }
-            // Also when it failed: Windows ticked the item by itself.
             *shown() = None;
             refresh(app);
         }
-        "lock" if app.state::<App>().vault.mode() == VaultMode::Master => commands::lock_vault(app),
+        "lock" if app.state::<App>().vault.mode() == VaultMode::Master => commands::vault::lock_vault(app),
         "quit" => app.exit(0),
         _ => {
             if let Some(fav) = id.strip_prefix("fav:").and_then(|n| n.parse().ok()) {
@@ -410,7 +432,7 @@ pub(crate) fn on_menu(app: &AppHandle, id: &str) {
 pub fn kill_all(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        if let Err(e) = commands::kill_all(&app.state::<App>()).await {
+        if let Err(e) = commands::instances::kill_all(&app.state::<App>()).await {
             notice(&app, true, tr!("Couldn't kill every Roblox client: {why}", why = e.message()));
         }
     });
@@ -428,8 +450,8 @@ fn launch_favourite(app: &AppHandle, id: i64) {
 async fn launch(app: &AppHandle, id: i64) -> Result<()> {
     let s = app.state::<App>();
     let row = s.db.favourites()?.into_iter().find(|f| f.id == id).ok_or(AppError::NotFound)?;
-    let fav = commands::favourite_of(&s, row)?;
-    let valid: Vec<i64> = commands::favourite_accounts(&s, &fav)?
+    let fav = commands::favourites::favourite_of(&s, row)?;
+    let valid: Vec<i64> = commands::favourites::favourite_accounts(&s, &fav)?
         .into_iter()
         .filter(|&a| match s.db.account(a) {
             Ok(a) => a.status == AccountStatus::Valid,
@@ -447,21 +469,37 @@ async fn launch(app: &AppHandle, id: i64) -> Result<()> {
     match ids.len() {
         0 => {
             show_main(app);
-            notice(app, false, tr!("No account of \"{name}\" can launch. Pick accounts for it in RoALT.", name = fav.name));
+            notice(
+                app,
+                false,
+                tr!("No account of \"{name}\" can launch. Pick accounts for it in RoALT.", name = fav.name),
+            );
         }
         1 => {
-            // Without the multi-instance lock a new Roblox client ends the running one.
-            if !s.multi.is_active() && s.tracker.list().iter().any(|i| i.account_id != ids[0] && i.state != crate::model::InstanceState::Exited) {
+            if !s.multi.is_active()
+                && s.tracker
+                    .list()
+                    .iter()
+                    .any(|i| i.account_id != ids[0] && i.state != crate::model::InstanceState::Exited)
+            {
                 show_main(app);
-                notice(app, false, tr!("\"{name}\" wasn't started: another client is running and multi-instance is off.", name = fav.name));
+                notice(
+                    app,
+                    false,
+                    tr!(
+                        "\"{name}\" wasn't started: another client is running and multi-instance is off.",
+                        name = fav.name
+                    ),
+                );
                 return Ok(());
             }
-            commands::apply_favourite_profile(app, fav.options.profile.as_ref())?;
+            commands::favourites::apply_favourite_profile(app, fav.options.profile.as_ref())?;
             let _single = s.bulk.begin_single_launch()?;
-            commands::launch_tracked(app, &s, ids[0], fav.target, None, fav.options.fps_cap, true, None).await?;
+            commands::launching::launch_tracked(app, &s, ids[0], fav.target, None, fav.options.fps_cap, true, None)
+                .await?;
         }
         _ => {
-            commands::apply_favourite_profile(app, fav.options.profile.as_ref())?;
+            commands::favourites::apply_favourite_profile(app, fav.options.profile.as_ref())?;
             let delay_ms = s.db.settings()?.launch_delay_ms;
             let req = BulkRequest {
                 account_ids: ids,
@@ -470,7 +508,7 @@ async fn launch(app: &AppHandle, id: i64) -> Result<()> {
                 same_server: fav.options.same_server.unwrap_or(SameServer::PickFirst),
                 fps_cap: fav.options.fps_cap,
             };
-            crate::launcher::bulk::start(app.clone(), req)?;
+            bulk::start(app.clone(), req)?;
         }
     }
     Ok(())
@@ -488,7 +526,10 @@ mod tests {
             same_server: SameServer::Off,
             delay_ms: 0,
             job_id: None,
-            items: stages.iter().map(|s| BulkItem { account_id: 1, user_id: 1, stage: s.clone(), instance_id: None }).collect(),
+            items: stages
+                .iter()
+                .map(|s| BulkItem { account_id: 1, user_id: 1, stage: s.clone(), instance_id: None })
+                .collect(),
             stopped: None,
             done: false,
             note: None,
@@ -523,7 +564,13 @@ mod tests {
 
     #[test]
     fn trouble_counts_each_account_once() {
-        let inst = |account_id, relaunching, state, sign_in_problem| Instance { account_id, relaunching, state, sign_in_problem, ..Instance::sample() };
+        let inst = |account_id, relaunching, state, sign_in_problem| Instance {
+            account_id,
+            relaunching,
+            state,
+            sign_in_problem,
+            ..Instance::sample()
+        };
         let list = [
             inst(1, true, InstanceState::Disconnected, false),
             inst(2, true, InstanceState::InGame, false),
@@ -536,7 +583,17 @@ mod tests {
 
     #[test]
     fn the_tooltip_says_how_many_need_a_look() {
-        let v = |trouble| View { favourites: Vec::new(), locked: false, master: false, running: 0, ended: false, afk: false, watching: false, trouble, lang: "en" };
+        let v = |trouble| View {
+            favourites: Vec::new(),
+            locked: false,
+            master: false,
+            running: 0,
+            ended: false,
+            afk: false,
+            watching: false,
+            trouble,
+            lang: "en",
+        };
         assert!(tooltip(&v(2)).ends_with("Needs a look: 2"));
         assert!(!tooltip(&v(0)).contains("Needs a look"));
     }

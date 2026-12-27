@@ -39,7 +39,9 @@ export function Step({ className = "", children }: { className?: string; childre
   useEffect(() => {
     const el = ref.current;
     let id = requestAnimationFrame(() => {
-      id = requestAnimationFrame(() => (el?.querySelector<HTMLElement>("[data-first]") ?? el?.querySelector<HTMLElement>("input, textarea"))?.focus());
+      id = requestAnimationFrame(() =>
+        (el?.querySelector<HTMLElement>("[data-first]") ?? el?.querySelector<HTMLElement>("input, textarea"))?.focus(),
+      );
     });
     return () => cancelAnimationFrame(id);
   }, []);
@@ -50,7 +52,14 @@ export function Step({ className = "", children }: { className?: string; childre
   );
 }
 
-export function AddAccountDialog({ open, startOn = "login", firstRun = false, group = null, onClose, onAdded }: {
+export function AddAccountDialog({
+  open,
+  startOn = "login",
+  firstRun = false,
+  group = null,
+  onClose,
+  onAdded,
+}: {
   open: boolean;
   startOn?: Tab;
   firstRun?: boolean;
@@ -65,7 +74,9 @@ export function AddAccountDialog({ open, startOn = "login", firstRun = false, gr
   const gid = groups.some((g) => String(g.id) === into) ? Number(into) : null;
   const file = async (a: AccountSummary) => {
     if (gid === null || a.groupIds.includes(gid)) return;
-    await api.accountUpdate(a.id, { groupIds: [...a.groupIds, gid] }).catch((e) => toast(friendly(asError(e)), "error"));
+    await api
+      .accountUpdate(a.id, { groupIds: [...a.groupIds, gid] })
+      .catch((e) => toast(friendly(asError(e)), "error"));
   };
   const known = async () => (gid === null ? null : new Set((await api.accountsList()).map((a) => a.id)));
   const fileNew = async (had: Set<number> | null) => {
@@ -199,7 +210,10 @@ export function AddAccountDialog({ open, startOn = "login", firstRun = false, gr
     if (!value.trim() || busy) return;
     const logins = parseLogins(value);
     runImport(async () => {
-      const r = value.includes(COOKIE_MARK) || !logins.length ? await api.accountsImportCookies(value) : { added: 0, updated: 0, skipped: 0, failed: 0, settings: null, failures: [] };
+      const r =
+        value.includes(COOKIE_MARK) || !logins.length
+          ? await api.accountsImportCookies(value)
+          : { added: 0, updated: 0, skipped: 0, failed: 0, settings: null, failures: [] };
       return logins.length ? signInEach(logins, r) : r;
     });
   }
@@ -239,7 +253,12 @@ export function AddAccountDialog({ open, startOn = "login", firstRun = false, gr
 
   async function fromRam() {
     if (busy) return;
-    const path = await openFile({ multiple: false, directory: false, filters: RAM_FILTER, title: t("accounts.add.ramPickerTitle") }).catch((e) => {
+    const path = await openFile({
+      multiple: false,
+      directory: false,
+      filters: RAM_FILTER,
+      title: t("accounts.add.ramPickerTitle"),
+    }).catch((e) => {
       setError(friendly(asError(e)));
       return null;
     });
@@ -252,7 +271,9 @@ export function AddAccountDialog({ open, startOn = "login", firstRun = false, gr
       {failures.length > 0 && (
         <ul className="well p-2.5 max-h-32 overflow-auto scroll text-[12px] text-fg-2 flex flex-col gap-1">
           {failures.map((f, i) => (
-            <li key={i} className="break-words">{f}</li>
+            <li key={i} className="break-words">
+              {f}
+            </li>
           ))}
         </ul>
       )}
@@ -283,7 +304,10 @@ export function AddAccountDialog({ open, startOn = "login", firstRun = false, gr
               aria-label={t("accounts.addToGroup")}
               value={gid === null ? "" : String(gid)}
               onChange={setInto}
-              options={[{ value: "", label: t("accounts.add.noGroup") }, ...groups.map((g) => ({ value: String(g.id), label: g.name }))]}
+              options={[
+                { value: "", label: t("accounts.add.noGroup") },
+                ...groups.map((g) => ({ value: String(g.id), label: g.name })),
+              ]}
             />
           </label>
         )}
@@ -300,7 +324,15 @@ export function AddAccountDialog({ open, startOn = "login", firstRun = false, gr
                   <span className="text-[13px] text-fg-3">{t("accounts.add.loginPrivate")}</span>
                 </div>
               ) : (
-                <Button key="go" variant="primary" icon="external" block className="min-h-[52px]" data-first onClick={signIn}>
+                <Button
+                  key="go"
+                  variant="primary"
+                  icon="external"
+                  block
+                  className="min-h-[52px]"
+                  data-first
+                  onClick={signIn}
+                >
                   {t("accounts.add.openSignIn")}
                 </Button>
               )}
@@ -325,12 +357,16 @@ export function AddAccountDialog({ open, startOn = "login", firstRun = false, gr
                   rows={4}
                   value={cookie}
                   onChange={(e) => setCookie(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && (e.preventDefault(), e.currentTarget.form?.requestSubmit())}
+                  onKeyDown={(e) =>
+                    e.key === "Enter" && !e.shiftKey && (e.preventDefault(), e.currentTarget.form?.requestSubmit())
+                  }
                   placeholder={t("accounts.add.cookiePlaceholder")}
                   {...secret}
                 />
               </label>
-              <p className="text-[13px] text-fg-3">{tx("accounts.add.cookieHelp", {}, { mono: (s) => <span className="mono">{s}</span> })}</p>
+              <p className="text-[13px] text-fg-3">
+                {tx("accounts.add.cookieHelp", {}, { mono: (s) => <span className="mono">{s}</span> })}
+              </p>
               {alert}
               <div className="flex justify-end gap-2 pt-1">
                 <Button onClick={onClose}>{t("common.cancel")}</Button>
@@ -355,14 +391,18 @@ export function AddAccountDialog({ open, startOn = "login", firstRun = false, gr
                   {...secret}
                 />
               </label>
-              <p className="text-[13px] text-fg-3">{tx("accounts.add.manyHelp", {}, { mono: (s) => <span className="mono">{s}</span> })}</p>
+              <p className="text-[13px] text-fg-3">
+                {tx("accounts.add.manyHelp", {}, { mono: (s) => <span className="mono">{s}</span> })}
+              </p>
               {queue ? (
                 <div role="status" className="flex flex-col gap-2">
                   <div className="live-bar" />
                   <span>{t("accounts.add.queue", { n: queue.n, total: queue.total, name: queue.name })}</span>
                   <span className="text-[13px] text-fg-3">{t("accounts.add.queueHint")}</span>
                   <div>
-                    <Button size="sm" icon="stop" onClick={stopQueue}>{t("accounts.add.stop")}</Button>
+                    <Button size="sm" icon="stop" onClick={stopQueue}>
+                      {t("accounts.add.stop")}
+                    </Button>
                   </div>
                 </div>
               ) : (
@@ -374,7 +414,9 @@ export function AddAccountDialog({ open, startOn = "login", firstRun = false, gr
                   <Button icon="upload" disabled={busy} aria-describedby="acc-ram-hint" onClick={fromRam}>
                     {t("accounts.add.ramImportEllipsis")}
                   </Button>
-                  <p id="acc-ram-hint" className="text-[13px] text-fg-3">{t("accounts.add.ramHint")}</p>
+                  <p id="acc-ram-hint" className="text-[13px] text-fg-3">
+                    {t("accounts.add.ramHint")}
+                  </p>
                 </div>
               )}
               <div className="flex justify-end gap-2 pt-1">

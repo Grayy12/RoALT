@@ -87,8 +87,14 @@ function ChangePassword() {
   const text = t("settings.changeMasterText");
   return (
     <>
-      {row.ctx.caps.osKeyring && <Button size="md" onClick={() => setDisabling(true)}>{t("settings.disable")}</Button>}
-      <Button size="md" aria-describedby={row.describedBy} onClick={() => setOpen(true)}>{t("settings.change")}</Button>
+      {row.ctx.caps.osKeyring && (
+        <Button size="md" onClick={() => setDisabling(true)}>
+          {t("settings.disable")}
+        </Button>
+      )}
+      <Button size="md" aria-describedby={row.describedBy} onClick={() => setOpen(true)}>
+        {t("settings.change")}
+      </Button>
       <PasswordDialog
         open={open}
         onClose={() => setOpen(false)}
@@ -171,7 +177,12 @@ function NetworkLine() {
   return (
     <Swap k={on ? "public" : "private"}>
       <span className="set-net">
-        <span aria-hidden="true" className="status-mark" data-shape={on ? "diamond" : "ring"} style={{ color: on ? "var(--attention)" : "var(--fg-3)" }} />
+        <span
+          aria-hidden="true"
+          className="status-mark"
+          data-shape={on ? "diamond" : "ring"}
+          style={{ color: on ? "var(--attention)" : "var(--fg-3)" }}
+        />
         {t(on ? "settings.publicNow" : "settings.publicNotNow")}
       </span>
     </Swap>
@@ -198,7 +209,11 @@ export function MacPermissionsList() {
       .finally(() => setBusy(null));
   };
   const items = [
-    { kind: "screenRecording" as const, label: t("settings.macPermScreen"), granted: perms.data?.screenRecording ?? false },
+    {
+      kind: "screenRecording" as const,
+      label: t("settings.macPermScreen"),
+      granted: perms.data?.screenRecording ?? false,
+    },
     { kind: "accessibility" as const, label: t("settings.macPermAccess"), granted: perms.data?.accessibility ?? false },
   ];
   return (
@@ -258,7 +273,11 @@ function VaultActivityList({ events }: { events: SecurityEvent[] }) {
             <StatusDot tone={TONE[e.kind] ?? "neutral"} label={what} />
             <span className="font-medium">{what}</span>
             {who(e) && <span className="truncate text-fg-2 selectable">{who(e)}</span>}
-            <span className="meta tabular-nums ms-auto shrink-0" data-tip={fmtDate(e.at, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })} tabIndex={0}>
+            <span
+              className="meta tabular-nums ms-auto shrink-0"
+              data-tip={fmtDate(e.at, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}
+              tabIndex={0}
+            >
               {ago(e.at)}
             </span>
           </li>
@@ -274,17 +293,21 @@ function VaultActivityButton() {
   const events = useSecurityEvents();
   return (
     <>
-      <Button
-        size="md"
-        aria-describedby={row.describedBy}
-        onClick={() => setOpen(true)}
-      >
+      <Button size="md" aria-describedby={row.describedBy} onClick={() => setOpen(true)}>
         {t("settings.vaultActivityShow")}
       </Button>
       <Dialog open={open} onClose={() => setOpen(false)} title={t("settings.vaultActivity")} width={520}>
-        {events.data ? <VaultActivityList events={events.data} /> : <div className="dlg-body"><Skeleton width="100%" height={120} /></div>}
+        {events.data ? (
+          <VaultActivityList events={events.data} />
+        ) : (
+          <div className="dlg-body">
+            <Skeleton width="100%" height={120} />
+          </div>
+        )}
         <div className="dlg-foot">
-          <Button onClick={() => setOpen(false)} data-autofocus>{t("common.close")}</Button>
+          <Button onClick={() => setOpen(false)} data-autofocus>
+            {t("common.close")}
+          </Button>
         </div>
       </Dialog>
     </>
@@ -295,7 +318,13 @@ function LastEvent() {
   const who = useWho();
   const last = useSecurityEvents().data?.[0];
   if (!last) return null;
-  return <span>{[t("settings.vaultActivityLast", { what: t(`security.event.${last.kind}`) }), who(last), ago(last.at)].filter(Boolean).join(" · ")}</span>;
+  return (
+    <span>
+      {[t("settings.vaultActivityLast", { what: t(`security.event.${last.kind}`) }), who(last), ago(last.at)]
+        .filter(Boolean)
+        .join(" · ")}
+    </span>
+  );
 }
 
 export function VaultActivityRow() {
