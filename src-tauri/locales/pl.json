@@ -619,5 +619,8 @@
   "RoALT couldn't read its key from your system's keychain or keyring, so it can't open your accounts. Allow RoALT to use it, or unlock it.\n\nTry again?": "RoALT nie mógł odczytać swojego klucza z pęku kluczy systemu, więc nie może otworzyć twoich kont. Pozwól RoALT go używać albo go odblokuj.\n\nSpróbować ponownie?",
   "RoALT needs its key to open your accounts. Nothing was changed.": "RoALT potrzebuje swojego klucza, aby otworzyć twoje konta. Nic nie zostało zmienione.",
   "Move RoALT to your Applications folder, open it from there, then update again.": "Przenieś RoALT do folderu Aplikacje, otwórz go stamtąd i zaktualizuj ponownie.",
-  "RoALT can't update this copy by itself. Get version {version} from GitHub Releases.": "RoALT nie może sam zaktualizować tej kopii. Pobierz wersję {version} z GitHub Releases."
+  "RoALT can't update this copy by itself. Get version {version} from GitHub Releases.": "RoALT nie może sam zaktualizować tej kopii. Pobierz wersję {version} z GitHub Releases.",
+  "A second Sober window needs its own network, and Linux can't open {device} for it. Restart the PC, which is often needed after a system update, or run {command}, then launch again.": "Drugie okno Sober potrzebuje własnej sieci, a Linux nie może otworzyć dla niego {device}. Uruchom ponownie komputer, co często jest potrzebne po aktualizacji systemu, albo wykonaj {command} i uruchom ponownie.",
+  "This Sober window couldn't get its own network: {why}": "To okno Sober nie mogło dostać własnej sieci: {why}",
+  "Play links on the Roblox website no longer open RoALT.": "Linki Graj na stronie Robloxa nie otwierają już RoALT."
 }

@@ -4057,7 +4057,7 @@ dependencies = [
 
 [[package]]
 name = "roalt"
-version = "1.8.6"
+version = "1.8.7"
 dependencies = [
  "aerozine",
  "aes-gcm",
@@ -4109,6 +4109,7 @@ dependencies = [
  "ts-rs",
  "url",
  "uuid",
+ "webkit2gtk",
  "webview2-com",
  "windows",
  "windows-future",

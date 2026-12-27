@@ -3,6 +3,32 @@
 What changed in each RoALT release. Every release, patches included, is on
 [roalt.dev/changelog.html](https://roalt.dev/changelog.html).
 
+## 1.8.7 (2026-12-27)
+
+### Fixed (Linux)
+
+- **Accounts get into the game.** RoALT cut the first Roblox window off from the normal network,
+  and Sober then stopped before it reached the game. The first window now uses the normal network,
+  and only further windows get their own.
+- **The window no longer freezes** when you point at an icon or open a menu. If the page still
+  stops answering for 10 seconds, RoALT reloads it by itself.
+- When Linux can't give a second window its own network, RoALT now says what is missing and how to
+  fix it. The first window always starts.
+- A window that closed is shown as closed within seconds instead of after two minutes.
+- The notice about Play links and Aerozine no longer shows at every start.
+- If Sober closes before the game starts, its last messages are now in RoALT's log, without
+  sign-in data.
+
+### Changed (Linux)
+
+- **A newer AppImage, `linux-x64`,** for Ubuntu 24.04, Debian 13, Arch, Fedora, Bazzite and newer.
+  The `linux-x86_64` AppImage stays for older systems. RoALT picks the right one when it updates.
+- The README has steps for Bazzite.
+
+### Fixed
+
+- A message that appeared while a dialog was closing could leave RoALT's window empty.
+
 ## 1.8.6 (2026-12-20)
 
 ### Fixed

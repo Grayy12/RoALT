@@ -360,16 +360,27 @@ uninstaller leaves that folder alone: delete it yourself.
 
 ### Linux (Beta)
 
-For 64-bit Intel/AMD PCs with Ubuntu 22.04, Debian 13, Fedora, openSUSE or newer.
+For 64-bit Intel/AMD PCs with Ubuntu 22.04, Debian 13, Fedora, openSUSE or newer, Arch, and [Bazzite](#bazzite).
 
 1. Install [Sober](https://sober.vinegarhq.org/), which runs Roblox on Linux, open it once and let it download Roblox:
    `flatpak install flathub org.vinegarhq.Sober`
 2. Install the `passt` package to run several accounts at once. Without it, one Roblox window runs at a time (Ubuntu 22.04 doesn't have it).
+   If RoALT says `/dev/net/tun` can't be opened, restart the PC: a system update often needs that.
 3. From the [latest release](https://github.com/inspectsoftware/RoALT/releases/latest), install the `.deb` (Debian, Ubuntu) or
-   `.rpm` (Fedora, openSUSE), or make the `.AppImage` executable and start it.
+   `.rpm` (Fedora, openSUSE), or make the `linux-x64.AppImage` executable and start it (Arch and others).
+   On an older system such as Ubuntu 22.04 or Debian 12, take the `linux-x86_64.AppImage` instead.
 
 Only the AppImage updates itself; for the others, RoALT tells you when there's a new package. Your data is in `~/.local/share/roalt`.
 Sober isn't made or supported by Roblox.
+
+#### Bazzite
+
+1. Open **Bazaar**, install **Sober** and **Gear Lever**, then open Sober once and let it download Roblox.
+2. Download the `linux-x64.AppImage` from the [latest release](https://github.com/inspectsoftware/RoALT/releases/latest).
+3. Open it with Gear Lever, choose to move it to the app menu, then start RoALT from there.
+
+Everything else RoALT needs, `passt` included, is already part of Bazzite. Use Desktop Mode: Game Mode shows one window at a time.
+Don't add RoALT with `rpm-ostree`.
 
 ### macOS (Beta)
 

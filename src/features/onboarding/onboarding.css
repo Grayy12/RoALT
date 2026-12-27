@@ -99,9 +99,6 @@
   }
 
   .menu.onb-tour {
-    position-anchor: --tour;
-    position-area: block-end;
-    position-try-fallbacks: flip-block;
     width: min(300px, calc(100vw - 16px));
     min-width: 0;
     margin: 10px 0;
@@ -110,5 +107,11 @@
     flex-direction: column;
     gap: 4px;
     transform-origin: top center;
+  }
+  @supports (overlay: auto) {
+    .menu.onb-tour {
+      position-area: block-end;
+      position-try-fallbacks: flip-block;
+    }
   }
 }

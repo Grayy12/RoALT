@@ -1,5 +1,6 @@
-import { useEffect, useRef, type CSSProperties } from "react";
+import { useEffect, useRef } from "react";
 import { formatShortcut } from "../app/platform";
+import { followAnchor, placedByScript } from "./anchorFallback";
 import { prefersReducedMotion } from "./motion";
 
 export function TooltipHost() {
@@ -20,11 +21,7 @@ export function TooltipHost() {
       lentTo = null;
     };
 
-    const show = (el: HTMLElement) => {
-      if (!el.isConnected || !el.dataset.tip) return;
-      remember();
-      release();
-      current = el;
+    const anchorTo = (el: HTMLElement) => {
       const own = getComputedStyle(el).getPropertyValue("anchor-name").split(",")[0].trim();
       const lent = !own || own === "none";
       if (lent) {
@@ -32,11 +29,20 @@ export function TooltipHost() {
         lentTo = el;
       }
       tip.style.setProperty("position-anchor", lent ? "--tip" : own);
-      tip.dataset.side = el.dataset.tipSide ?? "bottom";
+    };
+
+    const show = (el: HTMLElement) => {
+      if (!el.isConnected || !el.dataset.tip) return;
+      remember();
+      release();
+      current = el;
+      if (!placedByScript) anchorTo(el);
+      tip.dataset.placement = el.dataset.tipSide === "top" ? "above-center" : "below-center";
       text.textContent = el.dataset.tip;
       kbd.textContent = el.dataset.tipKbd ? formatShortcut(el.dataset.tipKbd) : "";
       kbd.hidden = !el.dataset.tipKbd;
       if (!open()) tip.showPopover();
+      if (placedByScript) followAnchor(tip, () => el);
       flow();
     };
     let lastRect: DOMRect | null = null;
@@ -110,7 +116,7 @@ export function TooltipHost() {
     };
   }, []);
   return (
-    <div ref={ref} popover="manual" className="tooltip" data-passive aria-hidden="true" style={{ positionAnchor: "--tip" } as CSSProperties}>
+    <div ref={ref} popover="manual" className="tooltip" data-passive aria-hidden="true">
       <span data-text />
       <span data-kbd className="kbd" hidden />
     </div>

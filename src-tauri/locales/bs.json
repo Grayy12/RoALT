@@ -619,5 +619,8 @@
   "RoALT couldn't read its key from your system's keychain or keyring, so it can't open your accounts. Allow RoALT to use it, or unlock it.\n\nTry again?": "RoALT nije mogao pročitati svoj ključ iz sistemskog spremišta ključeva, pa ne može otvoriti vaše račune. Dozvolite RoALT-u da ga koristi ili ga otključajte.\n\nPokušati ponovo?",
   "RoALT needs its key to open your accounts. Nothing was changed.": "RoALT-u treba njegov ključ da otvori vaše račune. Ništa nije promijenjeno.",
   "Move RoALT to your Applications folder, open it from there, then update again.": "Premjestite RoALT u folder Aplikacije, otvorite ga odatle, pa ponovo ažurirajte.",
-  "RoALT can't update this copy by itself. Get version {version} from GitHub Releases.": "RoALT ne može sam ažurirati ovu kopiju. Preuzmite verziju {version} s GitHub Releases."
+  "RoALT can't update this copy by itself. Get version {version} from GitHub Releases.": "RoALT ne može sam ažurirati ovu kopiju. Preuzmite verziju {version} s GitHub Releases.",
+  "A second Sober window needs its own network, and Linux can't open {device} for it. Restart the PC, which is often needed after a system update, or run {command}, then launch again.": "Drugi Sober prozor treba vlastitu mrežu, a Linux ne može otvoriti {device} za njega. Ponovo pokrenite računar, što je često potrebno nakon ažuriranja sistema, ili izvršite {command}, pa pokrenite ponovo.",
+  "This Sober window couldn't get its own network: {why}": "Ovaj Sober prozor nije mogao dobiti vlastitu mrežu: {why}",
+  "Play links on the Roblox website no longer open RoALT.": "Linkovi za igru na Roblox web stranici više ne otvaraju RoALT."
 }

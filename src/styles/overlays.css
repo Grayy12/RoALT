@@ -162,8 +162,6 @@
   .menu {
     inset: auto;
     margin: 6px 0;
-    position-area: block-end span-inline-end;
-    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
     min-width: 220px;
     max-width: min(360px, calc(100vw - 16px));
     max-height: min(420px, calc(100vh - 16px));
@@ -206,14 +204,13 @@
       border-radius: var(--drop-radius);
     }
   }
-  .menu[data-up] {
-    position-area: block-start span-inline-end;
+  .menu[data-placement^="above"] {
     transform-origin: bottom left;
   }
   :root[dir="rtl"] .menu {
     transform-origin: top right;
   }
-  :root[dir="rtl"] .menu[data-up] {
+  :root[dir="rtl"] .menu[data-placement^="above"] {
     transform-origin: bottom right;
   }
   .menu-item {
@@ -270,9 +267,6 @@
   .island-sheet {
     inset: auto;
     margin: 8px 0 0;
-    position-area: block-end;
-    position-try-fallbacks: flip-inline;
-    justify-self: anchor-center;
     width: min(380px, calc(100vw - 24px));
     max-height: min(520px, calc(100vh - 80px));
     overflow: auto;
@@ -354,9 +348,6 @@
   .tooltip {
     inset: auto;
     margin: 6px;
-    position-area: block-end;
-    position-try-fallbacks: flip-block;
-    justify-self: anchor-center;
     max-width: 280px;
     padding: 6px 10px;
     border: 0;
@@ -385,14 +376,51 @@
       translate: 0 -2px;
     }
   }
-  .tooltip[data-side="top"] {
-    position-area: block-start;
-  }
   .tooltip .kbd {
     margin-inline-start: 6px;
     background: rgb(127 127 127 / 0.28);
     color: inherit;
     box-shadow: none;
+  }
+
+  @supports (overlay: auto) {
+    .menu {
+      position-try-fallbacks:
+        flip-block,
+        flip-inline,
+        flip-block flip-inline;
+    }
+    .menu[data-placement="below-start"] {
+      position-area: block-end span-inline-end;
+    }
+    .menu[data-placement="below-end"] {
+      position-area: block-end span-inline-start;
+    }
+    .menu[data-placement="above-start"] {
+      position-area: block-start span-inline-end;
+    }
+    .island-sheet {
+      position-area: block-end;
+      position-try-fallbacks: flip-inline;
+      justify-self: anchor-center;
+    }
+    .tooltip {
+      position-area: block-end;
+      position-try-fallbacks: flip-block;
+      justify-self: anchor-center;
+    }
+    .tooltip[data-placement^="above"] {
+      position-area: block-start;
+    }
+  }
+  @supports not (overlay: auto) {
+    .menu,
+    .tooltip {
+      width: max-content;
+    }
+    :is(.menu, .island-sheet, .tooltip):not(:popover-open) {
+      transition: none;
+    }
   }
 
   .pill-toolbar {

@@ -132,7 +132,7 @@ export function Toaster() {
   const newest = list.at(-1)?.id;
   // A move out of the document hides a popover: shown again after each move, which also raises it to the top.
   useLayoutEffect(() => {
-    const host = top ?? document.body;
+    const host = top?.isConnected ? top : document.body;
     if (box.parentNode !== host) host.append(box);
     if (box.matches(":popover-open")) box.hidePopover();
     box.showPopover();

@@ -1,5 +1,8 @@
 // A fresh WebView2 profile per sign-in drew Roblox's captcha (403) on most sign-ins, so profiles are kept.
 
+#[cfg(target_os = "linux")]
+mod page_recovery;
+
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -613,7 +616,7 @@ pub fn memory_target(wv: &Webview, low: bool) {
     let _ = (wv, low);
 }
 
-pub fn log_process_failures(window: &WebviewWindow) {
+pub fn watch_page_process(window: &WebviewWindow) {
     #[cfg(windows)]
     {
         let label = window.label().to_string();
@@ -640,7 +643,14 @@ pub fn log_process_failures(window: &WebviewWindow) {
             log::warn!("could not watch WebView2 process failures: {e}");
         }
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        let label = window.label().to_string();
+        if let Err(e) = window.with_webview(move |pv| page_recovery::watch(label, &pv.inner())) {
+            log::warn!("could not watch the page's process: {e}");
+        }
+    }
+    #[cfg(target_os = "macos")]
     let _ = window;
 }
 

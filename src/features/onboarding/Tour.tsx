@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { requestNavigation, type View } from "../../app/navigation";
 import { t, type Key } from "../../i18n";
+import { ANCHOR_PROPERTY, anchoredTo } from "../../ui/anchorFallback";
 import { Button } from "../../ui/Button";
 import { flash } from "../../ui/flash";
 import { prefersReducedMotion } from "../../ui/motion";
@@ -30,7 +31,7 @@ export function Tour({ simple, onClose }: { simple: boolean; onClose: () => void
   useLayoutEffect(() => {
     requestNavigation(stop.view);
     const tile = document.querySelector<HTMLElement>(stop.tile);
-    tile?.style.setProperty("anchor-name", "--tour");
+    tile?.style.setProperty(ANCHOR_PROPERTY, "--tour");
     const pill = tile?.querySelector<HTMLElement>(".island-item") ?? tile;
     if (pill) flash(pill, prefersReducedMotion());
     if (!bubble.current?.matches(":popover-open")) bubble.current?.showPopover();
@@ -39,7 +40,7 @@ export function Tour({ simple, onClose }: { simple: boolean; onClose: () => void
     const again = setTimeout(focus, 400);
     return () => {
       clearTimeout(again);
-      tile?.style.removeProperty("anchor-name");
+      tile?.style.removeProperty(ANCHOR_PROPERTY);
     };
   }, [stop]);
 
@@ -50,7 +51,14 @@ export function Tour({ simple, onClose }: { simple: boolean; onClose: () => void
   }, [onClose]);
 
   return (
-    <div ref={bubble} popover="manual" role="dialog" aria-labelledby="onb-tour-title" className="menu onb-tour">
+    <div
+      ref={bubble}
+      popover="manual"
+      role="dialog"
+      aria-labelledby="onb-tour-title"
+      className="menu onb-tour"
+      style={anchoredTo("--tour")}
+    >
       <p className="text-[12px] text-fg-3">{t("onboarding.tour.count", { n: at + 1, total: stops.length })}</p>
       <h3 id="onb-tour-title" className="onb-title">{t(stop.title)}</h3>
       <p className="text-fg-2 text-[13px]">{t(stop.text)}</p>

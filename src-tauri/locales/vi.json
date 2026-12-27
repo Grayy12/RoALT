@@ -585,5 +585,8 @@
   "RoALT couldn't read its key from your system's keychain or keyring, so it can't open your accounts. Allow RoALT to use it, or unlock it.\n\nTry again?": "RoALT không đọc được khóa của mình từ chuỗi khóa của hệ thống nên không thể mở các tài khoản của bạn. Hãy cho phép RoALT dùng hoặc mở khóa nó.\n\nThử lại?",
   "RoALT needs its key to open your accounts. Nothing was changed.": "RoALT cần khóa của mình để mở các tài khoản của bạn. Không có gì bị thay đổi.",
   "Move RoALT to your Applications folder, open it from there, then update again.": "Hãy chuyển RoALT vào thư mục Ứng dụng, mở từ đó, rồi cập nhật lại.",
-  "RoALT can't update this copy by itself. Get version {version} from GitHub Releases.": "RoALT không thể tự cập nhật bản này. Hãy tải phiên bản {version} từ GitHub Releases."
+  "RoALT can't update this copy by itself. Get version {version} from GitHub Releases.": "RoALT không thể tự cập nhật bản này. Hãy tải phiên bản {version} từ GitHub Releases.",
+  "A second Sober window needs its own network, and Linux can't open {device} for it. Restart the PC, which is often needed after a system update, or run {command}, then launch again.": "Cửa sổ Sober thứ hai cần mạng riêng, và Linux không mở được {device} cho nó. Hãy khởi động lại PC, việc thường cần sau khi cập nhật hệ thống, hoặc chạy {command}, rồi khởi chạy lại.",
+  "This Sober window couldn't get its own network: {why}": "Cửa sổ Sober này không có được mạng riêng: {why}",
+  "Play links on the Roblox website no longer open RoALT.": "Liên kết Chơi trên trang Roblox không còn mở RoALT."
 }

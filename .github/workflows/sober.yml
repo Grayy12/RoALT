@@ -5,6 +5,7 @@ on:
     branches: ["release/**"]
     paths:
       - src-tauri/src/launcher/sober.rs
+      - scripts/sober-ways.sh
       - .github/workflows/sober.yml
   workflow_dispatch:
 
@@ -42,3 +43,27 @@ jobs:
           export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
           cd src-tauri
           dbus-run-session -- cargo test --locked a_sandbox_with_its_own_network -- --ignored --nocapture
+      - name: Keep a sandbox's network permission in its own network
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          profile=/etc/apparmor.d/unshare-userns-restrict
+          if [ -f "$profile" ]; then sudo apparmor_parser -R "$profile" || true; fi
+          export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/roalt-test-bus"
+          dbus-daemon --session --fork --address="$DBUS_SESSION_BUS_ADDRESS"
+          cd src-tauri
+          cargo test --locked a_sandbox_inside_its_own_network -- --ignored --nocapture
+      - name: See what Sober says about each kind of network
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: |
+          sudo apt-get install -y xvfb imagemagick
+          export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/roalt-test-bus"
+          xvfb-run -a -s "-screen 0 1280x800x24" bash scripts/sober-ways.sh sober-ways
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: sober-ways-${{ matrix.os }}
+          path: sober-ways
+          retention-days: 7

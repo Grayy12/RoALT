@@ -1,4 +1,5 @@
 import { useEffect, useRef, type CSSProperties } from "react";
+import { viewTransitionsDisabled } from "../../app/platform";
 import { useFocused } from "../../app/theme";
 import { useReducedMotionFlag } from "../../ui/motion/reduced";
 import { useSeasonal } from "./season";
@@ -27,7 +28,7 @@ export function SeasonSnow() {
   const seasonal = useSeasonal();
   const focused = useFocused();
   const reduced = useReducedMotionFlag();
-  if (!seasonal || reduced) return null;
+  if (!seasonal || reduced || viewTransitionsDisabled()) return null;
   return <Snowfall moving={focused} />;
 }
 

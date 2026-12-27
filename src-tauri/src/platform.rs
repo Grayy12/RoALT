@@ -403,6 +403,19 @@ pub fn os_version_line() -> String {
     }
 }
 
+#[cfg(target_os = "linux")]
+pub fn linux_setup() -> String {
+    let var = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty()).unwrap_or_else(|| "unknown".into());
+    format!(
+        "Desktop: {}, session: {}, AppImage: {}, WebKitGTK: {}\nSober's network: {}\n",
+        var("XDG_CURRENT_DESKTOP"),
+        var("XDG_SESSION_TYPE"),
+        std::env::var_os("APPIMAGE").is_some(),
+        tauri::webview_version().unwrap_or_else(|e| e.to_string()),
+        crate::launcher::sober::network_abilities()
+    )
+}
+
 pub fn cpu_brand() -> String {
     #[cfg(windows)]
     {

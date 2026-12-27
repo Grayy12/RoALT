@@ -20,7 +20,7 @@ echo "WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-<unset>}"
 echo "DISPLAY=${DISPLAY:-<unset>}"
 echo "HYPRLAND_INSTANCE_SIGNATURE=${HYPRLAND_INSTANCE_SIGNATURE:+<set>}"
 echo "SWAYSOCK=${SWAYSOCK:+<set>}"
-for tool in hyprctl swaymsg xdg-mime pactl zenity kdialog flatpak pasta; do
+for tool in hyprctl swaymsg xdg-mime pactl zenity kdialog flatpak pasta unshare; do
   if command -v "$tool" >/dev/null 2>&1; then
     echo "tool $tool: $(command -v "$tool")"
   else
@@ -70,6 +70,10 @@ ps -eo pid,ppid,rss,comm 2>/dev/null | grep -iE 'cordial|sober|roblox|Main$|past
 echo ""
 echo "=== Sober ==="
 echo "user namespaces limited by AppArmor: $(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo no)"
+own=(unshare --user --map-current-user --net --)
+if "${own[@]}" "${own[@]}" true 2>/dev/null; then echo "own network namespace: works"; else echo "own network namespace: BLOCKED"; fi
+if (exec 3<>/dev/net/tun) 2>/dev/null; then echo "/dev/net/tun: opens"; else echo "/dev/net/tun: CAN'T BE OPENED"; fi
+echo "session bus: $(sed -E 's/=.*//' <<<"${DBUS_SESSION_BUS_ADDRESS:-<unset>}")"
 grep -E '^(nameserver|options)' /etc/resolv.conf 2>/dev/null
 for data in "$HOME/.var/app/org.vinegarhq.Sober" "${XDG_DATA_HOME:-$HOME/.local/share}"/*/sober-profiles/roalt_*/.var/app/org.vinegarhq.Sober; do
   [ -d "$data/data/sober" ] || continue
@@ -77,7 +81,10 @@ for data in "$HOME/.var/app/org.vinegarhq.Sober" "${XDG_DATA_HOME:-$HOME/.local/
   (cd "$data" && find data/sober config/sober -maxdepth 3 -not -path '*/assets/*' -not -path '*/asset_overlay/*' -printf '%y %s %TY-%Tm-%Td %TH:%TM %p\n' 2>/dev/null | head -n 60)
 done
 for dir in "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"/.flatpak/*/; do
-  grep -q '^name=org.vinegarhq.Sober$' "$dir/info" 2>/dev/null && echo "running: pid $(cat "$dir/pid"), own network: $(grep -c net-namespace "$dir/bwrapinfo.json")"
+  grep -q '^name=org.vinegarhq.Sober$' "$dir/info" 2>/dev/null || continue
+  sober=$(grep -oE '"child-pid": *[0-9]+' "$dir/bwrapinfo.json" 2>/dev/null | grep -oE '[0-9]+$')
+  [ "$(readlink "/proc/$sober/ns/net")" = "$(readlink /proc/self/ns/net)" ] && network=shared || network=own
+  echo "running: pid $(cat "$dir/pid"), network: $network, permission: $(grep '^shared=' "$dir/info" || echo none)"
 done
 if command -v xprop >/dev/null 2>&1 && [ -n "${DISPLAY:-}" ]; then
   for id in $(xprop -root _NET_CLIENT_LIST 2>/dev/null | grep -oE '0x[0-9a-f]+'); do

@@ -298,7 +298,7 @@ fn main_window(app: &AppHandle, data_dir: &Path, skip_splash: bool, seasonal: bo
         Ok(w) => w,
         Err(e) => failed(e),
     };
-    webview::log_process_failures(&w);
+    webview::watch_page_process(&w);
     if let Err(e) = splash::start(app, &w, skip_splash, hidden) {
         failed(e);
     }
@@ -599,9 +599,14 @@ Restart RoALT to try again.", why = e.message()))?;
     app.manage(splash::Pending::default());
     if launcher::links::give_back(&app.state::<App>()) {
         let handle = app.handle().clone();
+        let given_back = if platform::caps().launch_card {
+            tr!("Play links on the Roblox website no longer open RoALT. Launches from RoALT use Aerozine.")
+        } else {
+            tr!("Play links on the Roblox website no longer open RoALT.")
+        };
         tauri::async_runtime::spawn(async move {
             tokio::time::sleep(Duration::from_secs(5)).await;
-            commands::notice(&handle, false, tr!("Play links on the Roblox website no longer open RoALT. Launches from RoALT use Aerozine."));
+            commands::notice(&handle, false, given_back);
         });
     }
     if quiet {

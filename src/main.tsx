@@ -9,6 +9,7 @@ import App from "./App";
 import { accentTokens, ACCENT_KEY, applyAccent, applyLook, GROUNDS, LOOK_KEY, ROUND_KEY, THEME_KEY } from "./app/theme";
 import { debugLog } from "./api";
 import type { PreviewData } from "./features/launch/LayoutPreview";
+import { installAnchorFallback, placedByScript } from "./ui/anchorFallback";
 import { assertMotionTokens, installReactive, installReducedMotion } from "./ui/motion";
 
 let forwarding = false;
@@ -81,6 +82,7 @@ if (preview) {
 
 installReducedMotion();
 installReactive();
+if (placedByScript) installAnchorFallback();
 
 if (!preview && (import.meta.env.DEV || import.meta.env.MODE === "demo") && !("__TAURI_INTERNALS__" in window)) {
   await import("./dev/mockIpc");

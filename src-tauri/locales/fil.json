@@ -602,5 +602,8 @@
   "RoALT couldn't read its key from your system's keychain or keyring, so it can't open your accounts. Allow RoALT to use it, or unlock it.\n\nTry again?": "Hindi mabasa ng RoALT ang key nito mula sa keychain o keyring ng system mo, kaya hindi nito mabuksan ang mga account mo. Payagan ang RoALT na gamitin ito, o i-unlock ito.\n\nSubukan ulit?",
   "RoALT needs its key to open your accounts. Nothing was changed.": "Kailangan ng RoALT ang key nito para mabuksan ang mga account mo. Walang binago.",
   "Move RoALT to your Applications folder, open it from there, then update again.": "Ilipat ang RoALT sa Applications folder mo, buksan ito mula roon, saka mag-update ulit.",
-  "RoALT can't update this copy by itself. Get version {version} from GitHub Releases.": "Hindi ma-update ng RoALT ang kopyang ito nang mag-isa. Kunin ang version {version} sa GitHub Releases."
+  "RoALT can't update this copy by itself. Get version {version} from GitHub Releases.": "Hindi ma-update ng RoALT ang kopyang ito nang mag-isa. Kunin ang version {version} sa GitHub Releases.",
+  "A second Sober window needs its own network, and Linux can't open {device} for it. Restart the PC, which is often needed after a system update, or run {command}, then launch again.": "Kailangan ng ikalawang Sober window ng sarili nitong network, at hindi mabuksan ng Linux ang {device} para dito. I-restart ang PC, na madalas kailangan pagkatapos ng system update, o patakbuhin ang {command}, saka mag-launch ulit.",
+  "This Sober window couldn't get its own network: {why}": "Hindi nakakuha ng sariling network ang Sober window na ito: {why}",
+  "Play links on the Roblox website no longer open RoALT.": "Hindi na binubuksan ng mga Play link sa website ng Roblox ang RoALT."
 }

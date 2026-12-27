@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { api, type AccountSummary, type Group } from "../../api";
 import { groupColor, qk, removeLater, useSaveGroup } from "../../data";
 import { fmtNum, t } from "../../i18n";
+import { anchorStyle } from "../../ui/anchorFallback";
 import { Chip } from "../../ui/Bits";
 import { Button, IconButton } from "../../ui/Button";
 import { Num } from "../../ui/motion";
@@ -60,7 +61,7 @@ export function GroupChips({ groups, accounts, active, onPick }: {
           <span
             key={g.id}
             className="acc-chip relative inline-flex"
-            style={{ anchorName: anchorOf(g.id) }}
+            style={anchorStyle(anchorOf(g.id))}
             onContextMenu={(e) => {
               e.preventDefault();
               setEditing(g.id);
@@ -84,7 +85,7 @@ export function GroupChips({ groups, accounts, active, onPick }: {
             />
           </span>
         ))}
-        <span className="inline-flex" style={{ anchorName: anchorOf("new") }}>
+        <span className="inline-flex" style={anchorStyle(anchorOf("new"))}>
           <Button size="md" variant="ghost" icon="plus" aria-haspopup="dialog" aria-expanded={editing === "new"} onClick={() => setEditing("new")}>
             {t("accounts.groups.newEllipsis")}
           </Button>

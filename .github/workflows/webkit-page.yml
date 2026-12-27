@@ -1,0 +1,59 @@
+name: Page in WebKitGTK
+
+on:
+  push:
+    branches: ["release/**"]
+    paths:
+      - src/**
+      - scripts/webkit-page.py
+      - .github/workflows/webkit-page.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: webkit-page-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  page:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+        code: [this, v1.8.6]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: this
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.code == 'this' && github.sha || matrix.code }}
+          path: code
+      - name: Install WebKitGTK
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 xvfb dbus-x11 xdotool
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Build the page with example data
+        working-directory: code
+        run: npm ci && npm run build:demo
+      - name: Point at every icon and open every menu
+        run: |
+          python3 -m http.server 8080 --directory code/dist-demo >/dev/null 2>&1 &
+          check() {
+            xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- \
+              /usr/bin/python3 this/scripts/webkit-page.py "http://localhost:8080/?linux$2" "$1" || failed=1
+          }
+          failed=0
+          check "$CODE, accelerated" ""
+          export WEBKIT_DISABLE_DMABUF_RENDERER=1 WEBKIT_DISABLE_COMPOSITING_MODE=1 LIBGL_ALWAYS_SOFTWARE=1
+          check "$CODE, as RoALT starts it on Wayland" ""
+          exit $failed
+        env:
+          CODE: ${{ matrix.code }}

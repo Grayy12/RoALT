@@ -585,5 +585,8 @@
   "RoALT couldn't read its key from your system's keychain or keyring, so it can't open your accounts. Allow RoALT to use it, or unlock it.\n\nTry again?": "システムのキーチェーンまたはキーリングから RoALT のキーを読み取れなかったため、アカウントを開けません。RoALT に使用を許可するか、ロックを解除してください。\n\nもう一度試しますか?",
   "RoALT needs its key to open your accounts. Nothing was changed.": "アカウントを開くには RoALT のキーが必要です。何も変更されていません。",
   "Move RoALT to your Applications folder, open it from there, then update again.": "RoALT を「アプリケーション」フォルダに移動し、そこから開いてもう一度更新してください。",
-  "RoALT can't update this copy by itself. Get version {version} from GitHub Releases.": "RoALT はこのコピーを自動で更新できません。バージョン {version} を GitHub Releases から入手してください。"
+  "RoALT can't update this copy by itself. Get version {version} from GitHub Releases.": "RoALT はこのコピーを自動で更新できません。バージョン {version} を GitHub Releases から入手してください。",
+  "A second Sober window needs its own network, and Linux can't open {device} for it. Restart the PC, which is often needed after a system update, or run {command}, then launch again.": "2 つ目の Sober ウィンドウには専用のネットワークが必要ですが、Linux が {device} を開けません。システム更新後は再起動が必要なことが多いので、PC を再起動するか、{command} を実行してから、もう一度起動してください。",
+  "This Sober window couldn't get its own network: {why}": "この Sober ウィンドウ専用のネットワークを用意できませんでした: {why}",
+  "Play links on the Roblox website no longer open RoALT.": "Roblox サイトのプレイリンクで RoALT は開かなくなりました。"
 }

@@ -16,6 +16,7 @@ on:
       - .github/workflows/ci.yml
       - .github/workflows/roblox-mac.yml
       - .github/workflows/sober.yml
+      - .github/workflows/webkit-page.yml
       - .github/workflows/winget.yml
   workflow_dispatch:
 
@@ -231,7 +232,7 @@ jobs:
           fi
           others=""
           if [ -f "RoALT-$VERSION-linux-x86_64.AppImage" ]; then
-            others+="- **Linux** (Beta), 64-bit Intel/AMD: \`RoALT-$VERSION-linux-x86_64.AppImage\`, \`RoALT-$VERSION-linux-amd64.deb\` (Debian, Ubuntu) or \`RoALT-$VERSION-linux-x86_64.rpm\` (Fedora, openSUSE). Needs [Sober](https://sober.vinegarhq.org/), and \`passt\` to run several accounts at once."$'\n'
+            others+="- **Linux** (Beta), 64-bit Intel/AMD: \`RoALT-$VERSION-linux-amd64.deb\` (Debian, Ubuntu), \`RoALT-$VERSION-linux-x86_64.rpm\` (Fedora, openSUSE) or \`RoALT-$VERSION-linux-x64.AppImage\` (Arch, Bazzite and others). If the AppImage doesn't start on an older system such as Ubuntu 22.04 or Debian 12, use \`RoALT-$VERSION-linux-x86_64.AppImage\`. Needs [Sober](https://sober.vinegarhq.org/), and \`passt\` to run several accounts at once."$'\n'
           fi
           if [ -f "RoALT-$VERSION-macos-universal.dmg" ]; then
             others+="- **macOS** (Beta) 14 or later, Apple Silicon and Intel: open \`RoALT-$VERSION-macos-universal.dmg\` and drag RoALT to Applications. It isn't signed by Apple: on first start, click **System Settings → Privacy & Security → Open Anyway**."$'\n'

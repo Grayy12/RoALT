@@ -278,7 +278,7 @@ fn summary(stamps: &[i64], freq: i64) -> Option<Fps> {
     let avg = 1000.0 / (ms.iter().sum::<f64>() / ms.len() as f64);
     let at = (ms.len() * 99).div_ceil(100) - 1;
     let p99 = *ms.select_nth_unstable_by(at, f64::total_cmp).1;
-    (avg.is_finite() && p99 > 0.0).then(|| Fps { avg, low: 1000.0 / p99 })
+    (avg.is_finite() && p99 > 0.0).then_some(Fps { avg, low: 1000.0 / p99 })
 }
 
 #[cfg(any(windows, test))]

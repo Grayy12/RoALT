@@ -1,11 +1,3 @@
-//! Linux Roblox launcher discovery and execution for Sober and Cordial.
-//!
-//! Discovery order:
-//! 1. Explicit `ROALT_LAUNCHER` override (Sober, Cordial, or custom wrapper)
-//! 2. Sober Flatpak (`org.vinegarhq.Sober`)
-//! 3. Cordial direct loader (`ROALT_CORDIAL_RUN` / `cordial-run` + verified build)
-//! 4. Cordial CLI (`cordial`) or Flatpak (`io.github.luohoa97.Cordial`)
-
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -24,8 +16,8 @@ use crate::vault::Secret;
 use super::ClientExe;
 
 pub const CORDIAL_FLATPAK_ID: &str = "io.github.luohoa97.Cordial";
-pub const SOBER_SENTINEL: &str = "/var/run/roalt-flatpak-sober";
-pub const CORDIAL_SENTINEL: &str = "/var/run/roalt-flatpak-cordial";
+pub const SOBER_SENTINEL: &str = "/run/flatpak/org.vinegarhq.Sober";
+pub const CORDIAL_SENTINEL: &str = "/run/flatpak/io.github.luohoa97.Cordial";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LinuxRuntime {
@@ -184,7 +176,9 @@ pub fn roblox_own() -> Option<PathBuf> {
 }
 
 pub fn not_installed() -> AppError {
-    AppError::Invalid(tr!("Sober isn't installed. Install it from Flathub (org.vinegarhq.Sober), open it once, then try again."))
+    AppError::Invalid(tr!(
+        "Sober isn't installed. Install it from Flathub (org.vinegarhq.Sober), open it once, then try again."
+    ))
 }
 
 pub fn find() -> Result<ClientExe> {
@@ -290,7 +284,8 @@ fn parse_fflag_value(key: &str, val: &str) -> Value {
 }
 
 fn filter_linux_fflags(fflags: &[(&str, &str)], fps_cap: Option<u32>) -> Map<String, Value> {
-    const WIN_ONLY_PREFIXES: [&str; 3] = ["FFlagDebugGraphicsPreferD3D", "FFlagDebugGraphicsDisableDirect3D", "DFFlagDebugRenderForceTechnologyVoxel"];
+    const WIN_ONLY_PREFIXES: [&str; 3] =
+        ["FFlagDebugGraphicsPreferD3D", "FFlagDebugGraphicsDisableDirect3D", "DFFlagDebugRenderForceTechnologyVoxel"];
     let mut map = Map::new();
     for &(k, v) in fflags {
         if WIN_ONLY_PREFIXES.iter().any(|p| k.starts_with(p)) {
@@ -320,7 +315,6 @@ fn prepare_cordial_profile(ctx: &LinuxLaunch<'_>, base: Option<PathBuf>) -> Resu
     let profile_dir = base.join("profiles").join(&profile_name);
     std::fs::create_dir_all(&profile_dir)?;
     let _ = std::fs::set_permissions(&profile_dir, std::fs::Permissions::from_mode(0o700));
-    // Seed profile auth files (0600); cleaned up on exit via `cleanup_profile_secrets`.
     write_restricted(&profile_dir.join("cookies"), format!(".ROBLOSECURITY={}\n", ctx.cookie.expose()).as_bytes())?;
     let identity = serde_json::json!({ "userId": ctx.user_id, "username": ctx.username });
     write_restricted(&profile_dir.join("identity"), identity.to_string().as_bytes())?;
@@ -328,11 +322,14 @@ fn prepare_cordial_profile(ctx: &LinuxLaunch<'_>, base: Option<PathBuf>) -> Resu
     if flags_map.is_empty() {
         return Ok((profile_name, None));
     }
-    let mut merged: Map<String, Value> =
-        std::fs::read_to_string(profile_dir.join("flags.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    let mut merged: Map<String, Value> = std::fs::read_to_string(profile_dir.join("flags.json"))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
     merged.extend(flags_map);
     let file = profile_dir.join("roalt-flags.json");
-    let written = std::fs::write(&file, Value::Object(merged).to_string()).inspect_err(|e| log::warn!("FFlags skipped: {}: {e}", file.display()));
+    let written = std::fs::write(&file, Value::Object(merged).to_string())
+        .inspect_err(|e| log::warn!("FFlags skipped: {}: {e}", file.display()));
     Ok((profile_name, written.ok().map(|()| file)))
 }
 
@@ -341,20 +338,28 @@ pub fn start_with(exe: &ClientExe, uri: &Secret, extra: &[String], ctx: &LinuxLa
     let mut cmd: Command;
     let mut logs = Vec::new();
     let mut warning = None;
-    let mut own_network = false;
+    let mut sober_start = None;
 
     match runtime {
         LinuxRuntime::CordialDirect => {
-            let build = latest_cordial_build(&exe.path)
-                .ok_or_else(|| AppError::Invalid("Cordial build (libroblox.so + base.apk) not found. Open Cordial once to download Roblox.".into()))?;
+            let build = latest_cordial_build(&exe.path).ok_or_else(|| {
+                AppError::Invalid(
+                    "Cordial build (libroblox.so + base.apk) not found. Open Cordial once to download Roblox.".into(),
+                )
+            })?;
             let (profile_name, flags_path) = prepare_cordial_profile(ctx, cordial_data_dir())?;
             let join_arg = mobile_join_url(ctx.join).unwrap_or_else(|| uri.expose().to_owned());
             cmd = host_command(&build.loader);
-            cmd.args(["--lib-dir"])
-                .arg(&build.lib_dir)
-                .args(["--apk"])
-                .arg(&build.apk)
-                .args(["--host-libc", "--game-activity", "--run", "0", "--profile", &profile_name, "--join-url", &join_arg]);
+            cmd.args(["--lib-dir"]).arg(&build.lib_dir).args(["--apk"]).arg(&build.apk).args([
+                "--host-libc",
+                "--game-activity",
+                "--run",
+                "0",
+                "--profile",
+                &profile_name,
+                "--join-url",
+                &join_arg,
+            ]);
             cmd.env("CORDIAL_SECRET_STORE", "file")
                 .env("CORDIAL_DEV_CONTROL", "1")
                 .env("CORDIAL_DEEPLINK_CARRY_TICKET", "0");
@@ -363,7 +368,8 @@ pub fn start_with(exe: &ClientExe, uri: &Secret, extra: &[String], ctx: &LinuxLa
             }
         }
         LinuxRuntime::CordialCli | LinuxRuntime::FlatpakCordial => {
-            let cordial = || match flatpak_scope(CORDIAL_FLATPAK_ID).filter(|_| runtime == LinuxRuntime::FlatpakCordial) {
+            let cordial = || match flatpak_scope(CORDIAL_FLATPAK_ID).filter(|_| runtime == LinuxRuntime::FlatpakCordial)
+            {
                 Some(scope) => {
                     let mut c = host_command("flatpak");
                     c.args(["run", scope, CORDIAL_FLATPAK_ID]);
@@ -371,7 +377,8 @@ pub fn start_with(exe: &ClientExe, uri: &Secret, extra: &[String], ctx: &LinuxLa
                 }
                 None => host_command(&exe.path),
             };
-            let base = if runtime == LinuxRuntime::FlatpakCordial { cordial_flatpak_data_dir() } else { cordial_data_dir() };
+            let base =
+                if runtime == LinuxRuntime::FlatpakCordial { cordial_flatpak_data_dir() } else { cordial_data_dir() };
             let (profile_name, flags_path) = prepare_cordial_profile(ctx, base)?;
             let join_arg = mobile_join_url(ctx.join).unwrap_or_else(|| uri.expose().to_owned());
             let has_profile_flag = cordial()
@@ -394,7 +401,8 @@ pub fn start_with(exe: &ClientExe, uri: &Secret, extra: &[String], ctx: &LinuxLa
         LinuxRuntime::FlatpakSober => {
             let prepared = sober::prepare(ctx, filter_linux_fflags(ctx.fflags, None), uri)?;
             logs = sober::logs_of(&prepared.home);
-            (cmd, warning, own_network) = (prepared.command, prepared.warning, prepared.own_network);
+            (cmd, warning) = (prepared.command, prepared.warning);
+            sober_start = Some((prepared.isolation, prepared.turn));
         }
         LinuxRuntime::Custom => {
             cmd = host_command(&exe.path);
@@ -410,7 +418,8 @@ pub fn start_with(exe: &ClientExe, uri: &Secret, extra: &[String], ctx: &LinuxLa
         log::warn!("Roblox client pid {pid} start time unreadable; tracking it without one");
         crate::instances::process::UNREAD_START
     });
-    let network = own_network.then(|| sober::connect(pid)).transpose().inspect_err(|_| {
+    let connected = sober_start.map_or(Ok(None), |(isolation, _turn)| sober::connect(pid, isolation));
+    let network = connected.inspect_err(|_| {
         if let Err(e) = crate::instances::process::close(pid, Some(started), true, Duration::ZERO) {
             log::warn!("a Sober window without a network couldn't be closed: {e}");
         }
@@ -422,8 +431,11 @@ pub fn start_with(exe: &ClientExe, uri: &Secret, extra: &[String], ctx: &LinuxLa
 
 pub fn cleanup_profile_secrets() {
     sober::forget_logins();
-    let in_use: Vec<String> = crate::instances::process::roblox_processes().into_iter().filter_map(|p| cordial_profile_of(p.pid)).collect();
-    for entry in cordial_data_dirs().into_iter().filter_map(|d| std::fs::read_dir(d.join("profiles")).ok()).flatten().flatten() {
+    let in_use: Vec<String> =
+        crate::instances::process::roblox_processes().into_iter().filter_map(|p| cordial_profile_of(p.pid)).collect();
+    for entry in
+        cordial_data_dirs().into_iter().filter_map(|d| std::fs::read_dir(d.join("profiles")).ok()).flatten().flatten()
+    {
         let name = entry.file_name().to_string_lossy().into_owned();
         if !name.starts_with("roalt_") || in_use.contains(&name) {
             continue;
@@ -431,5 +443,17 @@ pub fn cleanup_profile_secrets() {
         for f in ["cookies", "identity"] {
             let _ = std::fs::remove_file(entry.path().join(f));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_flatpak_that_opens_play_links_is_not_roalt() {
+        assert!(!is_roalt(Path::new(SOBER_SENTINEL)) && !is_roalt(Path::new(CORDIAL_SENTINEL)));
+        assert!(is_roalt(Path::new("/usr/bin/roalt")));
+        assert!(is_roalt(Path::new("/home/me/Applications/RoALT-1.8.7-linux-x86_64.AppImage")));
     }
 }

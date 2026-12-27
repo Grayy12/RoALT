@@ -41,6 +41,8 @@ const MAX_INSTALLER: u64 = 200_000_000;
 const MAX_SIG: u64 = 4_096;
 const ASSET_HOSTS: [&str; 3] = ["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"];
 const TEMP_PREFIX: &str = "roalt-update-";
+#[cfg(any(target_os = "linux", test))]
+const NEW_BUILD_GLIBC: (u32, u32) = (2, 39);
 #[cfg(windows)]
 const INSTALLER_ARGS: [&str; 5] = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS", "/RELAUNCH"];
 const QA_PUBLIC_KEY: &str = "262c0997744fcd434fd7e863db15d1f28b42ce18d9c877f393a0a70255d7b7d74e12a05c1f0ff7457b64b8c5e8ad8087eb79a1e3509f1a57b5d99f1af8cac8c3";
@@ -59,6 +61,32 @@ fn asset_name(version: &str) -> String {
     {
         format!("RoALT-{version}-linux-x86_64.AppImage")
     }
+}
+
+fn asset_names(version: &str) -> Vec<String> {
+    #[cfg(target_os = "linux")]
+    return appimage_names(version, glibc());
+    #[cfg(not(target_os = "linux"))]
+    vec![asset_name(version)]
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn appimage_names(version: &str, glibc: Option<(u32, u32)>) -> Vec<String> {
+    let runs_new_build = glibc.is_some_and(|has| has >= NEW_BUILD_GLIBC);
+    let build = |arch| format!("RoALT-{version}-linux-{arch}.AppImage");
+    runs_new_build.then(|| build("x64")).into_iter().chain([build("x86_64")]).collect()
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn glibc_version(text: &str) -> Option<(u32, u32)> {
+    let mut parts = text.split('.').map(|p| p.parse().ok());
+    Some((parts.next()??, parts.next()??))
+}
+
+#[cfg(target_os = "linux")]
+fn glibc() -> Option<(u32, u32)> {
+    let version = unsafe { std::ffi::CStr::from_ptr(libc::gnu_get_libc_version()) };
+    version.to_str().ok().and_then(glibc_version)
 }
 
 #[derive(Default)]
@@ -80,6 +108,7 @@ impl SelfUpdater {
 #[derive(Debug, PartialEq)]
 pub struct Release {
     pub version: String,
+    pub file: String,
     pub exe: String,
     pub sig: String,
 }
@@ -95,6 +124,13 @@ impl Offer {
         match self {
             Offer::Stable(r) => &r.version,
             Offer::Qa(b) => &b.version,
+        }
+    }
+
+    fn file(&self) -> String {
+        match self {
+            Offer::Stable(r) => r.file.clone(),
+            Offer::Qa(b) => asset_name(&b.version),
         }
     }
 
@@ -194,14 +230,15 @@ pub fn pick(body: &[u8], current: &str) -> Result<Option<Release>> {
                 ok
             })
     };
-    let name = asset_name(&version);
-    if !cfg!(windows) && l.assets.iter().all(|a| a.name != name) {
+    let names = asset_names(&version);
+    if !cfg!(windows) && l.assets.iter().all(|a| !names.contains(&a.name)) {
         log::info!("update: RoALT {version} has no build for this system");
         return Ok(None);
     }
-    match (url(name.clone()), url(format!("{name}.sig"))) {
-        (Some(exe), Some(sig)) => Ok(Some(Release { version, exe, sig })),
-        _ => Err(failed(tr!("RoALT {version} is out, but without a signed installer. Get it from GitHub Releases.", version = version))),
+    let signed = names.into_iter().find_map(|file| Some((url(file.clone())?, url(format!("{file}.sig"))?, file)));
+    match signed {
+        Some((exe, sig, file)) => Ok(Some(Release { version, file, exe, sig })),
+        None => Err(failed(tr!("RoALT {version} is out, but without a signed installer. Get it from GitHub Releases.", version = version))),
     }
 }
 
@@ -305,14 +342,14 @@ pub(crate) fn verify(public: &[u8; 64], data: &[u8], sig: &[u8]) -> bool {
     vk.verify(data, &sig).is_ok()
 }
 
-fn signed_prefix(version: &str) -> Vec<u8> {
-    format!("{}\n", asset_name(version)).into_bytes()
+fn signed_prefix(file: &str) -> Vec<u8> {
+    format!("{file}\n").into_bytes()
 }
 
-fn write_verified(path: &Path, version: &str, bytes: &[u8], sig: &[u8], key: &[u8; 64]) -> Result<File> {
+fn write_verified(path: &Path, file: &str, bytes: &[u8], sig: &[u8], key: &[u8; 64]) -> Result<File> {
     File::create_new(path)?.write_all(bytes)?;
     let mut pinned = crate::platform::open_pinned_read(path)?;
-    let mut signed = signed_prefix(version);
+    let mut signed = signed_prefix(file);
     signed.reserve(bytes.len());
     pinned.read_to_end(&mut signed)?;
     if !verify(key, &signed, sig) {
@@ -536,7 +573,7 @@ fn idle(s: &App) -> Result<()> {
 }
 
 async fn run_offer(s: &App, http: &reqwest::Client, offer: Offer, before_run: impl FnOnce() -> Result<()>) -> Result<()> {
-    let (key, version) = (offer.key(), offer.version().to_owned());
+    let (key, version, file) = (offer.key(), offer.version().to_owned(), offer.file());
     *lock(&s.self_update.available) = Some(version.clone());
     #[cfg(not(windows))]
     let target = replaceable(&version)?;
@@ -547,13 +584,13 @@ async fn run_offer(s: &App, http: &reqwest::Client, offer: Offer, before_run: im
             let sig = std::str::from_utf8(&sig).ok().and_then(base64).filter(|s| s.len() == 64).ok_or_else(refused)?;
             (get(http, &release.exe, "application/octet-stream", MAX_INSTALLER, Duration::from_secs(600)).await?, sig)
         }
-        Offer::Qa(build) => crate::qa::download(s, &build, &asset_name(&version)).await?,
+        Offer::Qa(build) => crate::qa::download(s, &build, &file).await?,
     };
 
     let dir = TempDir::new(TEMP_PREFIX)?;
-    let file_path = dir.0.join(asset_name(&version));
-    let (checked, signed) = (file_path.clone(), version.clone());
-    let pinned = blocking(move || write_verified(&checked, &signed, &bytes, &sig, &key)).await??;
+    let file_path = dir.0.join(&file);
+    let checked = file_path.clone();
+    let pinned = blocking(move || write_verified(&checked, &file, &bytes, &sig, &key)).await??;
     idle(s)?;
     before_run()?;
     log::info!("installing RoALT {version} (signature checked)");
@@ -735,7 +772,7 @@ mod tests {
     }
 
     fn stable(version: &str) -> Release {
-        Release { version: version.into(), exe: String::new(), sig: String::new() }
+        Release { version: version.into(), file: asset_name(version), exe: String::new(), sig: String::new() }
     }
 
     #[test]
@@ -801,6 +838,7 @@ mod tests {
             pick(&body(&signed), "0.5.0").unwrap(),
             Some(Release {
                 version: "0.5.1".into(),
+                file: name.clone(),
                 exe: format!("https://github.com/inspectsoftware/RoALT/releases/download/v0.5.1/{name}"),
                 sig: format!("https://github.com/inspectsoftware/RoALT/releases/download/v0.5.1/{name}.sig"),
             })
@@ -825,6 +863,49 @@ mod tests {
             assert!(!matches!(pick(&body(&v), "0.5.0"), Ok(Some(_))), "{field} = {value}");
         }
         assert!(pick(b"<html>", "0.5.0").is_err());
+    }
+
+    #[test]
+    fn takes_the_newer_appimage_only_where_it_starts() {
+        let names = |glibc| appimage_names("1.8.8", glibc_version(glibc));
+        let (new, old) = ("RoALT-1.8.8-linux-x64.AppImage", "RoALT-1.8.8-linux-x86_64.AppImage");
+        for glibc in ["2.39", "2.41", "2.39.9000", "3.0"] {
+            assert_eq!(names(glibc), [new, old], "{glibc}");
+        }
+        for glibc in ["2.38", "2.35", "2.4", "2", "", "musl"] {
+            assert_eq!(names(glibc), [old], "{glibc}");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn falls_back_to_the_appimage_that_is_there() {
+        let old = asset_name("0.5.1");
+        let both = |unsigned: &str| {
+            let mut v = with_sig(fixture());
+            let assets = v["assets"].as_array_mut().unwrap();
+            let newer: Vec<Value> = assets
+                .iter()
+                .filter(|a| a["name"].as_str().unwrap().starts_with(&old))
+                .map(|a| serde_json::from_str(&a.to_string().replace("x86_64", "x64")).unwrap())
+                .collect();
+            assets.extend(newer);
+            assets.retain(|a| a["name"] != unsigned);
+            pick(&body(&v), "0.5.0").unwrap().unwrap().file
+        };
+        let newer = old.replace("x86_64", "x64");
+        let expected = if glibc().unwrap() >= NEW_BUILD_GLIBC { &newer } else { &old };
+        assert_eq!(both("nothing"), *expected);
+        assert_eq!(both(&format!("{newer}.sig")), old);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_appimage_signed_under_another_name_is_refused() {
+        let dir = TempDir::new("roalt-update-test-").unwrap();
+        let sig = base64(SIGNATURE).unwrap();
+        assert!(write_verified(&dir.0.join("a"), "RoALT-Setup-0.6.0.exe", DATA, &sig, &test_key()).is_ok());
+        assert!(write_verified(&dir.0.join("b"), "RoALT-0.6.0-linux-x64.AppImage", DATA, &sig, &test_key()).is_err());
     }
 
     #[cfg(not(windows))]
@@ -924,7 +1005,7 @@ mod tests {
     fn signatures() {
         let (key, sig) = (test_key(), base64(SIGNATURE).unwrap());
         #[cfg(windows)]
-        assert_eq!([signed_prefix("0.6.0"), DATA.to_vec()].concat(), MESSAGE);
+        assert_eq!([signed_prefix(&asset_name("0.6.0")), DATA.to_vec()].concat(), MESSAGE);
         assert!(verify(&key, MESSAGE, &sig));
         assert!(!verify(&key, b"RoALT-Setup-0.6.0.exe\nRoALT self-update test vectoR", &sig), "other data");
         assert!(!verify(&key, DATA, &sig), "without the version");
@@ -946,13 +1027,13 @@ mod tests {
         let dir = TempDir::new("roalt-update-test-").unwrap();
         let sig = base64(SIGNATURE).unwrap();
         let exe = dir.0.join("setup.exe");
-        assert!(write_verified(&exe, "0.6.0", DATA, &sig, &hex_key(PUBLIC_KEY)).is_err(), "signed by the test key, not the release key");
-        assert!(write_verified(&exe, "0.6.0", DATA, &sig, &test_key()).is_err(), "never over an existing file");
+        assert!(write_verified(&exe, &asset_name("0.6.0"), DATA, &sig, &hex_key(PUBLIC_KEY)).is_err(), "signed by the test key, not the release key");
+        assert!(write_verified(&exe, &asset_name("0.6.0"), DATA, &sig, &test_key()).is_err(), "never over an existing file");
         let renamed = dir.0.join("renamed.exe");
-        assert!(write_verified(&renamed, "0.9.0", DATA, &sig, &test_key()).is_err(), "0.6.0's installer offered as 0.9.0");
+        assert!(write_verified(&renamed, &asset_name("0.9.0"), DATA, &sig, &test_key()).is_err(), "0.6.0's installer offered as 0.9.0");
 
         let good = dir.0.join("good.exe");
-        let pinned = write_verified(&good, "0.6.0", DATA, &sig, &test_key()).unwrap();
+        let pinned = write_verified(&good, &asset_name("0.6.0"), DATA, &sig, &test_key()).unwrap();
         assert!(OpenOptions::new().write(true).open(&good).is_err(), "no writer while pinned");
         assert!(std::fs::remove_file(&good).is_err(), "no delete while pinned");
         drop(pinned);

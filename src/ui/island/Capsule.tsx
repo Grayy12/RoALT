@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { FOCUSABLE } from "../a11y";
+import { anchoredTo } from "../anchorFallback";
 import { DUR, EASE, Morph, SPRING, TWEEN, useReducedMotionFlag } from "../motion";
 import { useAnchor } from "../Popover";
 
@@ -72,7 +73,7 @@ export function Capsule({ show, label, layoutId, sheetLabel, sheet, children }: 
             aria-label={sheetLabel}
             className="island-sheet"
             data-tauri-drag-region="false"
-            style={{ positionAnchor: anchor.name } as CSSProperties}
+            style={anchoredTo(anchor.name)}
             onToggle={(e) => setOpen((e as unknown as ToggleEvent).newState === "open")}
           >
             {open && sheet(() => document.getElementById(id)?.hidePopover())}

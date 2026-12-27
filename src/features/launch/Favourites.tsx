@@ -1,10 +1,11 @@
-import { useEffect, useId, useLayoutEffect, useReducer, useRef, useState, type CSSProperties, type FormEvent, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useReducer, useRef, useState, type FormEvent, type RefObject } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, asError, type AccountSummary, type Favourite, type LaunchTarget, type Profile, type SameServer } from "../../api";
 import type { FavouriteOptions } from "../../bindings/FavouriteOptions";
 import type { ShortcutPlace } from "../../bindings/ShortcutPlace";
 import { groupColor, qk, removeLater, useFavourites, useGame, useGroups, usePlatformCaps } from "../../data";
 import { t, type Key } from "../../i18n";
+import { anchorStyle } from "../../ui/anchorFallback";
 import { Chip, Skeleton } from "../../ui/Bits";
 import { Button, IconButton } from "../../ui/Button";
 import { OffOrNumberField, Switch } from "../../ui/controls";
@@ -129,7 +130,7 @@ export function FavouritesRow({ accounts, active, onPick }: {
             data-fav={f.id}
             data-flip
             className="launch-fav"
-            style={{ anchorName: `--fav-${f.id}` } as CSSProperties}
+            style={anchorStyle(`--fav-${f.id}`)}
             onContextMenu={(e) => {
               e.preventDefault();
               openMenu(f);

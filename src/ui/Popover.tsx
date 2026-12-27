@@ -1,20 +1,16 @@
 import { useId, useLayoutEffect, useRef, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { isRtl } from "../i18n";
+import { anchoredTo, anchorStyle } from "./anchorFallback";
 import { Icon, type IconName } from "./Icon";
 import { Kbd } from "./Bits";
 import { menuKeys } from "./menu";
 
 export function useAnchor() {
   const name = `--a${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
-  return { name, style: { anchorName: name } as CSSProperties };
+  return { name, style: anchorStyle(name) };
 }
 
 type Placement = "below-start" | "below-end" | "above-start";
-const AREA: Record<Placement, string> = {
-  "below-start": "block-end span-inline-end",
-  "below-end": "block-end span-inline-start",
-  "above-start": "block-start span-inline-end",
-};
 
 export function Popover({ id, anchor, placement = "below-start", role, label, className = "", onToggle, children }: {
   id: string;
@@ -34,9 +30,9 @@ export function Popover({ id, anchor, placement = "below-start", role, label, cl
       aria-label={label}
       className={`menu ${className}`}
       dir={isRtl() ? "rtl" : "ltr"}
-      data-up={placement.startsWith("above") || undefined}
+      data-placement={placement}
       data-tauri-drag-region="false"
-      style={{ positionAnchor: anchor, positionArea: AREA[placement] } as CSSProperties}
+      style={anchoredTo(anchor)}
       onKeyDown={role === "menu" ? menuKeys : undefined}
       onToggle={(e) => {
         const open = (e as unknown as ToggleEvent).newState === "open";
@@ -141,7 +137,7 @@ export function ContextMenu({ at, label, className = "", style, ref, onClose, ch
       className={`menu ${className}`}
       dir={isRtl() ? "rtl" : "ltr"}
       data-tauri-drag-region="false"
-      style={{ position: "fixed", margin: 0, positionArea: "none", ...style } as CSSProperties}
+      style={{ position: "fixed", margin: 0, ...style }}
       onKeyDown={menuKeys}
       onToggle={(e) => {
         if ((e as unknown as ToggleEvent).newState !== "closed") return;

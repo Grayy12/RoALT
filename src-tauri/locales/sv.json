@@ -602,5 +602,8 @@
   "RoALT couldn't read its key from your system's keychain or keyring, so it can't open your accounts. Allow RoALT to use it, or unlock it.\n\nTry again?": "RoALT kunde inte läsa sin nyckel från systemets nyckelring och kan därför inte öppna dina konton. Tillåt RoALT att använda den eller lås upp den.\n\nFörsöka igen?",
   "RoALT needs its key to open your accounts. Nothing was changed.": "RoALT behöver sin nyckel för att öppna dina konton. Inget har ändrats.",
   "Move RoALT to your Applications folder, open it from there, then update again.": "Flytta RoALT till mappen Program, öppna det därifrån och uppdatera sedan igen.",
-  "RoALT can't update this copy by itself. Get version {version} from GitHub Releases.": "RoALT kan inte uppdatera den här kopian på egen hand. Hämta version {version} från GitHub Releases."
+  "RoALT can't update this copy by itself. Get version {version} from GitHub Releases.": "RoALT kan inte uppdatera den här kopian på egen hand. Hämta version {version} från GitHub Releases.",
+  "A second Sober window needs its own network, and Linux can't open {device} for it. Restart the PC, which is often needed after a system update, or run {command}, then launch again.": "Ett andra Sober-fönster behöver ett eget nätverk, och Linux kan inte öppna {device} för det. Starta om datorn, vilket ofta behövs efter en systemuppdatering, eller kör {command} och starta sedan igen.",
+  "This Sober window couldn't get its own network: {why}": "Det här Sober-fönstret kunde inte få ett eget nätverk: {why}",
+  "Play links on the Roblox website no longer open RoALT.": "Spela-länkar på Roblox webbplats öppnar inte längre RoALT."
 }

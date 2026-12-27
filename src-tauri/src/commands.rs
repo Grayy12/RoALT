@@ -3362,6 +3362,8 @@ fn diagnostics_sources(s: &App) -> Result<crate::diagnostics::Sources> {
         multi.message.map(|m| format!(" ({m}; blocked by {:?})", multi.blocked_by)).unwrap_or_default(),
         crate::performance::of(&v, None, now_ms()),
     );
+    #[cfg(target_os = "linux")]
+    let head = head + &crate::platform::linux_setup();
     let mut names: Vec<String> = s
         .db
         .accounts()?

@@ -585,5 +585,8 @@
   "RoALT couldn't read its key from your system's keychain or keyring, so it can't open your accounts. Allow RoALT to use it, or unlock it.\n\nTry again?": "RoALT tidak dapat membaca kuncinya dari keychain atau keyring sistem Anda, jadi tidak bisa membuka akun Anda. Izinkan RoALT menggunakannya, atau buka kuncinya.\n\nCoba lagi?",
   "RoALT needs its key to open your accounts. Nothing was changed.": "RoALT memerlukan kuncinya untuk membuka akun Anda. Tidak ada yang diubah.",
   "Move RoALT to your Applications folder, open it from there, then update again.": "Pindahkan RoALT ke folder Aplikasi, buka dari sana, lalu perbarui lagi.",
-  "RoALT can't update this copy by itself. Get version {version} from GitHub Releases.": "RoALT tidak bisa memperbarui salinan ini sendiri. Unduh versi {version} dari GitHub Releases."
+  "RoALT can't update this copy by itself. Get version {version} from GitHub Releases.": "RoALT tidak bisa memperbarui salinan ini sendiri. Unduh versi {version} dari GitHub Releases.",
+  "A second Sober window needs its own network, and Linux can't open {device} for it. Restart the PC, which is often needed after a system update, or run {command}, then launch again.": "Jendela Sober kedua butuh jaringan sendiri, dan Linux tidak bisa membuka {device} untuknya. Mulai ulang PC, yang sering diperlukan setelah pembaruan sistem, atau jalankan {command}, lalu luncurkan lagi.",
+  "This Sober window couldn't get its own network: {why}": "Jendela Sober ini tidak bisa mendapatkan jaringan sendiri: {why}",
+  "Play links on the Roblox website no longer open RoALT.": "Tautan Main di situs Roblox tidak lagi membuka RoALT."
 }

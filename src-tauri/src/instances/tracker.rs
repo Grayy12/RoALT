@@ -2017,8 +2017,11 @@ fn created_secs(path: &Path) -> Option<u64> {
 
 fn may_appear(e: &Entry, now: i64) -> bool {
     let closed = e.closing && (e.adopted || e.gone_at.is_some_and(|g| now - g >= BOOTSTRAPPER_GRACE_MS));
-    e.in_game_at.is_none() && !closed && !e.facts.replaced && now - e.inst.started_at < REBIND_MS
+    let given_up = e.died_at.is_some_and(|d| now - d >= GONE_WAIT_MS) || now - e.inst.started_at >= REBIND_MS;
+    e.in_game_at.is_none() && !closed && !e.facts.replaced && !given_up
 }
+
+const GONE_WAIT_MS: i64 = if cfg!(target_os = "linux") { 8_000 } else { REBIND_MS };
 
 const BOOTSTRAPPER_GRACE_MS: i64 = 5_000;
 
@@ -2758,7 +2761,7 @@ mod tests {
         assert_eq!(state(&t, &id), (Joining, None, 100));
 
         procs.set(&[(300, secs)]);
-        poll(start + 2_000);
+        poll(start + 5_000);
         assert_eq!(state(&t, &id), (Joining, None, 100));
 
         let new = dir.join("0.744.0.7441080_20261024T120010Z_Player_BBBBB_last.log");
@@ -2921,19 +2924,41 @@ mod tests {
     }
 
     #[test]
-    fn a_client_gone_before_the_game_ends_after_120_s() {
+    fn a_client_gone_before_the_game_is_given_up_on_after_a_wait() {
         let t = Tracker::new();
         let start = now_ms();
         let id = t.register(&info(100, start, false), target()).id;
         let procs = Fake::new(&[]);
         t.poll(None, &procs, &user_of, start + 1_000);
         assert_eq!(state(&t, &id).0, Starting);
-        t.poll(None, &procs, &user_of, start + 119_000);
+        let given_up = REBIND_MS.min(1_000 + GONE_WAIT_MS);
+        t.poll(None, &procs, &user_of, start + given_up - 1_000);
         assert_eq!(state(&t, &id).0, Starting);
-        t.poll(None, &procs, &user_of, start + 120_000);
+        t.poll(None, &procs, &user_of, start + given_up);
         assert_eq!(state(&t, &id), (Exited, note("Closed unexpectedly"), 100));
         let ended = t.take_crashes().remove(0);
-        assert_eq!((ended.uptime_ms, ended.died_after_ms), (120_000, Some(1_000)), "when it really went, not when it was given up on");
+        assert_eq!((ended.uptime_ms, ended.died_after_ms), (given_up, Some(1_000)), "when it really went, not when it was given up on");
+    }
+
+    #[test]
+    fn a_joining_client_whose_launcher_went_is_kept_while_its_log_grows() {
+        let dir = temp_dir();
+        let t = Tracker::new();
+        let start = now_ms();
+        let id = t.register(&info(100, start, false), target()).id;
+        let procs = Fake::new(&[(100, (start / 1000) as u64)]);
+        let log = dir.join("0.744.0.7441080_20261024T120000Z_Player_ABCDE_last.log");
+        append(&log, &[btid_line(BTID)]);
+        t.poll(Some(&dir), &procs, &user_of, start + 1_000);
+        procs.set(&[]);
+        let gone = start + 2_000;
+        t.poll(Some(&dir), &procs, &user_of, gone);
+        append(&log, &["[FLog::Network] still here".to_owned()]);
+        t.poll(Some(&dir), &procs, &user_of, gone + WRITER_AFTER_MS);
+        t.poll(Some(&dir), &procs, &user_of, gone + GONE_WAIT_MS + 1_000);
+        assert_eq!(state(&t, &id).0, Joining);
+        assert!(t.take_crashes().is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
